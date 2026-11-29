@@ -17,7 +17,7 @@ import { DIDNT_PLAY, runs, voiceBar, voiceButton, voiceFailed, voiceNote, voiceT
 /** @typedef {import('../../lib/html.js').Attributes} Attributes */
 
 /**
- * @typedef {{ record: string, audio: string, seconds: number | null, caption: string, mine: boolean, failed: string, erased?: boolean }} AskVoice
+ * @typedef {{ record: string, audio: string, seconds: number | null, from_s?: number, caption: string, mine: boolean, failed: string, erased?: boolean }} AskVoice
  * @typedef {{ day: string | null, title: string, image?: string | null, block?: string, voice?: AskVoice }} AskRef
  */
 
@@ -465,7 +465,7 @@ function picturesHtml(shown) {
  */
 const citedVoice = (voice, { owner, open }) => voice.erased
   ? `<p class="ck-voice-cite__gone mac-subhead">${esc(ERASED_NOTE)}</p>`
-  : voiceNote({ audio: voice.audio, seconds: voice.seconds, caption: voice.caption, mine: voice.mine, owner, open, failed: voice.failed });
+  : voiceNote({ audio: voice.audio, seconds: voice.seconds, from_s: voice.from_s ?? 0, caption: voice.caption, mine: voice.mine, owner, open, failed: voice.failed });
 
 export const ERASED_NOTE = 'This voice note was erased.';
 

@@ -2,7 +2,8 @@ import type { AskRow, ItemRoute, ReadTables } from "@lifestreamprotocol/core";
 import type { Made, Step } from "./streams-report.js";
 import { unfit, unfitWords, workNeed } from "@lifestreamprotocol/model";
 import { placeOf, readRouting, serving, type ModelRoute, type Routing, type RoutingAt } from "./models.js";
-import { needsWords, powerWords } from "./processing.js";
+import { AUDIO_LINE, audioLine } from "./copies.js";
+import { needsOf, powerWords } from "./processing.js";
 import { dayWords } from "./stream-words.js";
 
 export interface MadeInput extends RoutingAt {
@@ -42,11 +43,12 @@ export function openMade(view: MadeView, input: MadeInput): (asked: { family: st
     const others = (...not: (string | null | undefined)[]): Step[] =>
       routes.filter((route) => !not.includes(route.id) && route.model !== reply?.model && ready(route.id) !== null).map(step);
     const choice = view.tables.itemRoutes.get(family, item, row.prompt);
-    if (row.state === "given-up" || shown?.state === "refused" || shown?.state === "given-up") return made("failed", FAILED, others(row.given_up, choice?.route));
-    if (row.state === "pending" && row.unhideable !== null) return made("needs", row.unhideable, routes.filter((route) => route.leaves === null && ready(route.id) !== null).map(step));
+    const rerouted = row.state === "pending" && choice !== undefined;
+    if (row.state === "given-up" || (!rerouted && (shown?.state === "refused" || shown?.state === "given-up"))) return made("failed", FAILED, others(row.given_up, choice?.route));
+    if (row.state === "pending" && row.unhideable !== null) return made("needs", row.unhideable === AUDIO_LINE ? audioLine(work.noun[1]) : row.unhideable, routes.filter((route) => route.leaves === null && ready(route.id) !== null).map(step));
     if (choice !== undefined && choice.model !== reply?.model) {
       if (ready(choice.route) !== null) return made("waiting", QUEUED, []);
-      return made("waiting", routing.routes[choice.route]?.line ?? needsWords(work, routes), others(choice.route));
+      return made("waiting", routing.routes[choice.route]?.line ?? needsOf(work, routes).line, others(choice.route));
     }
     if (row.state === "done") return made("done", reply === undefined || by === null ? null : `${by} · ${dayWords(reply.created_ms, input.now_ms, input.day)}`, others());
     const suggested = work.suggests === null ? null : ready(work.suggests);
@@ -57,7 +59,10 @@ export function openMade(view: MadeView, input: MadeInput): (asked: { family: st
         case "off": case "unknown": return made("off", null, choose);
         case "older": return made("off", "Older than this stream's range", choose);
         case "power": return made("waiting", `Waits ${powerWords(routing.routes[work.route!]!.runner!)}`, choose);
-        case "needs": return made("needs", needsWords(work, routes), choose);
+        case "needs": {
+          const needs = needsOf(work, routes);
+          return made("needs", needs.line, needs.fit.map(step));
+        }
       }
     }
     if (row.waits !== null && work.kind === "audio") return made("waiting", WRITING, choose);

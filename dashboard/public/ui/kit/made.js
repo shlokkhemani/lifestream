@@ -5,6 +5,7 @@ import { attributes, esc } from '../../lib/html.js';
 import { onHomeChange } from '../live.js';
 import { button } from './button.js';
 import { menuButton } from './menu-button.js';
+import { signalShape } from './signal.js';
 
 /** @typedef {import('../../lib/html.js').Attributes} Attributes */
 
@@ -13,6 +14,8 @@ import { menuButton } from './menu-button.js';
 export const DESCRIBE = { now: 'Describe now', again: 'Describe again' };
 /** @type {MadeVerbs} */
 export const TRANSCRIBE = { now: 'Transcribe now', again: 'Transcribe again' };
+/** @type {MadeVerbs} */
+export const SUMMARISE = { now: 'Summarise now', again: 'Summarise again' };
 
 /** @param {import('../../types.js').Step} step */
 const stepLine = step => [step.words, step.note ?? ''].filter(Boolean).join(' · ');
@@ -30,15 +33,22 @@ export function made({ made: what, verbs, acts, busy = false, id, attrs = {} }) 
   if (!what) return '';
   const answered = what.state === 'done';
   const line = what.line ?? '';
-  const act = !acts || !what.ask || !what.choose.length ? ''
+  const acting = acts && Boolean(what.ask) && what.choose.length > 0;
+  const act = !acting ? ''
     : answered ? menuButton({ id: `made-${id}`, label: verbs.again, words: verbs.again, busy, attrs,
       choices: what.choose.map(step => ({ value: step.value, words: step.words, note: step.note ?? '', chosen: false, default: false })) })
-    : '<div class="ck-made__now">' + button(verbs.now, { size: 'sm', busy, attrs: { ...attrs, 'data-value': what.choose[0].value } })
-      + `<p class="ck-made__to mac-subhead">${esc(stepLine(what.choose[0]))}</p></div>`;
+    : `<div class="ck-made__now"><p class="ck-made__to mac-subhead">${esc(stepLine(what.choose[0]))}</p>`
+      + button(verbs.now, { size: 'sm', busy, attrs: { ...attrs, 'data-value': what.choose[0].value } }) + '</div>';
   if (!line && !act) return '';
-  return `<div${attributes({ class: `ck-made${answered ? ' is-done' : ''}`, 'data-made': what.state })}>`
-    + (line ? `<p class="ck-made__line mac-subhead">${esc(line)}</p>` : '') + act + '</div>';
+  const mark = MARKS[what.state];
+  const said = !line ? '' : answered || !mark ? `<p class="ck-made__line mac-subhead">${esc(line)}</p>`
+    : `<div class="ck-made__head">${signalShape(mark, { size: 14 })}<p class="ck-made__line mac-subhead">${esc(line)}</p></div>`;
+  return `<div${attributes({ class: `ck-made${answered ? ' is-done' : acting ? ' is-act' : ''}`, 'data-made': what.state })}>`
+    + said + act + '</div>';
 }
+
+/** @type {Readonly<Partial<Record<Made['state'], import('./signal.js').SignalKind>>>} */
+const MARKS = { needs: 'caution', failed: 'warning', waiting: 'waiting' };
 
 /** @param {{ words: string, href: string | null } | null | undefined} sent */
 export const sentLine = sent => sent ? `<p class="ck-made__sent mac-subhead">${esc(sent.words)}`

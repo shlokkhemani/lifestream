@@ -1999,6 +1999,7 @@ extension HomeLink {
         public struct CallRecording: Decodable, Sendable, Equatable {
             public let summary: String?
             public let stoppedMs: Int?
+            public let stopped: String?
             public let turns: [MomentTurn]
             public let made: Made?
             public let summarised: Made?
@@ -2006,6 +2007,7 @@ extension HomeLink {
             private enum Keys: String, CodingKey {
                 case summary
                 case stoppedMs = "stopped_ms"
+                case stopped
                 case turns
                 case made
                 case summarised
@@ -2015,6 +2017,7 @@ extension HomeLink {
                 let container = try decoder.container(keyedBy: Keys.self)
                 self.summary = try container.decodeNil(forKey: .summary) ? nil : container.decode(String.self, forKey: .summary)
                 self.stoppedMs = try container.decodeNil(forKey: .stoppedMs) ? nil : container.decode(Int.self, forKey: .stoppedMs)
+                self.stopped = try container.decodeNil(forKey: .stopped) ? nil : container.decode(String.self, forKey: .stopped)
                 self.turns = try container.decode([MomentTurn].self, forKey: .turns)
                 self.made = try container.decodeNil(forKey: .made) ? nil : container.decode(Made.self, forKey: .made)
                 self.summarised = try container.decodeNil(forKey: .summarised) ? nil : container.decode(Made.self, forKey: .summarised)
@@ -6220,16 +6223,19 @@ extension HomeLink {
         public struct TurnHeard: Decodable, Sendable, Equatable {
             public let record: MomentRecord
             public let fromMs: Int
+            public let toMs: Int
 
             private enum Keys: String, CodingKey {
                 case record
                 case fromMs = "from_ms"
+                case toMs = "to_ms"
             }
 
             public init(from decoder: Decoder) throws {
                 let container = try decoder.container(keyedBy: Keys.self)
                 self.record = try container.decode(MomentRecord.self, forKey: .record)
                 self.fromMs = try container.decode(Int.self, forKey: .fromMs)
+                self.toMs = try container.decode(Int.self, forKey: .toMs)
             }
         }
 

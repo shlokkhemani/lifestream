@@ -576,18 +576,21 @@
             "member": "llm.photos",
             "shape": "done",
             "line": "Up to date",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.voice",
             "shape": "done",
             "line": "Up to date",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]

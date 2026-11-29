@@ -13,12 +13,13 @@ import { LANE, type Main } from "./jobs.js";
 import { machine } from "./machine.js";
 import { modelProviders, WORDS, type ModelsSettings } from "./page-models.js";
 import { runnerOf } from "./test/harness-status.js";
-import { chooseFor } from "./made.js";
-import { Models, MODELS_META, routed, routingOf as resolveRouting, serving, SINCE, type ModelRoute, type Routing, type RoutingInput, type StoredModels, type WorkRouting } from "./models.js";
+import { chooseFor, openMade } from "./made.js";
+import { AUDIO_LINE } from "./copies.js";
+import { fileLine, Models, MODELS_META, routed, runnerLine, routingOf as resolveRouting, serving, SINCE, type ModelRoute, type Routing, type RoutingInput, type StoredModels, type WorkRouting } from "./models.js";
 import { CHAT_NEEDS_MODEL, processChoices } from "./verbs/models.js";
 import { Calls } from "./pick.js";
 import { sendKind, stands, type SentAsk } from "./asks.js";
-import { needsWords, readProcessing } from "./processing.js";
+import { needsOf, readProcessing } from "./processing.js";
 import { readHistories } from "./status.js";
 import { effective, personal } from "./settings.js";
 import { askHome } from "./socket.js";
@@ -1114,7 +1115,7 @@ describe("what a pick reads", () => {
   };
   const OTHER: ModelRoute = { ...ROUTE, id: OTHER_ROUTE, model: "fake-other", name: "Fake other" };
   const resting = (route: ModelRoute): ModelRoute => ({ ...route, state: "waiting", line: "Waiting for the test model" });
-  const workOn = (route: string): WorkRouting => ({ kind: "pictures", text_chars: null, value: route, route, suggests: route, start_ms: null, power_ms: null });
+  const workOn = (route: string): WorkRouting => ({ label: "Photo descriptions", noun: ["photo", "photos"], kind: "pictures", text_chars: null, value: route, route, suggests: route, start_ms: null, power_ms: null });
   const WORK_TWO = "fake-poll-two/photos";
   const routingOf = (routes: ModelRoute[] = [ROUTE, OTHER], works: Record<string, WorkRouting> = { [WORK]: workOn(ROUTE.id) }): Routing =>
     ({ routes: Object.fromEntries(routes.map((route) => [route.id, route])), works });
@@ -1455,7 +1456,7 @@ describe("what the hand-off writes", () => {
     id: FAKE_ROUTE, transport: "fake", model: "fake-model", name: "Fake model", input: ["text", "image", "audio"], output: "text", tools: false, timed: false, context_tokens: null, thinking: [], chat: null, suggested: [], offered: true, runner: null, leaves: RECEIVER,
     where: "Sent to Example Cloud", cost: "free", request: { effort: "low", sampling: null, timeout_ms: 120_000 }, state: "ready", line: null,
   };
-  const workOn = (route: string): WorkRouting => ({ kind: "pictures", text_chars: null, value: route, route, suggests: route, start_ms: null, power_ms: null });
+  const workOn = (route: string): WorkRouting => ({ label: "Photo descriptions", noun: ["photo", "photos"], kind: "pictures", text_chars: null, value: route, route, suggests: route, start_ms: null, power_ms: null });
   const routingWith = (route: ModelRoute): Routing => ({ routes: { [route.id]: route }, works: { [WORK]: workOn(route.id) } });
   const ask = (item: string, copy: SentAsk["copy"]): SentAsk => ({
     item, prompt: "fake-caption", known: item, key: `sha256:${item}`, route: FAKE_ROUTE, call: { transport: "fake", timeout_ms: 120_000 }, work_id: WORK, at_key: D1, copy,
@@ -1866,13 +1867,59 @@ describe("what a timed work is routed to, and what its row says", () => {
     expect(serving(defaulted, { work_id: WORK_ID, chosen: null, at_key: D1 })).toEqual({ none: "needs" });
   });
 
-  it("a row with no fit model names the need no model meets: timed words, long text, else a model that takes the work's kind", () => {
+  it("a work never set names the need no model meets (timed words, long text, else a model that takes its kind) and opens Providers; with a fit model ready, it asks for one to be chosen, its steps those models; a fit model not ready says what it waits on, with no step", () => {
     const qwen: ModelRoute = { ...SCRIBE, id: "fake:qwen", transport: "fake", model: "qwen", name: "Qwen", input: ["text", "image"], context_tokens: 4_000, leaves: null };
-    expect(needsWords(CALLS, [SCRIBE])).toBe("Needs a model that times its words");
-    expect(needsWords(CALLS, [SCRIBE, qwen])).toBe("Needs a model that times its words");
-    expect(needsWords({ kind: "text", text_chars: 500_000 }, [qwen, SCRIBE])).toBe("Needs a model for long text");
-    expect(needsWords(CALLS, [qwen])).toBe("Connect a model that takes audio");
-    expect(needsWords(CALLS, [])).toBe("Connect a model that takes audio");
+    const SCREEN = { label: "Screen summaries", kind: "text" as const, text_chars: 500_000 };
+    const parakeet = (state: "waiting" | "unavailable", line: string): ModelRoute => ({
+      ...GEMINI, id: "runner:runner-macbook-pro-0001/parakeet-unified-en-0.6b", transport: "runner", model: "parakeet-unified-en-0.6b", name: "Parakeet", leaves: null, where: "Stays on MacBook Pro", state, line,
+    });
+    const DOWNLOADING = parakeet("unavailable", fileLine({ state: "fetching", failure: null }, 180)!);
+    const AWAY = parakeet("waiting", runnerLine({ name: "MacBook Pro", present: false })!);
+    const said = (work: Parameters<typeof needsOf>[0], routes: ModelRoute[]) => {
+      const { line, fit, opens } = needsOf(work, routes);
+      return [line, fit.map((route) => route.id), opens];
+    };
+    const CHOOSE = "Choose a model for Call transcripts";
+    expect(said(CALLS, [SCRIBE])).toEqual(["Needs a model that times its words", [], "providers"]);
+    expect(said(CALLS, [SCRIBE, qwen])).toEqual(["Needs a model that times its words", [], "providers"]);
+    expect(said(SCREEN, [qwen, SCRIBE])).toEqual(["Needs a model for long text", [], "providers"]);
+    expect(said(CALLS, [qwen])).toEqual(["Connect a model that takes audio", [], "providers"]);
+    expect(said(CALLS, [])).toEqual(["Connect a model that takes audio", [], "providers"]);
+    expect(said(CALLS, [GEMINI]), "a timed model connected").toEqual([CHOOSE, [GEMINI.id], null]);
+    expect(said(CALLS, [SCRIBE, GEMINI]), "one untimed beside a timed one").toEqual([CHOOSE, [GEMINI.id], null]);
+    expect(said(SCREEN, [{ ...qwen, context_tokens: null }]), "a text model that holds the sitting").toEqual(["Choose a model for Screen summaries", [qwen.id], null]);
+    expect(said(CALLS, [{ ...GEMINI, offered: false }]), "a model no longer offered").toEqual(["Connect a model that takes audio", [], "providers"]);
+    expect(said(CALLS, [DOWNLOADING]), "a runner model still downloading").toEqual(["Parakeet · Downloading · 3 min left", [], null]);
+    expect(said(CALLS, [AWAY, SCRIBE]), "a runner model whose runner is away").toEqual(["Parakeet · MacBook Pro's runner is not running", [], null]);
+    expect(said(CALLS, [AWAY, GEMINI]), "one ready beside one away").toEqual([CHOOSE, [GEMINI.id], null]);
+  });
+
+  it("a call part whose audio can't be hidden names the work's noun, over the line its ask stored", () => {
+    const root = makeRoot("lifestream-processing-unhideable-call-", { sources: {}, defaults: false });
+    roots.push(root);
+    const db = openHome(openHomeFolder(root), "write");
+    try {
+      db.commit((tx) => {
+        tx.tables.asks.put({
+          family: "callaudio", item: "recording:m1", prompt: "call-transcript", version: 1, input_hash: "recording:m1", unit: "stretch-1", work_id: WORK_ID, at_key: D1,
+          started: true, waits: null, retry_ms: null, given_up: null, unhideable: null, state: "pending",
+        });
+        tx.tables.asks.unhideable("callaudio", "recording:m1", "call-transcript", AUDIO_LINE);
+      });
+    } finally {
+      db.close();
+    }
+    const read = openHome(openHomeFolder(root), "read");
+    const view = read.view();
+    try {
+      const made = openMade(view, {
+        connectors: [CONNECTOR], blocks: {}, defaults: NO_DEFAULTS, runners: {}, now_ms: D1, day: { zone: "UTC", day_start_hour: 4 }, reply: () => undefined,
+      })({ family: "callaudio", item: "recording:m1" });
+      expect([made.state, made.line]).toEqual(["needs", "Audio cannot be hidden. Choose a model on this Mac, or send parts of calls as they are."]);
+    } finally {
+      view.close();
+      read.close();
+    }
   });
 
   it("process given a call's stretch routes every unfinished transcript of its parts, reopening the given-up ones, or every part of a call already transcribed (another model picked); a stretch with no parts, or an unfit route, is refused", () => {

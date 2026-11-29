@@ -146,7 +146,7 @@ const PROCESSING = Object.fromEntries(Object.entries(PARTS).map(([id, part]) => 
     members: part.members.map(member => member.key === range
       ? { ...member, steps: member.steps?.map(step => ({ ...step, note: step.note?.replace(/ · about \$\d+$/u, '') ?? null })) }
       : { ...member, value: 'default', words: 'Default', from: 'declaration', waiting: undefined }),
-    processing: { ...part.processing, rows: part.processing.rows.map(row => row.shape === null ? row : { ...row, shape: 'needs',
+    processing: { ...part.processing, rows: part.processing.rows.map(row => row.shape === null ? row : { ...row, shape: 'needs', opens: 'providers',
       line: `Needs a model that takes ${TAKES[row.member] === 'pictures' ? 'pictures' : TAKES[row.member] === 'audio' ? 'audio' : 'long text'}` }) },
   }];
 }));

@@ -1,0 +1,113 @@
+{
+  "position": "1:1791968400000",
+  "today": "2026-10-06",
+  "day": "2026-10-05",
+  "state": "found",
+  "moment": {
+    "key": "e1",
+    "row": "e1",
+    "kind": "call",
+    "icon": "call",
+    "title": "Zoom",
+    "name": "Zoom",
+    "near": null,
+    "start_ms": 1791189000000,
+    "end_ms": 1791190200000,
+    "untimed": null,
+    "length_ms": null,
+    "products": [
+      "Zoom"
+    ],
+    "people": [],
+    "place": null,
+    "out": null,
+    "record": {
+      "source": "audio:local:macbook-pro-0001",
+      "kind": "mic-recording",
+      "key": "20261005T083000.000Z"
+    },
+    "letter": null,
+    "marks": [],
+    "pictures": [],
+    "source": {
+      "records": [
+        {
+          "source": "audio:local:macbook-pro-0001",
+          "kind": "mic-recording",
+          "key": "20261005T083000.000Z",
+          "at_ms": 1791189000000
+        },
+        {
+          "source": "audio:local:macbook-pro-0001",
+          "kind": "sound-recording",
+          "key": "20261005T083000.000Z",
+          "at_ms": 1791189011000
+        },
+        {
+          "source": "audio:local:macbook-pro-0001",
+          "kind": "mic-recording",
+          "key": "20261005T084000.000Z",
+          "at_ms": 1791189602000
+        },
+        {
+          "source": "audio:local:macbook-pro-0001",
+          "kind": "sound-recording",
+          "key": "20261005T084000.000Z",
+          "at_ms": 1791189608000
+        }
+      ],
+      "more": 0,
+      "units": [
+        {
+          "family": "callaudio",
+          "unit": "audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z"
+        }
+      ],
+      "atoms": 7,
+      "start_ms": 1791189000000,
+      "end_ms": 1791190200000
+    },
+    "view": {
+      "figure": {
+        "length_ms": 1200000,
+        "words": null,
+        "label": "Call"
+      },
+      "group": "",
+      "name": "Zoom",
+      "others": [],
+      "week": null,
+      "recording": {
+        "summary": null,
+        "stopped_ms": null,
+        "stopped": null,
+        "turns": [],
+        "made": {
+          "by": null,
+          "at_ms": null,
+          "state": "needs",
+          "line": "Choose a model for Call transcripts",
+          "ask": {
+            "family": "callaudio",
+            "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z",
+            "prompt": "call-transcript"
+          },
+          "choose": [
+            {
+              "value": "model-c",
+              "words": "Model C",
+              "note": "Stays on this computer"
+            },
+            {
+              "value": "model-b",
+              "words": "Model B",
+              "note": "Sent to Provider B"
+            }
+          ]
+        },
+        "summarised": null
+      },
+      "view": "call"
+    }
+  }
+}

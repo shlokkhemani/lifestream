@@ -144,6 +144,27 @@ final class NotePlayerTests: XCTestCase {
         XCTAssertEqual(session.given, 1, "the session given back once it ended")
     }
 
+    func testATurnPlaysOnlyItselfFromItsStartAndStopsAtItsEnd() async throws {
+        let bytes = try fixture("iphone.m4a")
+        let player = made { _ in bytes }
+        let sound = NotePlayer.Sound.held("sha256:call-part")
+        let reached = Reached()
+        let watching = player.$phase.sink { phase in
+            if case let .playing(at, _) = phase { reached.at = max(reached.at, at) }
+        }
+        defer { watching.cancel() }
+
+        await player.toggle(sound, of: self, from: 0.5, to: 1)?.value
+        guard case let .playing(_, of) = player.state(of: sound, from: 0.5) else {
+            return XCTFail("the turn plays: \(player.state(of: sound, from: 0.5))")
+        }
+        XCTAssertGreaterThan(of, 2, "the part runs on past the turn")
+        XCTAssertEqual(player.state(of: sound), .idle, "a play is its own from its start: the part from 0 is another")
+        try await until("the turn ends at its own end, back to Ready") { player.state(of: sound, from: 0.5) == .idle }
+        XCTAssertLessThan(reached.at, 1.5, "it never plays on into the next turn")
+        XCTAssertEqual(session.given, 1, "the session given back once the turn ended")
+    }
+
     func testASecondTapWhileLoadingCancelsAndARecordingRefusesAPlay() async throws {
         let gate = ReadGate()
         let player = made { _ throws(NotePlayer.Unplayed) in try await gate.read() }
@@ -253,6 +274,11 @@ final class NotePlayerTests: XCTestCase {
 @MainActor
 private final class States {
     var names: [String] = []
+}
+
+@MainActor
+private final class Reached {
+    var at: Double = 0
 }
 
 @MainActor

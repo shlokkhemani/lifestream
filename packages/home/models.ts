@@ -54,6 +54,8 @@ export type ModelRoute = Abilities & {
 export type Defaults = Readonly<Record<WorkKind, string | null>>;
 
 export interface WorkRouting {
+  label: string;
+  noun: readonly [string, string];
   kind: WorkKind;
   text_chars: number | null;
   value: string;
@@ -132,7 +134,7 @@ export function routingOf(input: RoutingInput): Routing {
       const id = named(value === "off" ? null : value === "default" ? fallback : value);
       const route = serves(id, work) ? id : null;
       works[workId(connector.id, name)] = {
-        kind: work.kind, text_chars: work.text_chars ?? null, value, route,
+        label: work.label, noun: work.noun, kind: work.kind, text_chars: work.text_chars ?? null, value, route,
         suggests: route ?? (serves(fallback, work) ? fallback : null), start_ms,
         power_ms: route !== null && heldByBattery(routes[route]!.runner, input.runners) ? battery_ms : null,
         ...(work.as_is === true ? { as_is: true as const } : {}),

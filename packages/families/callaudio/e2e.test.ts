@@ -350,7 +350,7 @@ describe("the callaudio family: each way it could fail, written before the code"
     const view = callAudioView(home.extracts(family.name)[0]!, (item) => home.enrichments(family.name).find((row) => row.item === item), labelsFrom(tableUnits(labels()), SETTINGS))!;
     expect(view.parts).toEqual({ asked: 4, done: 3, given_up: 1, waiting: 0 });
     expect(view.turns.map((turn) => `${turn.who}: ${turn.words}`)).toEqual(LEASE_TURNS.slice(0, 5));
-    expect(view.turns[1]!.heard).toEqual({ record: { source: SOURCE, kind: "sound-recording", key: "20261005T083000.000Z" }, item: partItem(parts[1]!), from_ms: 11_000 });
+    expect(view.turns[1]!.heard).toEqual({ record: { source: SOURCE, kind: "sound-recording", key: "20261005T083000.000Z" }, item: partItem(parts[1]!), from_ms: 11_000, to_ms: 14_000 });
   });
 
   it("puts no name in a summary's input: the turns are You and Them, the app named", () => {

@@ -1,5 +1,5 @@
 // @ts-check
-/** @import { DayMoment, MomentApp, MomentFact, MomentSite, MomentTimed, MomentView, ScreenAccount } from '../../pages.js' */
+/** @import { CallRecording, DayMoment, MomentApp, MomentFact, MomentRecord, MomentSite, MomentTimed, MomentView, ScreenAccount } from '../../pages.js' */
 import { attributes, esc } from '../../lib/html.js';
 import { itemSent } from '../../lib/sent.js';
 import { readHost } from '../../lib/host.js';
@@ -8,8 +8,8 @@ import { wordsOr } from '../../lib/reach.js';
 import { capital, clock, clockSeconds, counted, duration, range, shortDay } from '../../lib/words.js';
 import {
   ARRIVES, inPlaceLine, facts, figureStrip, files, gallery, icon, installFilterMenus, items, linked, made,
-  madeActs, meter, monogram, pageLack, prose, reading, sectionLabel, sentLine, tag, thread, threadReading, TRANSCRIBE,
-  voiceLine,
+  madeActs, meter, monogram, pageLack, prose, reading, sectionLabel, sentLine, SUMMARISE, tag, thread, threadReading, TRANSCRIBE,
+  transcript, voiceLine,
 } from '../kit/index.js';
 import { replyMarkdown } from '../markdown.js';
 import { messagesOf, transcribedOf } from './messages.js';
@@ -104,12 +104,50 @@ function aiViewer(view) {
 
 /** @param {Extract<MomentView, { view: 'call' }>} view */
 function callViewer(view) {
-  const figure = view.figure
+  const figure = view.figure && !view.recording
     ? [{ value: view.figure.length_ms === null ? view.figure.words ?? '' : duration(view.figure.length_ms), label: view.figure.label }] : [];
   const others = view.others.map(other => ({ at: clock(other.at_ms), text: [other.way, other.length_ms === null ? '' : duration(other.length_ms)]
     .filter(Boolean).join(' · '), icon: 'call' }));
   return figureStrip(figure) + facts([['In', view.group]])
+    + (view.recording ? `<div class="dy-call" data-d-fill="recording">${callRecording(view.recording)}</div>` : '')
     + (others.length ? `<div data-d-fill="calls">${label(`Other calls with ${view.name} today`)}${timedItems(others)}</div>` : '');
+}
+
+/** @param {MomentRecord} ref */
+const refKey = ref => `${ref.source}\0${ref.kind}\0${ref.key}`;
+
+/**
+ * @typedef {object} RecordingDrawn
+ * @property {ReadonlyMap<string, string>} [audio]
+ * @property {boolean} [acts]
+ * @property {import('../kit/made.js').MadeActs | null} [made]
+ * @property {string} [owner]
+ */
+
+/** @param {import('../../types.js').Made | null} one @param {import('../../types.js').Made | null} other */
+const saidAlike = (one, other) => one?.state === 'done' && other?.state === 'done' && one.line !== null && one.line === other.line;
+
+/** @param {string} html */
+const part = html => html ? `<div class="dy-call__part">${html}</div>` : '';
+
+/**
+ * @param {CallRecording} recording
+ * @param {RecordingDrawn} [drawn]
+ */
+export function callRecording(recording, { audio = new Map(), acts = false, made: acting = null, owner = '' } = {}) {
+  /** @param {import('../../types.js').Made | null} what @param {import('../kit/made.js').MadeVerbs} verbs @param {string} id */
+  const state = (what, verbs, id) => what ? made({ made: what, verbs, acts: acts && Boolean(what.ask), busy: acting?.busy(what) ?? false, id,
+    attrs: { 'data-ck-transcribe': what.ask?.item ?? '', 'data-ck-prompt': what.ask?.prompt ?? '' } })
+    + (acting?.refused(what) ? inPlaceLine(acting.refused(what)) : '') : '';
+  const { made: words, summarised } = recording;
+  const done = !words || words.state === 'done';
+  const turns = transcript(recording.turns.map(turn => ({ at_ms: turn.at_ms, who: turn.who ?? '', mine: turn.mine, words: turn.words,
+    marked: turn.marked, audio: turn.heard ? audio.get(refKey(turn.heard.record)) ?? null : null, from_ms: turn.heard?.from_ms ?? 0,
+    to_ms: turn.heard?.to_ms ?? null })), { owner, ended: recording.stopped });
+  const summary = (recording.summary ? `<div class="dy-call__summary">${prose(recording.summary)}</div>` : '')
+    + (saidAlike(words, summarised) ? '' : state(summarised, SUMMARISE, 'call-summary'));
+  return part(summary) + part((done ? '' : state(words, TRANSCRIBE, 'call-transcript')) + turns
+    + (done ? state(words, TRANSCRIBE, 'call-transcript') : ''));
 }
 
 /** @param {Extract<MomentView, { view: 'mail' }>['letters'][number]} mail */
@@ -286,17 +324,18 @@ const transcribingNow = () => transcribing ??= madeActs(readHost(window));
  */
 function followTranscripts(holder, { made: madeOf, read, draw, current }) {
   const followed = transcribingNow().follow({ made: madeOf, read, draw, live: () => current() && holder.isConnected });
-  /** @param {string} item @param {string} route */
-  const transcribe = (item, route) => {
-    const ask = madeOf().find(each => each.ask?.item === item)?.ask;
+  /** @param {HTMLElement} asked @param {string} route */
+  const transcribe = (asked, route) => {
+    const { ckTranscribe: item, ckPrompt: prompt } = asked.dataset;
+    const ask = madeOf().find(each => each.ask?.item === item && (prompt === undefined || each.ask?.prompt === prompt))?.ask;
     if (ask && route) void followed.choose(ask, route);
   };
   holder.addEventListener('click', event => {
     const pressed = /** @type {Element} */ (event.target).closest('button[data-ck-transcribe]');
-    if (pressed instanceof HTMLElement) transcribe(pressed.dataset.ckTranscribe ?? '', pressed.dataset.value ?? '');
+    if (pressed instanceof HTMLElement) transcribe(pressed, pressed.dataset.value ?? '');
   });
   installFilterMenus(holder, (menu, route) => {
-    if (menu.dataset.ckTranscribe !== undefined) transcribe(menu.dataset.ckTranscribe, route);
+    if (menu.dataset.ckTranscribe !== undefined) transcribe(menu, route);
   });
 }
 
@@ -417,6 +456,10 @@ export async function fillViewer(root, day, moment, reads, current, opened, owne
   const ai = root.querySelector('.ck-ai .is-marked');
   ai?.scrollIntoView({ block: 'center' });
 
+  const heard = /** @type {HTMLElement | null} */ (root.querySelector('[data-d-fill="recording"]'));
+  const recording = moment.view.view === 'call' ? moment.view.recording : null;
+  if (heard && recording) void fillRecording(heard, recording, reads, current, owner);
+
   const notes = moment.view.view === 'voice' ? moment.view.notes : [];
   for (const holder of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('[data-d-fill="voice"]'))) {
     const ref = notes[Number(holder.dataset.dN)]?.record;
@@ -469,4 +512,30 @@ export async function fillViewer(root, day, moment, reads, current, opened, owne
   figures.innerHTML = figureStrip([{ value: String(figures.dataset.dToday), label: 'Here today' },
     { value: place.stays.toLocaleString('en-US'), label: 'Visits' },
     ...(first ? [{ value: shortDay(first, day.slice(0, 4)), label: 'First visit' }] : [])]);
+}
+
+/**
+ * @param {HTMLElement} holder
+ * @param {CallRecording} recording
+ * @param {Reads} reads
+ * @param {() => boolean} current
+ * @param {string} owner
+ */
+async function fillRecording(holder, recording, reads, current, owner) {
+  const parts = new Map(recording.turns.flatMap(turn => turn.heard ? [[refKey(turn.heard.record), turn.heard.record]] : []));
+  /** @type {Map<string, string>} */
+  const audio = new Map();
+  await Promise.all([...parts].map(([key, ref]) => reads.record(ref).then(found => {
+    const blob = found.blobs?.[0];
+    if (blob) audio.set(key, blob);
+  }, () => undefined)));
+  if (!current()) return;
+  const acting = transcribingNow();
+  const draw = () => {
+    holder.innerHTML = callRecording(recording, { audio, acts: acting.hosted, made: acting, owner });
+  };
+  draw();
+  const asks = () => [recording.made, recording.summarised].filter(Boolean);
+  followTranscripts(holder, { made: () => /** @type {import('../../types.js').Made[]} */ (asks()), current, draw, read: async () => undefined });
+  holder.querySelector('.ck-spoken.is-marked')?.scrollIntoView({ block: 'center' });
 }

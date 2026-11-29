@@ -99,10 +99,10 @@ test('P3: each AI row pushes its own page: the model, the hiding, a mark when it
             [row.label, { label: `Back to ${connector.name}` }, true, null, null, null], `${connector.id} ${page}`);
           assert.equal(inside.panels.length, 1);
           assert.equal(inside.panels[0].rows[0].label, 'Model');
-          const shape = connector.processing?.rows.find(each => `${AI_PAGE}${each.member}` === page)?.shape;
-          if (shape === 'needs') {
+          const work = connector.processing?.rows.find(each => `${AI_PAGE}${each.member}` === page);
+          if (work?.shape === 'needs') {
             assert.deepEqual(inside.panels[0].rows[0].mark, { look: 'needs-you' }, `${connector.id} ${page}: marked`);
-            if (state) assert.deepEqual(inside.panels[0].rows[0].act, { open: SETTINGS_PROVIDERS }, `${connector.id} ${page}: to Providers`);
+            if (state) assert.deepEqual(inside.panels[0].rows[0].act, work.opens === 'providers' ? { open: SETTINGS_PROVIDERS } : null, `${connector.id} ${page}: to Providers only when the row opens it`);
             needs += 1;
           }
           const markup = detailMarkup(inside, AT_REST);

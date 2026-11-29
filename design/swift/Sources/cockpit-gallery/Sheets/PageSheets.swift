@@ -103,6 +103,21 @@ import SwiftUI
             .environment(\.barFadeForced, frame.head)
         }
     }
+    Specimen("Inline bar title and subtitle") {
+        ZStack {
+            BarTitleStack("Person B", subtitle: "15:59–16:10 · 11m · Phone call")
+            IconButton(.back, label: "Back", style: .glass) {}
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: Cockpit.Size.target)
+        .padding(.horizontal, Cockpit.Space.s4)
+        .padding(.vertical, Cockpit.Space.s2)
+        .groundColor(Cockpit.Color.canvas)
+        .overlay {
+            RoundedRectangle(cornerRadius: Cockpit.Radius.lg, style: .continuous)
+                .strokeBorder(Cockpit.Color.hairline, lineWidth: Cockpit.Stroke.border)
+        }
+    }
 }
 
 private let barTitleFrames: [(label: String, head: Double, bar: Double)] = [

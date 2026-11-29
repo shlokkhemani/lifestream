@@ -16,6 +16,7 @@ public struct InspectorFrame<Content: View, Foot: View>: View {
     let foot: Foot
     @Environment(\.cockpitPlatform) private var platform
     @Environment(\.openURL) private var openURL
+    @Environment(\.drawerAsPage) private var asPage
 
     public init(_ title: String, icon: Cockpit.Icon, when: String, where place: String? = nil, source: String? = nil,
                 links: [InspectorLink] = [], out: InspectorOut? = nil, record: SourceFold? = nil, close: (() -> Void)? = nil,
@@ -49,15 +50,20 @@ public struct InspectorFrame<Content: View, Foot: View>: View {
         }
     }
 
+    private var shownSource: String? {
+        guard let source, !source.isEmpty, source.caseInsensitiveCompare(title) != .orderedSame else { return nil }
+        return source
+    }
+
     private var drawer: some View {
         let placed = links.contains { $0.icon == .place }
         let free = place.flatMap { placed ? nil : $0 }
         let count = links.count + (free == nil ? 0 : 1)
-        return Drawer(title, facts: [when, source ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+        return Drawer(title, facts: [when, shownSource ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
                       reading: reading, identifier: identifier) {
             content
             if count > 0 || out != nil {
-                Card(group: true) {
+                Card(group: true, flat: asPage) {
                     KeyValueRows {
                         ForEach(Array(links.enumerated()), id: \.offset) { index, link in
                             KeyValueRow(key(link), link.title, separator: index + 1 < count || out != nil, action: link.action)
@@ -113,7 +119,7 @@ public struct InspectorFrame<Content: View, Foot: View>: View {
     private var header: some View {
         let mac = platform == .mac
         let tile = mac ? Cockpit.Size.controlSm : Cockpit.Size.target
-        let meta = [when, source ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let meta = [when, shownSource ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let placed = links.contains { $0.icon == .place }
         return VStack(alignment: .leading, spacing: mac ? Cockpit.Space.s3 : Cockpit.Space.s4) {
             HStack(alignment: .center, spacing: Cockpit.Space.s3) {

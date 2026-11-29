@@ -551,24 +551,30 @@ extension HomeLink {
             public let audio: String
             public let record: String
             public let seconds: Int?
+            public let fromS: Int
             public let from: String?
             public let mine: Bool
 
-            public init(audio: String, record: String, seconds: Int? = nil, from: String? = nil, mine: Bool = false) {
+            public init(audio: String, record: String, seconds: Int? = nil, fromS: Int = 0, from: String? = nil, mine: Bool = false) {
                 self.audio = audio
                 self.record = record
                 self.seconds = seconds
+                self.fromS = fromS
                 self.from = from
                 self.mine = mine
             }
 
-            private enum CodingKeys: String, CodingKey { case audio, record, seconds, from, mine }
+            private enum CodingKeys: String, CodingKey {
+                case audio, record, seconds, from, mine
+                case fromS = "from_s"
+            }
 
             public init(from decoder: Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
                 audio = try container.decode(String.self, forKey: .audio)
                 record = try container.decode(String.self, forKey: .record)
                 seconds = try container.decodeIfPresent(Int.self, forKey: .seconds)
+                fromS = try container.decodeIfPresent(Int.self, forKey: .fromS) ?? 0
                 from = try container.decodeIfPresent(String.self, forKey: .from)
                 mine = try container.decodeIfPresent(Bool.self, forKey: .mine) ?? false
             }

@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, instant, openHomeFolder, type DaySettings, type EnrichmentRow, type ExtractRow, type OpenView } from "@lifestreamprotocol/core";
 import { buildLabels, CALLAUDIO_FAMILY, dayPage, labelsFrom, type DayDocument, type DaySideExtras, type MomentMade, type WherePiece } from "@lifestreamprotocol/families";
+import { audioLine } from "./copies.js";
 import { serveDoor, type Door } from "./door.js";
 import { startHome, type Home } from "./home.js";
+import { NOTHING_MADE } from "./made.js";
 import { BEFORE_HOME, dayBody, dayPageOf, lengthOf, momentPage, threadMessages, type DaysReads } from "./page-days.js";
 import { servePages } from "./page-serve.js";
 import { PAGES, type AnswerOf } from "./pages.js";
+import { chooseWords } from "./processing.js";
 import { mintPrincipal } from "./principals.js";
 import type { Ask } from "./reads.js";
 import { clientFixture, makeRoot, readHome, removeRoot, REPO, until } from "./test/harness-root.js";
@@ -32,7 +35,8 @@ const EMPTY_DAY = "2026-09-01";
 const LARGE = "2026-10-02";
 const A = "+15550000301";
 const B = "+15550000302";
-const DURATIONS = ["duration_ms", "length_ms", "today_ms", "total_ms", "from_ms"];
+const DURATIONS = ["duration_ms", "length_ms", "today_ms", "total_ms", "from_ms", "to_ms"];
+const TIMED = [...DURATIONS, "at_ms", "start_ms", "end_ms"];
 
 type Body = Record<string, any>;
 type Point = { latitude: number; longitude: number };
@@ -84,9 +88,9 @@ function event(key: string, start: number, end: number, summary: string) {
   return { kind: "event", key: `${key}@example.com`, time: { start_ms: start, end_ms: end, precision: "s" }, content: { type: "calendar.event", content: lines.join("\r\n") } };
 }
 
-function pinned(name: string, body: Body): void {
+function pinned(name: string, body: Body, kept: readonly string[] = DURATIONS): void {
   mkdirSync(join(REPO, "homelink", "Tests", "Fixtures", "pages"), { recursive: true });
-  const fixture = clientFixture(`pages/${name}`, body, DURATIONS);
+  const fixture = clientFixture(`pages/${name}`, body, kept);
   expect(fixture.held, `homelink/Tests/Fixtures/pages/${name}.json is this read: LIFESTREAM_FIXTURES=write writes it`).toBe(fixture.written);
 }
 
@@ -373,18 +377,72 @@ describe("The day page built from a day file and the home's reads", () => {
       return body;
     };
     const turns = (body: Body) => (body.moment.view.recording.turns as Body[]).map((turn) => [turn.who, turn.words, turn.heard.record.kind, turn.heard.from_ms]);
+    const times = (body: Body) => (body.moment.view.recording.turns as Body[]).map((turn) => [turn.at_ms, turn.heard.to_ms - turn.heard.from_ms]);
     const alone = await read(recorded, "e1");
     expect([alone.state, alone.moment.title, alone.moment.view.name, alone.moment.view.recording.summary])
       .toEqual(["found", "Zoom", "Zoom", "You and they went over the lease renewal; you will send the signed copy."]);
     expect(turns(alone).slice(0, 2)).toEqual([["You", "Hello, can you hear me?", "mic-recording", 1_000], ["Them", "Yes, I can hear you.", "sound-recording", 11_000]]);
     expect([alone.moment.view.recording.made.state, alone.moment.view.recording.made.ask]).toEqual(["done", { family: CALLAUDIO_FAMILY, item: file.atoms[0]!.item, prompt: "call-transcript" }]);
-    pinned("moment.recording", alone);
+    const lines = file.atoms.filter((atom) => atom.unit === file.atoms[0]!.unit && atom !== file.atoms[0]);
+    expect(times(alone), "each turn at its own time, playing from its start to its end").toEqual(lines.map((atom) => [atom.start_ms, atom.end_ms! - atom.start_ms!]));
+    pinned("moment.recording", alone, TIMED);
     const joined = await read(recorded, "e8");
     expect([joined.moment.title, joined.moment.view.name, joined.moment.people.map((person: Body) => person.name)]).toEqual(["Person B", "Person B", ["Person B"]]);
     expect(turns(joined)).toEqual([
       ["You", "Are we still on for Saturday?", "mic-recording", 1_000], ["Person B", "Yes, Saturday works for me.", "sound-recording", 11_000], ["You", "I will book the table.", "mic-recording", 41_000],
     ]);
-    pinned("moment.recording-joined", joined);
+    pinned("moment.recording-joined", joined, TIMED);
+    const canned = (state: string, body: Body) => {
+      const times = [...new Set([...JSON.stringify(body).matchAll(/"([a-z_]+_ms)":/gu)].map((match) => match[1]!))];
+      const fixture = clientFixture(`pages/canned/moment.${file.day}-call-${state}`, body, times);
+      expect(fixture.held, `homelink/Tests/Fixtures/pages/canned/moment.${file.day}-call-${state}.json is this read: LIFESTREAM_FIXTURES=write writes it`).toBe(fixture.written);
+    };
+    const step = (value: string, words: string, note: string) => ({ value, words, note });
+    const LOCAL = step("model-c", "Model C", "Stays on this computer"), CLOUD = step("model-b", "Model B", "Sent to Provider B");
+    const firstParts = new Set(file.atoms.filter((atom) => atom.family === CALLAUDIO_FAMILY && atom.record?.key.endsWith("T083000.000Z")).map((atom) => atom.item!));
+    const summaryOf = (item: string) => item.startsWith("stretch:");
+    type Variant = { parts: (item: string) => MomentMade | null; summary?: Omit<MomentMade, "ask"> | null; heard?: (item: string) => boolean; stopped_ms?: number };
+    const variant = async (state: string, focus: string, { parts, summary, heard = () => true, stopped_ms }: Variant) => {
+      const each = (item: string, prompt: string, made: Omit<MomentMade, "ask">): MomentMade => ({ ...made, ask: { family: CALLAUDIO_FAMILY, item, prompt } });
+      const served = servedOver(file, {
+        labels,
+        made: (view, asked) => asked.map(({ item }) => {
+          if (summaryOf(item)) return summary === undefined ? made(view, [{ family: CALLAUDIO_FAMILY, item }])[0]! : summary === null ? NOTHING_MADE : each(item, "call-summary", summary);
+          return parts(item) ?? made(view, [{ family: CALLAUDIO_FAMILY, item }])[0]!;
+        }),
+      }, {
+        extract: (family: string, unit: string) => {
+          const row = family === CALLAUDIO_FAMILY ? held.extract(unit) : undefined;
+          return row === undefined || stopped_ms === undefined ? row : { ...row, content: { ...(row.content as Body), stopped_ms } };
+        },
+        enrichment: (family: string, item: string) => family === CALLAUDIO_FAMILY && (summaryOf(item) ? summary === undefined : heard(item)) ? held.enrichment(item) : undefined,
+      });
+      const body = await read(served, focus);
+      canned(state, body);
+      return body;
+    };
+    const madeOf = (state: MomentMade["state"], line: string | null, choose: ReturnType<typeof step>[], by: string | null = null) =>
+      (item: string): MomentMade => ({ by, at_ms: by === null ? null : file.window.start_ms, state, line, ask: { family: CALLAUDIO_FAMILY, item, prompt: "call-transcript" }, choose });
+    const none = { by: null, at_ms: null, line: null } as const;
+    canned("done", alone);
+    canned("joined", joined);
+    const transcribing = await variant("transcribing", "e1", {
+      parts: (item) => firstParts.has(item) ? null : madeOf("waiting", "Writing it out", [])(item), summary: null, heard: (item) => firstParts.has(item),
+    });
+    expect([transcribing.moment.view.recording.made.line, transcribing.moment.view.recording.turns.length]).toEqual(["Transcribing, 2 of 4 parts", 4]);
+    await variant("off", "e1", { parts: madeOf("off", null, [CLOUD]), summary: null, heard: () => false });
+    await variant("unset", "e1", { parts: madeOf("needs", chooseWords("Call transcripts"), [LOCAL, CLOUD]), summary: null, heard: () => false });
+    await variant("untimed", "e1", { parts: madeOf("needs", "Needs a model that times its words", []), summary: null, heard: () => false });
+    await variant("audio", "e1", { parts: madeOf("needs", audioLine("parts of calls"), [LOCAL]), summary: null, heard: () => false });
+    await variant("older", "e1", { parts: madeOf("off", "Older than this stream's range", [CLOUD]), summary: null, heard: () => false });
+    const failed = await variant("failed", "e1", {
+      parts: (item) => firstParts.has(item) ? null : madeOf("failed", "Could not be processed", [LOCAL])(item), summary: null, heard: (item) => firstParts.has(item),
+    });
+    expect(failed.moment.view.recording.made.line).toBe("2 parts couldn't be read");
+    const stopped = await variant("stopped", "e1", { parts: () => null, stopped_ms: alone.moment.start_ms + 14 * MINUTE });
+    expect([stopped.moment.view.recording.stopped_ms, stopped.moment.view.recording.stopped]).toEqual([alone.moment.start_ms + 14 * MINUTE, "You stopped recording at 14:14"]);
+    await variant("unsummarised", "e1", { parts: () => null, summary: { ...none, state: "off", choose: [] } });
+    await variant("summary-choose", "e1", { parts: () => null, summary: { ...none, state: "needs", line: chooseWords("Call summaries"), choose: [CLOUD] } });
     const dark = await read(servedOver(file), "e1");
     expect([dark.state, dark.moment.view.view, dark.moment.view.recording]).toEqual(["found", "call", null]);
   });

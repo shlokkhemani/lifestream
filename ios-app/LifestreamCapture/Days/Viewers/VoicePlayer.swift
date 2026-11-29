@@ -47,8 +47,8 @@ struct VoicePlayer: View {
         }
     }
 
-    private static let notHeld = "The recording is not in Lifestream."
-    private static let notHere = "This recording isn't on this iPhone yet."
+    static let notHeld = "The recording is not in Lifestream."
+    static let notHere = "This recording isn't on this iPhone yet."
 
     private static func why(_ state: NotePlayer.State) -> NotePlayer.Unplayed? {
         if case .failed(let why) = state { why } else { nil }

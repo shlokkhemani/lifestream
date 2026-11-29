@@ -654,7 +654,7 @@ final class AskConversation: ObservableObject {
 
     @discardableResult
     func play(_ voice: HomeLink.Citation.Voice) -> Task<Void, Never>? {
-        book?.player.toggle(.held(voice.audio), of: self)
+        book?.player.toggle(.held(voice.audio), of: self, from: Double(voice.fromS))
     }
 
     func cited(_ audio: String) -> HomeLink.Citation.Voice? {

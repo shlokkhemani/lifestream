@@ -362,6 +362,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
   const joined = heads.find((atom) => atom.joins !== undefined)!;
   const call = file.atoms.find((atom) => atom.family === "calls")!;
   const STEP = { value: "route-a", words: "Model A", note: null };
+  const OTHER_STEP = { value: "route-b", words: "Model B", note: null };
   const UNHIDDEN = "Audio cannot be hidden. Choose a model on this Mac, or send voice notes as they are.";
   const WHOLE = { family: "callaudio", item: alone.item, prompt: "call-transcript" };
   const made = (state: MomentMade["state"], line: string | null = null, choose: MomentMade["choose"] = []): MomentMade =>
@@ -376,7 +377,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
       const who = atom.text.slice(0, colon);
       return {
         at_ms: atom.start_ms!, end_ms: atom.end_ms!, mine: who === "You", who, words: atom.text.slice(colon + 2),
-        heard: { record: atom.record!, item: atom.item!, from_ms: atom.start_ms! - partStart(atom.record!.key) },
+        heard: { record: atom.record!, item: atom.item!, from_ms: atom.start_ms! - partStart(atom.record!.key), to_ms: atom.end_ms! - partStart(atom.record!.key) },
       };
     });
     const asked = [...new Set(turns.map((turn) => turn.heard.item))];
@@ -400,6 +401,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
     const view = callOf(got);
     expect([view.name, view.group, view.figure, view.others, view.week]).toEqual(["Zoom", "", { length_ms: 20 * 60_000, words: null, label: "Call" }, [], null]);
     expect(view.recording!.summary).toBe("You and they went over the lease renewal; you will send the signed copy.");
+    expect(view.recording!.turns.every((turn) => turn.heard!.to_ms > turn.heard!.from_ms), "each turn plays to its own end").toBe(true);
     expect(view.recording!.turns.map((turn) => [turn.who, turn.mine, turn.words, turn.heard!.record.kind, turn.heard!.record.key, turn.heard!.from_ms])).toEqual([
       ["You", true, "Hello, can you hear me?", "mic-recording", "20261005T083000.000Z", 1_000],
       ["Them", false, "Yes, I can hear you.", "sound-recording", "20261005T083000.000Z", 11_000],
@@ -442,10 +444,12 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
     const cases: [string, MomentMade[], Partial<MomentMade> | null][] = [
       ["done", [made("done", "Model A · today"), made("done", "Model A · today")], { state: "done", line: "Model A · today", by: "Model A" }],
       ["transcribing", [made("done"), made("waiting", "In the queue"), made("waiting", "In the queue")], { state: "waiting", line: "Transcribing, 1 of 3 parts", choose: [] }],
-      ["off or unset", [made("done"), made("off", null, [STEP])], { state: "off", line: null, choose: [STEP] }],
+      ["switched off", [made("done"), made("off", null, [STEP])], { state: "off", line: null, choose: [STEP] }],
+      ["never set", [made("done"), made("needs", "Choose a model for Call transcripts", [STEP])], { state: "needs", line: "Choose a model for Call transcripts", choose: [STEP] }],
       ["not timed", [made("needs", "Model A can't time its words", [STEP])], { state: "needs", line: "Model A can't time its words", choose: [STEP] }],
       ["older than the range", [made("off", "Older than this stream's range", [STEP])], { state: "off", line: "Older than this stream's range", choose: [STEP] }],
       ["failed", [made("done"), made("failed", "Could not be processed", [STEP]), made("failed", "Could not be processed", [STEP])], { state: "failed", line: "2 parts couldn't be read", choose: [STEP] }],
+      ["failed, its model first to retry", [made("failed", "Could not be processed", [STEP, OTHER_STEP])], { state: "failed", line: "1 part couldn't be read", choose: [STEP, OTHER_STEP] }],
       ["one failed", [made("done"), made("failed", "Could not be processed", [STEP])], { state: "failed", line: "1 part couldn't be read", choose: [STEP] }],
       ["audio can't be hidden", [made("done"), made("needs", UNHIDDEN, [STEP]), made("waiting", "In the queue")], { state: "needs", line: UNHIDDEN, choose: [STEP] }],
       ["no part asked", [], null],
@@ -455,11 +459,18 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
     }
   });
 
-  it("stopped, the time it stopped; with no summary, the turns alone beside the summary's own state", () => {
+  it("stopped, the time it stopped; with no summary, the turns alone beside the summary's own state: switched off no line, never set its line and steps", () => {
     const stopped_ms = alone.start_ms! + 10 * 60_000;
     const off = made("off", null, [STEP]);
     const recording = recordingOf({ stopped_ms, summary: null }, undefined, off);
-    expect([recording.stopped_ms, recording.summary, recording.turns.length, recording.summarised]).toEqual([stopped_ms, null, 6, off]);
+    const clock = new Intl.DateTimeFormat("en-GB", { timeZone: file.zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(stopped_ms);
+    expect([recording.stopped_ms, recording.stopped, recording.summary, recording.turns.length, recording.summarised])
+      .toEqual([stopped_ms, `You stopped recording at ${clock}`, null, 6, off]);
+    const unset = made("needs", "Choose a model for Call summaries", [STEP]);
+    expect(recordingOf({ summary: null }, undefined, unset).summarised, "never set: the home's line and its steps").toEqual(unset);
+    const needs = made("needs", "Needs a model for long text", [STEP]);
+    expect(recordingOf({ summary: null }, undefined, needs).summarised, "a need the home names keeps its words").toEqual(needs);
+    expect(recordingOf({}).stopped, "not stopped").toBeNull();
     expect(recordingOf({}, undefined, null).summarised, "nothing asked of the summary yet").toBeNull();
   });
 

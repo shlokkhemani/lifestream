@@ -201,3 +201,12 @@ export const days = () => [
     frame(dayBar({ day: PAST, today: TODAY, previous: '2026-10-20', next: '2026-10-22', picking: true }), listOf(folded(), view([])),
       { picker: PICKER }))),
 ].join('');
+
+/**
+ * @param {DayRow[]} rows
+ * @returns {string}
+ */
+export const stayRows = rows => frame(dayBar({ day: PAST, today: TODAY, previous: '2026-10-20', next: '2026-10-22', picking: false }),
+  listOf(dayOf({ chapters: [stay('stay-calls', '08:00', 'Home', '3h', rows)] }), view(['stay-calls'])));
+
+export { plain as plainCount, row as dayRow, said as saidRun };

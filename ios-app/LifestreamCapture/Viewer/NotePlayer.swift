@@ -43,6 +43,8 @@ final class NotePlayer: ObservableObject {
     private static let log = Logger(subsystem: "org.lifestreamprotocol.phone", category: "voice")
 
     @Published private(set) var sound: Sound?
+    @Published private(set) var from: Double = 0
+    private var to: Double?
     @Published private(set) var phase: State = .idle
     let heard = PassthroughSubject<Heard, Never>()
 
@@ -118,13 +120,13 @@ final class NotePlayer: ObservableObject {
         try session.setActive(true)
     }
 
-    func state(of sound: Sound) -> State {
-        sound == self.sound ? phase : .idle
+    func state(of sound: Sound, from: Double = 0) -> State {
+        sound == self.sound && from == self.from ? phase : .idle
     }
 
     @discardableResult
-    func toggle(_ sound: Sound, of owner: AnyObject) -> Task<Void, Never>? {
-        if sound == self.sound {
+    func toggle(_ sound: Sound, of owner: AnyObject, from: Double = 0, to: Double? = nil) -> Task<Void, Never>? {
+        if sound == self.sound, from == self.from {
             switch phase {
             case .loading:
                 end()
@@ -149,6 +151,8 @@ final class NotePlayer: ObservableObject {
         play = plays
         tapped = .now
         self.sound = sound
+        self.from = max(0, from)
+        self.to = to.map { max(self.from, $0) }
         self.owner = owner
         phase = .loading
         heard.send(Heard(sound: sound, play: play, outcome: .began))
@@ -211,8 +215,11 @@ final class NotePlayer: ObservableObject {
         }
         holds = true
         let item = AVPlayerItem(url: file)
+        if let to { item.forwardPlaybackEndTime = CMTime(seconds: to, preferredTimescale: 600) }
         watch(item)
         player.replaceCurrentItem(with: item)
+        if from > 0 { await player.seek(to: CMTime(seconds: from, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        guard mine == attempt else { return }
         player.play()
         await withCheckedContinuation { settled = $0 }
     }
@@ -261,6 +268,8 @@ final class NotePlayer: ObservableObject {
     private func end() {
         release()
         sound = nil
+        from = 0
+        to = nil
         phase = .idle
     }
 

@@ -129,6 +129,7 @@ enum Strict {
         ObjectIdentifier(HomeLink.StreamsReport.HomeRow.self): ["settings"],
         ObjectIdentifier(HomeLink.StreamsReport.self): ["rows", "badge"],
         ObjectIdentifier(HomeLink.Connector.self): ["callout", "line_parts"],
+        ObjectIdentifier(HomeLink.Connector.Processing.Row.self): ["opens"],
     ]
 
     static func walk(_ value: Any, _ json: Any, at path: String, drift: inout [String]) {

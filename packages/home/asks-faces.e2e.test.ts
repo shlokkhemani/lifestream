@@ -22,7 +22,7 @@ const ROUTE: ModelRoute = {
 };
 const ROUTING: Routing = {
   routes: { [ROUTE.id]: ROUTE },
-  works: { [WORK]: { kind: "pictures", text_chars: null, value: ROUTE.id, route: ROUTE.id, suggests: ROUTE.id, start_ms: null, power_ms: null } },
+  works: { [WORK]: { label: "Face labels", noun: ["photo", "photos"], kind: "pictures", text_chars: null, value: ROUTE.id, route: ROUTE.id, suggests: ROUTE.id, start_ms: null, power_ms: null } },
 };
 const LOOK = { workOf: () => WORK, choice: () => undefined, stored: () => undefined, givenUp: () => undefined };
 

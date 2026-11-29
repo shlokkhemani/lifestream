@@ -11,7 +11,7 @@ import { spansFit } from '../kit/seen.js';
 import { DIDNT_PLAY } from '../kit/voice.js';
 
 /**
- * @typedef {{ audio: string, record: string, seconds?: number, from?: string, mine?: true }} CitedVoice
+ * @typedef {{ audio: string, record: string, seconds?: number, from_s?: number, from?: string, mine?: true }} CitedVoice
  * @typedef {{ ref: string, kind: 'record' | 'message' | 'turn' | 'line' | 'photo', opens: Opens, day?: string, at?: string, title?: string, chat?: string, chat_title?: string, image?: string, voice?: CitedVoice }} AskThing
  * @typedef {{ cited: AskCited | null, words: string }} Replay
  * @typedef {{ ref: string, kind: 'window', opens: Opens, day: string, at?: string, app: string, title: string }} AskWindow
@@ -210,8 +210,8 @@ function shownVoice(cited, replays, year) {
   if (shown === 'erased') return { record: keptVoice(cited)?.record ?? cited.ref, audio: '', seconds: null, caption: '', mine: false, failed: '', erased: true };
   if (!shown) return null;
   const { voice, failed } = shown;
-  return { record: voice.record, audio: voice.audio, seconds: voice.seconds ?? null, caption: captionOf(cited, voice, year), mine: voice.mine === true,
-    failed };
+  return { record: voice.record, audio: voice.audio, seconds: voice.seconds ?? null, from_s: voice.from_s ?? 0, caption: captionOf(cited, voice, year),
+    mine: voice.mine === true, failed };
 }
 
 /**

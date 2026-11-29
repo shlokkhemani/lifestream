@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DIDNT_PLAY, setIcons, voiceController, voiceNote, voiceOwner } from '../public/ui/kit/index.js';
+import { DIDNT_PLAY, heardFrom, setIcons, voiceController, voiceNote, voiceOwner } from '../public/ui/kit/index.js';
 import { citedSources, replayOf, shownRefs, voiceShown } from '../public/ui/ask/turns.js';
 import { clock } from '../public/lib/words.js';
 import { mediaType } from '../lib/life.mjs';
@@ -195,6 +195,45 @@ test('V10: a question’s own note plays from the address its bar carries; none 
   assert.equal(voice.state('own:s1'), 'idle', 'a question’s note and a cited note played together');
 });
 
+test('V19: a play with an end stops there, Ready, its audio let go; a pause before the end stays paused and resumes', () => {
+  const { media, voice } = made();
+  voice.toggle(`${A}#t=11,14`, ANSWER, 'blob:part#t=11,14', 14);
+  media.fire('playing');
+  media.currentTime = 12;
+  media.fire('timeupdate');
+  assert.equal(voice.state(`${A}#t=11,14`), 'playing', 'stopped before its end');
+  voice.toggle(`${A}#t=11,14`, ANSWER);
+  assert.equal(voice.state(`${A}#t=11,14`), 'paused', 'a pause before the end read as the end');
+  voice.toggle(`${A}#t=11,14`, ANSWER);
+  media.fire('playing');
+  media.currentTime = 14.02;
+  media.fire('timeupdate');
+  assert.equal(voice.state(`${A}#t=11,14`), 'idle', 'played on past its end');
+  assert.deepEqual([media.paused, media.src], [true, '']);
+});
+
+test('V20: the browser that pauses at the fragment’s end is the end, not a pause', () => {
+  const { media, voice } = made();
+  voice.toggle(`${A}#t=1,4`, ANSWER, 'blob:part#t=1,4', 4);
+  media.fire('playing');
+  media.currentTime = 4;
+  media.pause();
+  assert.equal(voice.state(`${A}#t=1,4`), 'idle');
+  voice.toggle(`${A}#t=1,4`, ANSWER, 'blob:part#t=1,4', 4);
+  assert.deepEqual([voice.state(`${A}#t=1,4`), media.src], ['loading', 'blob:part#t=1,4'], 'a tap again plays the turn from its start');
+});
+
+test('V21: a cite plays from its from_s, to the part’s end; a bar from 0 with no end is the plain sound', () => {
+  const cite = voiceNote({ audio: A, from_s: 12, owner: ANSWER });
+  assert.match(cite, new RegExp(`data-voice="${A}#t=12" data-voice-owner="${ANSWER}" data-voice-src="/api/life/media\\?hash=${encodeURIComponent(A)}#t=12"`, 'u'));
+  assert.doesNotMatch(cite, /data-voice-until/u);
+  assert.deepEqual(heardFrom(A, 0), { sound: A, src: '', until: null });
+  assert.deepEqual(heardFrom(A, 1, 4), { sound: `${A}#t=1,4`, src: `/api/life/media?hash=${encodeURIComponent(A)}#t=1,4`, until: 4 });
+  assert.deepEqual(heardFrom(A, 1.25, 4.5).until, 4.5);
+  const shown = shownRefs({ r1: note('k5', A, { voice: { audio: A, record: 'record.k5', seconds: 600, from_s: 12, from: 'Person A' } }) }, { year: '2026' });
+  assert.equal(shown.r1.voice?.from_s, 12, 'the cite lost where it starts');
+});
+
 test('V11: a bar names its sound and owner, its length or –:–– until loaded, its caption opening the thread; every face and the failed line drawn at once', () => {
   const bar = voiceNote({ audio: A, seconds: 23, owner: ANSWER, caption: 'Person A · Wed 4 Nov, 21:40', open: { 'data-ask-cite': '0 r1' } });
   assert.match(bar, new RegExp(`class="ck-voice ck-voice-cite" data-voice="${A}" data-voice-owner="${ANSWER}" data-voice-seconds="23"`, 'u'));
@@ -244,8 +283,8 @@ test('V13: the newer describe is drawn over the kept citation; a voice citation 
   const held = replayOf('record.k2', { described: [note('k2', A)] }, '');
   const shown = shownRefs(refs, { replays: new Map([['record.k2', held]]), year: '2026' });
   assert.equal(shown.r1.block, undefined);
-  assert.deepEqual(shown.r1.voice, { record: 'record.k1', audio: A, seconds: 23, caption: `Person A · ${AT}`, mine: false, failed: DIDNT_PLAY });
-  assert.deepEqual(shown.r2.voice, { record: 'record.k2', audio: A, seconds: 23, caption: `Person A · ${AT}`, mine: false, failed: DIDNT_PLAY });
+  assert.deepEqual(shown.r1.voice, { record: 'record.k1', audio: A, seconds: 23, from_s: 0, caption: `Person A · ${AT}`, mine: false, failed: DIDNT_PLAY });
+  assert.deepEqual(shown.r2.voice, { record: 'record.k2', audio: A, seconds: 23, from_s: 0, caption: `Person A · ${AT}`, mine: false, failed: DIDNT_PLAY });
   const mine = shownRefs({ r1: note('k3', A, { voice: { audio: A, record: 'record.k3', mine: true } }) }, { year: '2026' });
   assert.equal(mine.r1.voice?.caption, `You · ${AT}`);
   const unnamed = shownRefs({ r1: note('k4', A, { voice: { audio: A, record: 'record.k4' }, chat_title: 'Group Alpha', title: 'Group Alpha' }) }, { year: '2026' });

@@ -27,7 +27,7 @@ export { figure, figureStrip, figureStripReading, meter } from './figure.js';
 export { chip, progressLine, searchField, searchWaiting, segmented, stepper, textField, toggle } from './controls.js';
 export { menuButton } from './menu-button.js';
 export { installPageHeads, pageHead } from './page-head.js';
-export { DESCRIBE, made, madeActs, sentLine, TRANSCRIBE } from './made.js';
+export { DESCRIBE, made, madeActs, sentLine, SUMMARISE, TRANSCRIBE } from './made.js';
 export { choiceRows, installChoiceRows } from './choice-rows.js';
 export { addRow, findField, findRow } from './add-row.js';
 export { settingMenuRow } from './setting-menu-row.js';
@@ -41,7 +41,8 @@ export { DISMISS, foldedStrips, homeStrip, statusStrip } from './status-strip.js
 export { inspector, inspectorReading, sourceFold } from './inspector.js';
 export { linkChip, linked, prose } from './prose.js';
 export { hostOf, installThread, thread, threadReading, voiceLine } from './thread.js';
-export { DIDNT_PLAY, holdVoice, runs, stop as stopVoice, stopVoiceIn, voiceController, voiceNote, voiceOwner, voicePlays } from './voice.js';
+export { transcript } from './transcript.js';
+export { DIDNT_PLAY, heardFrom, holdVoice, runs, stop as stopVoice, stopVoiceIn, voiceController, voiceNote, voiceOwner, voicePlays } from './voice.js';
 export { gallery, installGalleries, openPhotoPages } from './gallery.js';
 export { barWords, openPhotoViewer, outlineFace, placeMap } from './photo-viewer.js';
 export { picture, pictureFrame } from './picture.js';

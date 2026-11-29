@@ -325,7 +325,9 @@ test('W1–W3: each connector\'s AI section in the window, each work\'s page pus
   await page().evaluate(`window.dispatchEvent(new Event('focus'))`);
   await page().until(`!document.querySelector('${RANGE}').hasAttribute('aria-busy')
     && document.querySelector('${RANGE}').textContent.includes('3 Mar 2024')`, 'Range said');
-  door.report = LLM_REPORT;
+  door.report = { ...LLM_REPORT, connectors: LLM_REPORT.connectors.map(each => each.id !== 'screen' || !each.processing ? each
+    : { ...each, processing: { ...each.processing, rows: each.processing.rows.map(row => row.member !== 'llm.screen' ? row
+      : { ...row, shape: 'needs', line: 'Connect a model that takes text', opens: 'providers' }) } }) };
 
   await page().load(`#view=connectors&dialog=screen`, host);
   await pushWork('llm.screen', 'Screen summaries');
@@ -336,6 +338,7 @@ test('W1–W3: each connector\'s AI section in the window, each work\'s page pus
   assert.equal(await page().evaluate('history.length'), entries, 'the dialog replaced in place');
   assert.ok(await page().evaluate(`location.hash.includes('view=connectors')`), 'over the page shown');
   await shot('needs-opens-ai-models');
+  door.report = LLM_REPORT;
   assert.deepEqual(thrown(), []);
 });
 

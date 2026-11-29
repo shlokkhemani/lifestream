@@ -421,7 +421,7 @@ struct AskVoice: View {
     let open: () -> Void
 
     var body: some View {
-        VoiceCite(note, look: Self.look(player.state(of: .held(voice.audio)), replay), toggle: play, open: open)
+        VoiceCite(note, look: Self.look(player.state(of: .held(voice.audio), from: Double(voice.fromS)), replay), toggle: play, open: open)
     }
 
     static func look(_ state: NotePlayer.State, _ replay: AskConversation.Replay?) -> VoiceCite.Look {

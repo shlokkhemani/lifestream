@@ -9,7 +9,7 @@ import { inUseOf, MENU, menuOf, modelMenu } from "./models-read.js";
 import { heldBy, NO_MODEL, opening, RANGE_MEMBER, readRouting, storedModels, WORK_MEMBER, workId, type Defaults, type ModelRoute, type Routing, type RoutingAt, type StoredRunner, type WorkNeeds, type WorkRouting } from "./models.js";
 import { aboutLeft, amount, leftWords, NB, number } from "./stream-words.js";
 import type { ModelMenu } from "./pages.js";
-import type { History, PrivacyRow, Processing, ProcessingShape, Step } from "./streams-report.js";
+import type { History, PrivacyRow, Processing, ProcessingOpens, ProcessingShape, Step } from "./streams-report.js";
 
 const MONTH_DAYS = 30;
 const YEAR_DAYS = 365;
@@ -39,7 +39,11 @@ const LEVEL_WORDS: Record<NamedLevel, { step: string; words: string; note: strin
   none: { step: "Don't hide", words: "Sent as it is", note: "Everything is sent as it is." },
 };
 
-export const NO_VOICE = "Choose a model for Voice notes";
+export function chooseWords(label: string): string {
+  return `Choose a model for ${label}`;
+}
+
+export const NO_VOICE = chooseWords("Voice notes");
 export const VOICE_OFF = "Voice notes are turned off";
 
 export interface ProcessingMember {
@@ -147,7 +151,7 @@ export function readProcessing(tables: ProcessingTables, rates: Rates | null, in
               privacy: each.route?.leaves == null ? null : { ...privacyRow(each, input.blocks[connector.id], sent(each.id), input.privacy.level), waiting: hiding },
             };
           }),
-          { member: RANGE_MEMBER, shape: null, line: null, privacy: null },
+          { member: RANGE_MEMBER, shape: null, line: null, opens: null, privacy: null },
         ],
       },
       members,
@@ -163,8 +167,8 @@ export function worksOn(processing: ReadonlyMap<string, StreamProcessing>): Work
 }
 
 function stateOf(counted: Counted, routing: Routing, routes: readonly ModelRoute[], tables: ProcessingTables, rates: Rates | null, onRoute: ReadonlyMap<string, number>,
-  level: NamedLevel, hidingWaits: HidingWaits): { shape: ProcessingShape; line: string | null; hiding: boolean } {
-  if (routing.works[counted.id]!.value === "off") return { shape: "off", line: null, hiding: false };
+  level: NamedLevel, hidingWaits: HidingWaits): { shape: ProcessingShape; line: string | null; opens: ProcessingOpens | null; hiding: boolean } {
+  if (routing.works[counted.id]!.value === "off") return { shape: "off", line: null, opens: null, hiding: false };
   const given = tables.asks.givenUp(counted.id).length;
   const { route, left, power, work } = counted;
   const unhidden = tables.asks.unhideables(counted.id);
@@ -175,8 +179,11 @@ function stateOf(counted: Counted, routing: Routing, routes: readonly ModelRoute
     ...audio ? [AUDIO_LINE.slice(0, AUDIO_LINE.indexOf("."))] : [],
     ...unread === 0 ? [] : [`${amount(unread, work.noun)} could not be read`],
   ];
-  const lined = (shape: ProcessingShape, line: string, hiding = false) => ({ shape, line: [line, ...tail].join(" · "), hiding });
-  if (route === null) return lined("needs", needsWords(work, routes));
+  const lined = (shape: ProcessingShape, line: string, hiding = false, opens: ProcessingOpens | null = null) => ({ shape, line: [line, ...tail].join(" · "), opens, hiding });
+  if (route === null) {
+    const needs = needsOf(work, routes);
+    return lined("needs", needs.line, false, needs.opens);
+  }
   if (route.state !== "ready") return lined("waiting", route.line);
   const hiding = route.leaves === null || level === "none" ? undefined : hidingWaits[level];
   if (hiding !== undefined) return lined("waiting", hiding, true);
@@ -275,7 +282,6 @@ export function memberWords(work: WorkNeeds & { id: string }, at: Pick<WorkRouti
   runners: readonly StoredRunner[], held: ReadonlySet<string>): { words: string; steps: null; menu: ModelMenu; route: string | null; line?: string | null } {
   const { value } = at;
   const named = routes.find((each) => each.id === defaults[work.kind]);
-  const unset = defaults[work.kind] === null && MODEL_USES[work.kind].fill === null ? STEP_WORDS.off : NO_MODEL;
   const byId = new Map(routes.map((each) => [each.id, each]));
   const listed = menuOf(routes, work.kind, new Set([...held, value])).map((id) => byId.get(id)!).filter((each) => unfit(each, workNeed(work)) === null);
   const menu = modelMenu(listed, runners, {
@@ -283,7 +289,7 @@ export function memberWords(work: WorkNeeds & { id: string }, at: Pick<WorkRouti
     defaulted: { value: "default", name: named !== undefined && unfit(named, workNeed(work)) === null ? named.name : null },
   });
   if (value === "off") return { words: STEP_WORDS.off, steps: null, menu, route: null, ...asIsLine(at, null) };
-  return { words: route === null ? value === "default" ? unset : NO_MODEL : value === "default" ? MENU.default(route.name) : route.name, steps: null, menu, route: route?.id ?? null, ...asIsLine(at, route) };
+  return { words: route === null ? NO_MODEL : value === "default" ? MENU.default(route.name) : route.name, steps: null, menu, route: route?.id ?? null, ...asIsLine(at, route) };
 }
 
 function asIsLine(at: Pick<WorkRouting, "value" | "as_is">, route: ModelRoute | null): { line?: string | null } {
@@ -296,11 +302,21 @@ const UNMET_WORDS: Readonly<Partial<Record<Exclude<Unfit, { input: unknown }>, s
   timed: "Needs a model that times its words",
 };
 
-export function needsWords(work: WorkNeeds, routes: readonly ModelRoute[]): string {
-  const ofKind = routes.filter((route) => unfit(route, MODEL_USES[work.kind].need) === null);
-  const unmet = ofKind.map((route) => unfit(route, workNeed(work)));
-  const named = unmet.includes(null) ? undefined : unmet.map((why) => (typeof why === "string" ? UNMET_WORDS[why] : undefined)).find((words) => words !== undefined);
-  return named ?? `Connect a model that takes ${work.kind}`;
+export interface Unserved {
+  line: string;
+  fit: ModelRoute[];
+  opens: ProcessingOpens | null;
+}
+
+export function needsOf(work: WorkNeeds & Pick<WorkRouting, "label">, routes: readonly ModelRoute[]): Unserved {
+  const ofKind = routes.filter((route) => route.offered && unfit(route, MODEL_USES[work.kind].need) === null);
+  const fits = ofKind.filter((route) => unfit(route, workNeed(work)) === null);
+  const fit = fits.filter((route) => route.state === "ready");
+  if (fit.length > 0) return { line: chooseWords(work.label), fit, opens: null };
+  const waiting = fits[0];
+  if (waiting !== undefined && waiting.state !== "ready") return { line: waiting.line.startsWith(waiting.name) ? waiting.line : `${waiting.name} · ${waiting.line}`, fit, opens: null };
+  const named = ofKind.map((route) => unfit(route, workNeed(work))).map((why) => (typeof why === "string" ? UNMET_WORDS[why] : undefined)).find((words) => words !== undefined);
+  return { line: named ?? `Connect a model that takes ${work.kind}`, fit, opens: "providers" };
 }
 
 function costOf(rows: ReadonlyMap<string, number>, route: Pick<ModelRoute, "model">, rates: Rates | null): number | null {

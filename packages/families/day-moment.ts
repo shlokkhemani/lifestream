@@ -1,4 +1,4 @@
-import { addDays, type RecordRef } from "@lifestreamprotocol/core";
+import { addDays, render, type RecordRef } from "@lifestreamprotocol/core";
 import type { DayAtom } from "./days.js";
 import { episodes, photosOf, workoutMs, type DayEpisodes, type Episode, type EpisodesExtras, type EpisodesFile, type Kind } from "./day-episodes.js";
 import { iconOf, recordFocus } from "./day-page.js";
@@ -84,12 +84,13 @@ export interface Turn {
   files: string[];
   tools: string[];
   marked: boolean;
-  heard: { record: RecordRef; from_ms: number } | null;
+  heard: { record: RecordRef; from_ms: number; to_ms: number } | null;
 }
 
 export interface CallRecording {
   summary: string | null;
   stopped_ms: number | null;
+  stopped: string | null;
   turns: Turn[];
   made: MomentMade | null;
   summarised: MomentMade | null;
@@ -538,7 +539,7 @@ function transcriptsOf(parts: readonly MomentMade[], item: string): MomentMade |
   return { ...done.reduce((latest, part) => (part.at_ms ?? 0) > (latest.at_ms ?? 0) ? part : latest), ask };
 }
 
-function recordedOf(atoms: Atom[], reads: MomentReads, marks: ReadonlySet<number>): Recorded | null {
+function recordedOf(atoms: Atom[], reads: MomentReads, marks: ReadonlySet<number>, zone: string): Recorded | null {
   const head = atoms.find((atom) => callHeadOf(atom) !== null);
   if (head === undefined) return null;
   const holder = callHeadOf(head)!.holder;
@@ -552,9 +553,10 @@ function recordedOf(atoms: Atom[], reads: MomentReads, marks: ReadonlySet<number
     recording: {
       summary: view.summary?.summary || null,
       stopped_ms: view.stopped_ms,
+      stopped: view.stopped_ms === null ? null : `You stopped recording at ${render(view.stopped_ms, zone, "minute").slice(11)}`,
       turns: view.turns.map((turn): Turn => ({
         at_ms: turn.at_ms, mine: turn.mine, who: turn.who, words: turn.words, full: true, files: [], tools: [],
-        marked: marked.has(`${turn.heard.item} ${turn.at_ms}`), heard: { record: turn.heard.record, from_ms: turn.heard.from_ms },
+        marked: marked.has(`${turn.heard.item} ${turn.at_ms}`), heard: { record: turn.heard.record, from_ms: turn.heard.from_ms, to_ms: turn.heard.to_ms },
       })),
       made: transcriptsOf(heard.parts, view.summary_item),
       summarised: heard.summary,
@@ -782,7 +784,7 @@ export function moment(file: EpisodesFile, extras: EpisodesExtras, ask: MomentAs
   const quiet = model.quiet.get(episode.id);
   const also = model.result.also.includes(episode.id);
   const letter = episode.kind === "mail_received" && mark !== null && marked.has(mark) ? atoms.findIndex((atom) => atom.n === mark) : -1;
-  const recorded = episode.kind === "call" ? recordedOf(atoms, reads, marked) : null;
+  const recorded = episode.kind === "call" ? recordedOf(atoms, reads, marked, model.file.zone) : null;
   const call = episode.kind === "call" ? callAtomOf(atoms) : undefined;
   const products = episode.kind === "call" ? call !== undefined ? [callOf(call.text).kind] : recorded?.holder ? [recorded.holder] : [] : quiet ? [productOf(extras.products, quiet.chat).name]
     : [...new Set(atoms.flatMap((atom) => atom.record ? [productOf(extras.products, atom.record.source).name] : []))];

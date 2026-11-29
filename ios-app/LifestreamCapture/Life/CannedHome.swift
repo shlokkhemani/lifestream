@@ -1524,6 +1524,7 @@ enum CannedHome {
                 let hash = String(path.dropFirst("/v1/blobs/".count))
                 if let audio = await CannedAsk.shared.audio(hash) { return HomeResponse(status: 200, body: audio) }
                 if let movie = CannedHome.movie(hash) ?? CannedPages.movies[hash] { return Self.blob(movie, range: request.headers["Range"]) }
+                if hash == CannedHome.callPart.hash { return Self.blob(CannedHome.callPart.bytes, range: request.headers["Range"]) }
                 guard let picture = await Self.picture(hash), Self.pictured.withLock({ $0.contains(hash) }) else { return missing("BLOB_UNKNOWN") }
                 return Self.blob(picture, range: request.headers["Range"])
             }
@@ -2579,6 +2580,31 @@ enum CannedHome {
     static func movie(_ hash: String) -> Data? {
         [video, live].first { $0.hash == hash }?.bytes
     }
+
+    static let callPart: (hash: String, bytes: Data) = {
+        let rate = 8_000, seconds = 90
+        var samples = Data(capacity: rate * seconds * 2)
+        for n in 0..<(rate * seconds) {
+            let level = Int16(1_200 * sin(Double(n) * 2 * .pi * 220 / Double(rate)))
+            withUnsafeBytes(of: level.littleEndian) { samples.append(contentsOf: $0) }
+        }
+        var wav = Data("RIFF".utf8)
+        func word(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
+        func half(_ value: UInt16) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
+        word(UInt32(36 + samples.count))
+        wav.append(contentsOf: Data("WAVEfmt ".utf8))
+        word(16)
+        half(1)
+        half(1)
+        word(UInt32(rate))
+        word(UInt32(rate * 2))
+        half(2)
+        half(16)
+        wav.append(contentsOf: Data("data".utf8))
+        word(UInt32(samples.count))
+        wav.append(samples)
+        return (hash(wav), wav)
+    }()
 
     static let poster: Data = {
         let format = UIGraphicsImageRendererFormat()
@@ -4091,6 +4117,10 @@ private struct Home {
             content = ["taken_ms": at, "width": 120, "height": 90, "hash": CannedHome.photoHash]
             text = ["title": "Photo", "text": words]
             blobs = [CannedHome.photoHash]
+        } else if kind == "mic-recording" || kind == "sound-recording" {
+            content = ["at": at]
+            text = ["title": "Call", "text": ""]
+            blobs = [CannedHome.callPart.hash]
         } else if kind == "call" {
             let party = CannedHome.cast.first { words.contains(" \($0.name),") || words.hasSuffix(" \($0.name)") }
             let number = party?.handle.value ?? "+15550000009"
