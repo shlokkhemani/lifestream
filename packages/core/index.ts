@@ -70,6 +70,7 @@ export {
 } from "./blobs.js";
 export { SealedError, VECTOR_SEGMENT } from "./sealed.js";
 export * from "./time.js";
+export { mmss, mmssSeconds } from "./mmss.js";
 export * as ics from "./ics.js";
 export {
   BOTTOM_BYTES, diskSpace, fits, flush, flushed, freeOf, KEEP_BYTES, lineOf, makeUnder, OWNER_ONLY_MASK, ownerOnly, RECHECK_BYTES, roomAt, roomOf, spare, writeDurably, type Room, type WriteKind,

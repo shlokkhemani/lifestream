@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { holderName } from "../packages/families/callaudio/lines.js";
 import { callRule, holderOf, isQuiet, joins, loudSeconds, silentShare, stretchesOf, THRESHOLDS, type Part, type Stretch, type Verdict } from "../packages/families/callaudio/rule.js";
 import { readLive, type Live, type LiveCall, type LivePart } from "../packages/families/callaudio/test/live.js";
+import { transcripts, type ModelName } from "./backtest-call-transcripts.js";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(REPO, ".build/calls-rule");
@@ -546,7 +547,19 @@ function loadLive(file: string): Live {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { days: { type: "string", default: "7" }, against: { type: "string" }, live: { type: "string" } } });
+  const { values } = parseArgs({ options: {
+    days: { type: "string", default: "7" }, against: { type: "string" }, live: { type: "string" },
+    transcripts: { type: "boolean", default: false }, "key-file": { type: "string" }, calls: { type: "string" }, out: { type: "string", default: "/tmp/calls-backtest" },
+    models: { type: "string", default: "gemini,nemotron,parakeet" }, probe: { type: "boolean", default: false }, excerpts: { type: "string", default: "6" }, budget: { type: "string", default: "5" },
+  } });
+  if (values.transcripts) {
+    await transcripts({
+      out: values.out, keyFile: values["key-file"] ?? null, days: Number(values.days), live: values.live === undefined ? null : resolve(values.live),
+      calls: values.calls === undefined ? null : values.calls.split(","), models: values.models.split(",") as ModelName[], probe: values.probe,
+      excerpts: Number(values.excerpts), budget: Number(values.budget),
+    });
+    return;
+  }
   const live = values.live === undefined ? await readLive(Date.now() - Number(values.days) * DAY, Date.now()) : loadLive(resolve(values.live));
   const { from_ms, to_ms } = live;
   mkdirSync(OUT, { recursive: true });

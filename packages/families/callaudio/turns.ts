@@ -1,4 +1,4 @@
-import { isObject, type CallAudioPart, type CallTrack, type Json } from "@lifestreamprotocol/core";
+import { isObject, mmssSeconds, type CallAudioPart, type CallTrack, type Json } from "@lifestreamprotocol/core";
 import { THRESHOLDS, type Span } from "./rule.js";
 
 export interface KeptSegment {
@@ -33,9 +33,11 @@ const spoken = (text: string): string => text.trim().replace(/\s+/gu, " ");
 
 function whole(segment: Json, length_s: number): KeptSegment | null {
   if (!isObject(segment)) return null;
-  const { start_s, end_s, text } = segment;
-  if (typeof start_s !== "number" || typeof end_s !== "number" || typeof text !== "string") return null;
-  if (!Number.isFinite(start_s) || !Number.isFinite(end_s) || start_s < 0 || end_s < start_s || end_s > length_s + THRESHOLDS.PAST_END_S) return null;
+  const { start, end, text } = segment;
+  if (typeof start !== "string" || typeof end !== "string" || typeof text !== "string") return null;
+  const start_s = mmssSeconds(start);
+  const end_s = mmssSeconds(end);
+  if (start_s === null || end_s === null || end_s < start_s || end_s > length_s + THRESHOLDS.PAST_END_S) return null;
   return spoken(text) === "" ? null : { start_s, end_s, text: spoken(text) };
 }
 
@@ -52,7 +54,8 @@ export function readTranscript(answer: Json, length_s: number): ReadTranscript {
     segments.push(segment);
   }
   const dropped = stated.length - segments.length;
-  const refused = dropped > THRESHOLDS.BAD_SHARE * stated.length ? `${dropped} of ${stated.length} segments are unreadable` : null;
+  const untrusted = (dropped > THRESHOLDS.BAD_SHARE * stated.length && dropped > 1) || (dropped > 0 && segments.length === 0);
+  const refused = untrusted ? `${dropped} of ${stated.length} segments are unreadable` : null;
   return { segments, dropped, refused };
 }
 
@@ -86,28 +89,84 @@ const word = (token: string): string => token.toLowerCase().replace(/[^\p{L}\p{N
 
 const touches = (a: Span, b: Span, slack_ms = 0): boolean => a.start_ms < b.end_ms + slack_ms && b.start_ms < a.end_ms + slack_ms;
 
-function echoed(mic: Said, sound: readonly Said[]): Said | null {
-  const tokens = mic.text.split(" ");
-  const words = tokens.map(word);
-  const heard = new Array<boolean>(tokens.length).fill(false);
-  for (const other of sound) {
-    if (!touches(mic, other, THRESHOLDS.ECHO_S * 1_000)) continue;
-    const played = other.text.split(" ").map(word).filter((each) => each !== "");
-    const indices = words.flatMap((each, index) => (each === "" ? [] : [index]));
-    let run = new Array<number>(played.length + 1).fill(0);
-    for (let i = 1; i <= indices.length; i++) {
-      const next = new Array<number>(played.length + 1).fill(0);
-      for (let j = 1; j <= played.length; j++) {
-        if (words[indices[i - 1]!] !== played[j - 1]) continue;
-        next[j] = run[j - 1]! + 1;
-        if (next[j]! >= THRESHOLDS.ECHO_WORDS) for (let back = i - next[j]!; back < i; back++) heard[indices[back]!] = true;
-      }
-      run = next;
+export interface EchoRule {
+  readonly ECHO_WORDS: number;
+  readonly ECHO_REACH_S: number;
+  readonly ECHO_NEAR_S: number;
+  readonly ECHO_LEAST: number;
+  readonly ECHO_WINDOW_S: number;
+}
+
+interface Run {
+  readonly mic: Said;
+  readonly indices: readonly number[];
+  readonly pair: string;
+  readonly at_ms: number;
+  readonly offset_ms: number;
+}
+
+function wordsOf(said: Said): { indices: number[]; words: string[] } {
+  const tokens = said.text.split(" ");
+  const indices = tokens.flatMap((token, index) => (word(token) === "" ? [] : [index]));
+  return { indices, words: indices.map((index) => word(tokens[index]!)) };
+}
+
+const placed = (said: Said, from: number, length: number, count: number): number => said.start_ms + ((said.end_ms - said.start_ms) * (from + length / 2)) / count;
+
+function runsOf(mic: Said, other: Said, least: number): Run[] {
+  const heard = wordsOf(mic);
+  const played = wordsOf(other).words;
+  const runs: Run[] = [];
+  let previous = new Array<number>(played.length + 1).fill(0);
+  for (let i = 1; i <= heard.words.length; i++) {
+    const current = new Array<number>(played.length + 1).fill(0);
+    for (let j = 1; j <= played.length; j++) if (heard.words[i - 1] === played[j - 1]) current[j] = previous[j - 1]! + 1;
+    for (let j = 1; j <= played.length; j++) {
+      const length = current[j]!;
+      if (length < least || (i < heard.words.length && j < played.length && heard.words[i] === played[j])) continue;
+      const at_ms = placed(mic, i - length, length, heard.words.length);
+      runs.push({ mic, indices: heard.indices.slice(i - length, i), pair: `${mic.key}\0${other.key}`, at_ms, offset_ms: at_ms - placed(other, j - length, length, played.length) });
     }
+    previous = current;
   }
-  const kept = tokens.filter((_, index) => !heard[index]);
-  if (!kept.some((token) => word(token) !== "")) return null;
-  return kept.length === tokens.length ? mic : { ...mic, text: kept.join(" ") };
+  return runs;
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+function echoRuns(mic: readonly Said[], sound: readonly Said[], rule: EchoRule): Run[] {
+  const runs = mic.flatMap((heard) => sound.filter((other) => touches(heard, other, rule.ECHO_REACH_S * 1_000)).flatMap((other) => runsOf(heard, other, rule.ECHO_WORDS)));
+  const byPair = new Map<string, Run[]>();
+  for (const run of runs) {
+    const pair = byPair.get(run.pair) ?? [];
+    pair.push(run);
+    byPair.set(run.pair, pair);
+  }
+  const shiftOf = (run: Run): number => {
+    const near = byPair.get(run.pair)!.filter((other) => Math.abs(other.at_ms - run.at_ms) <= rule.ECHO_NEAR_S * 1_000);
+    return near.length >= rule.ECHO_LEAST ? median(near.map((other) => other.offset_ms)) : 0;
+  };
+  return runs.filter((run) => Math.abs(run.offset_ms - shiftOf(run)) <= rule.ECHO_WINDOW_S * 1_000);
+}
+
+function withoutEcho(mic: readonly Said[], sound: readonly Said[], speakers: readonly Span[], rule: EchoRule): Said[] {
+  const removed = new Map<Said, Set<number>>();
+  const onSpeakers = mic.filter((each) => speakers.some((span) => touches(each, span)));
+  for (const run of echoRuns(onSpeakers, sound, rule)) {
+    const marks = removed.get(run.mic) ?? new Set<number>();
+    for (const index of run.indices) marks.add(index);
+    removed.set(run.mic, marks);
+  }
+  return mic.flatMap((each) => {
+    const marks = removed.get(each);
+    if (marks === undefined) return [each];
+    const kept = each.text.split(" ").filter((_, index) => !marks.has(index));
+    return kept.some((token) => word(token) !== "") ? [{ ...each, text: kept.join(" ") }] : [];
+  });
 }
 
 function joined(said: readonly Said[]): Turn[] {
@@ -121,7 +180,7 @@ function joined(said: readonly Said[]): Turn[] {
   return turns;
 }
 
-export function turnsOf(heard: readonly Heard[], speakers: readonly Span[]): Turn[] {
+export function turnsOf(heard: readonly Heard[], speakers: readonly Span[], rule: EchoRule = THRESHOLDS): Turn[] {
   const said = heard.flatMap((part) => part.segments.map((segment): Said => ({
     track: part.track,
     start_ms: part.start_ms + Math.round(segment.start_s * 1_000),
@@ -131,9 +190,7 @@ export function turnsOf(heard: readonly Heard[], speakers: readonly Span[]): Tur
     from_s: segment.start_s,
   }))).sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms);
   const sound = said.filter((each) => each.track === "sound");
-  const mic = said.filter((each) => each.track === "mic")
-    .map((each) => (speakers.some((span) => touches(each, span)) ? echoed(each, sound) : each))
-    .filter((each): each is Said => each !== null);
+  const mic = withoutEcho(said.filter((each) => each.track === "mic"), sound, speakers, rule);
   return [...joined(mic), ...joined(sound)]
     .sort((a, b) => a.start_ms - b.start_ms || (a.track === b.track ? 0 : a.track === "mic" ? -1 : 1));
 }
