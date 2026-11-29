@@ -86,6 +86,9 @@ door, and a reader reads only through the door's read routes.
   package.
 - [The MCP server](../../mcp/) (`mcp/`) serves the door's read routes as tools to an
   agent, and answers Chat with a model that uses the same tools.
+- [The Chat runner](../../chat-runner/) (`chat-runner/`) is Chat's model worker, a child of the
+  door: it runs a turn on a door model, ChatGPT in Codex or Claude in Claude Code, and is told and
+  tells back only hidden text.
 - [face-engine](../../faces/) (`faces/`) is the Swift program the faces labeler runs.
 - [Lifestream Cockpit](../../design/) (`design/`) is the design system the apps and the
   dashboard draw with.
@@ -186,6 +189,7 @@ devicefiles/  the only code that touches the bytes of a file the Mac app keeps (
 faces/        face-engine, the program the faces labeler runs (Swift)
 dashboard/    the Lifestream window: a local web app over the home's read routes
 mcp/          the MCP server: the home's read routes as tools for an agent
+chat-runner/  Chat's model worker, a child of the door
 extension/    the Chrome extension
 design/       the design system: tokens, icons, the Swift and web kits
 docs/         the docs for people who use Lifestream and for contributors

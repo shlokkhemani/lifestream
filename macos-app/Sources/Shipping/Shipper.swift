@@ -132,7 +132,7 @@ public actor Shipper {
         let refreshing = asked.union(stamps(saved.refresh, stated: Set(saved.sources.keys)).keys)
         for domain in dependencies.domains(saved.sources.keys.sorted()) {
             if pending.contains(domain.sourceId) { continue }
-            let (acted, every) = cadence(domain.sourceId, at: now)
+            let (acted, every) = cadence(domain.sourceId)
             if domain.owes || refreshing.contains(domain.sourceId) || due(acted, trigger: .timer, at: now, interval: every) {
                 next = now
                 break
@@ -145,7 +145,7 @@ public actor Shipper {
         return max(next, earliest)
     }
 
-    private func cadence(_ source: String, at now: Date) -> (actedAt: Date?, every: TimeInterval) {
+    private func cadence(_ source: String) -> (actedAt: Date?, every: TimeInterval) {
         let setting = dependencies.settings.refresh(of: connector(source))
         let mine = schedule.domains[source] ?? DomainSchedule()
         if let tried = unreadable[source], tried > (mine.actedAt ?? .distantPast) { return (tried, setting) }
@@ -247,17 +247,11 @@ public actor Shipper {
         let unrotated = rotate(domains)
         var shipped: Set<String> = []
         var unsettled: Set<String> = []
-        flushing: for domain in domains {
-            guard !Task.isCancelled else { break flushing }
+        for domain in domains {
+            guard !Task.isCancelled else { break }
             shipped.insert(domain.sourceId)
-            for _ in 0..<2 {
-                guard !Task.isCancelled else { break flushing }
-                let outcome = await ship(domain, pressed: false, live: true, cold: false, answer: answer, at: now, note: note)
-                if let fresh = outcome.answer { answer = fresh }
-                if domain.unsettled { unsettled.insert(domain.sourceId) }
-                if outcome.stopsTheRun { break flushing }
-                guard Self.reseals(outcome) else { break }
-            }
+            if await shipResealing(domain, pressed: false, live: true, cold: false, answer: &answer, at: now,
+                                   unsettled: &unsettled, note: note) { break }
         }
         try? state.writeSchedule(schedule)
         var seals: [String: Int] = [:]
@@ -450,7 +444,7 @@ public actor Shipper {
         let pending = pendingSources()
         let timely = { (domain: any ShippingDomain) -> Bool? in
             let source = domain.sourceId
-            let (acted, every) = self.cadence(source, at: now)
+            let (acted, every) = self.cadence(source)
             let timely = (domain.owes && trigger != .now)
                 || self.due(acted, trigger: resealing.contains(source) ? .manual : trigger, at: now, interval: every)
             let woke = wakes?.contains(source) ?? false
@@ -469,13 +463,9 @@ public actor Shipper {
                 await settle(answer, note: note, at: now)
             }
             ran.insert(source)
-            for _ in 0..<2 {
-                let shipped = await ship(domain, pressed: pressed, live: !timely,
-                                         cold: trigger == .manual || refreshing.contains(source), answer: answer, at: now, note: note)
-                if let fresh = shipped.answer { answer = fresh }
-                if domain.unsettled { unsettled.insert(source) }
-                if shipped.stopsTheRun { return finish(rows, at: now, unrotated: unrotated, unsettled: unsettled, ran: ran) }
-                guard Self.reseals(shipped) else { break }
+            if await shipResealing(domain, pressed: pressed, live: !timely, cold: trigger == .manual || refreshing.contains(source),
+                                   answer: &answer, at: now, unsettled: &unsettled, note: note) {
+                return finish(rows, at: now, unrotated: unrotated, unsettled: unsettled, ran: ran)
             }
             asked.remove(source)
             if let stamp = stamped[source] { schedule.domains[source, default: DomainSchedule()].stamp = stamp }
@@ -483,12 +473,12 @@ public actor Shipper {
         asked.subtract(refreshing.subtracting(domains.map(\.sourceId)))
 
         for bundle in trailing where !conflicted.contains(bundle.sidecar.sourceId) {
-            if let domain = domains.first(where: { $0.sourceId == bundle.sidecar.sourceId }), domain.holds(bundle) {
+            let domain = domains.first { $0.sourceId == bundle.sidecar.sourceId }
+            if let domain, domain.holds(bundle) {
                 note(ShipperRunRow(outcome: "held", code: "ON_BATTERY", message: "a handed-over file waits for power", domain: domain))
                 continue
             }
             let awake = dependencies.keepAwake()
-            let domain = domains.first { $0.sourceId == bundle.sidecar.sourceId }
             let outcome = await deliver(bundle, pressed: pressed, moved: domain.map { domain in { @Sendable in domain.moved(bundle, sent: $0) } })
             awake()
             note(outcome.row())
@@ -532,6 +522,19 @@ public actor Shipper {
     private func consumed(_ sidecar: BundleSidecar) {
         guard let staged = sidecar.stagedBlobs, !staged.isEmpty else { return }
         dependencies.onStagedConsumed(sidecar.sourceId, Set(staged))
+    }
+
+    private func shipResealing(_ domain: any ShippingDomain, pressed: Bool, live: Bool, cold: Bool, answer: inout FreshAnswer,
+                               at now: Date, unsettled: inout Set<String>, note: (ShipperRunRow) -> Void) async -> Bool {
+        for _ in 0..<2 {
+            if flushing, Task.isCancelled { return true }
+            let outcome = await ship(domain, pressed: pressed, live: live, cold: cold, answer: answer, at: now, note: note)
+            if let fresh = outcome.answer { answer = fresh }
+            if domain.unsettled { unsettled.insert(domain.sourceId) }
+            if outcome.stopsTheRun { return true }
+            guard Self.reseals(outcome) else { break }
+        }
+        return false
     }
 
     private func ship(_ domain: any ShippingDomain, pressed: Bool, live: Bool, cold: Bool, answer: FreshAnswer,
@@ -621,11 +624,11 @@ public actor Shipper {
         { hexes in
             guard !hexes.isEmpty else { return [] }
             let contacts = (hexes.count + HomeLink.heldAtOnce - 1) / HomeLink.heldAtOnce
-            let answer = HeldAnswer()
+            let answer = SealNote<Set<String>>([])
             let done = DispatchSemaphore(value: 0)
             let asking = Task {
                 let held = (try? await link.held(blobs: Set(hexes.map { "sha256:" + $0 }))) ?? []
-                answer.set(Set(held.map { String($0.dropFirst("sha256:".count)) }))
+                answer.value = Set(held.map { String($0.dropFirst("sha256:".count)) })
                 done.signal()
             }
             let bound = within * Double(contacts)
@@ -641,10 +644,10 @@ public actor Shipper {
     static func admitted(_ link: HomeLink, within: TimeInterval = heldWait) -> @Sendable (String, String) -> Bool {
         { kind, digest in
             let asked = HomeLink.ImportDigest(kind: kind, digest: digest)
-            let answer = HeldAnswer()
+            let answer = SealNote<Set<String>>([])
             let done = DispatchSemaphore(value: 0)
             let asking = Task {
-                if (try? await link.held(imports: [asked]))?[asked] == .admitted { answer.set([digest]) }
+                if (try? await link.held(imports: [asked]))?[asked] == .admitted { answer.value = [digest] }
                 done.signal()
             }
             guard done.wait(timeout: .now() + within) == .success else {
@@ -957,14 +960,6 @@ enum Within {
             for runner in runners { runner.cancel() }
         }
     }
-}
-
-private final class HeldAnswer: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held: Set<String> = []
-
-    var value: Set<String> { lock.withLock { held } }
-    func set(_ held: Set<String>) { lock.withLock { self.held = held } }
 }
 
 public enum ShipTrigger: Sendable, Equatable {

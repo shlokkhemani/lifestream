@@ -114,11 +114,11 @@ extension StagedBlobs {
         let bytes: Int64
     }
 
-    func ready(_ files: [Large], held: Set<String>, kept: Bool, kind: WriteKind) -> Set<String>? {
+    func partition(_ files: [Large], held: Set<String>, kept: Bool, kind: WriteKind) -> (owed: Set<String>, waiting: Set<String>) {
         let owed = files.filter { $0.bytes > thresholdBytes && !held.contains($0.sha256) }
         let unready = owed.filter { !isReady($0.sha256) }
         for file in unready { enqueue(file.sha256, file.file, file.bytes, kept, kind) }
-        return unready.isEmpty ? Set(owed.map(\.sha256)) : nil
+        return (Set(owed.map(\.sha256)), Set(unready.map(\.sha256)))
     }
 }
 

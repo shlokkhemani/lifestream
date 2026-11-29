@@ -13,7 +13,7 @@ function planned(paths: readonly string[], options: Parameters<typeof plan>[1] =
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ALL_PROJECTS = "vitest core,connect,families,model,privacy,home,runner,tools,extension,worker";
-const TYPESCRIPT = ["static", "extension", "mcp", "dashboard", ALL_PROJECTS];
+const TYPESCRIPT = ["static", "extension", "mcp", "chat-runner", "dashboard", ALL_PROJECTS];
 
 describe("the path table", () => {
   it.each([
@@ -38,6 +38,7 @@ describe("the path table", () => {
     ["dashboard/lib/http.mjs", ["static", "extension", "dashboard", "macos-app"]],
     ["packages/families/test/day-page/day.json", ["static", "mcp", "dashboard", "vitest core,families,home,tools", "ios app-hosted"]],
     ["mcp/server.mjs", ["static", "mcp"]],
+    ["chat-runner/lib/worker.mjs", ["static", "chat-runner"]],
     ["design/tokens.json", ["static +design", "extension", "dashboard", "vitest extension", "macos-app", "ios app-hosted"]],
     ["design/icons.json", ["static +design", "extension", "dashboard", "vitest home,extension", "macos-app", "ios app-hosted"]],
     ["design/principles.md", ["static +design"]],
@@ -256,7 +257,7 @@ describe("the phone", () => {
 });
 
 describe("--all", () => {
-  const every = ["static +design", "extension", "mcp", "dashboard", "faces", "photolibrary", "devicefiles", "homelink", "cockpit", ALL_PROJECTS, "macos-app"];
+  const every = ["static +design", "extension", "mcp", "chat-runner", "dashboard", "faces", "photolibrary", "devicefiles", "homelink", "cockpit", ALL_PROJECTS, "macos-app"];
   const classes = readUiClasses(ROOT);
   const ui = `ios ${classes.filter((name) => !BY_HAND.includes(name)).join(",")}`;
 
@@ -278,7 +279,7 @@ describe("--without", () => {
 
   it("leaves out the suites it names and only those, with --all or a change", () => {
     expect(planned(["homelink/Sources/HomeLink/Pairing.swift"], { without: ["ios"] })).toEqual(["static", "homelink", "macos-app"]);
-    expect(planned([], { all: true, classes, without: ["ios"] })).toEqual(["static +design", "extension", "mcp", "dashboard", "faces", "photolibrary", "devicefiles", "homelink", "cockpit", ALL_PROJECTS, "macos-app"]);
+    expect(planned([], { all: true, classes, without: ["ios"] })).toEqual(["static +design", "extension", "mcp", "chat-runner", "dashboard", "faces", "photolibrary", "devicefiles", "homelink", "cockpit", ALL_PROJECTS, "macos-app"]);
     expect(planned(["docs/testing.md"], { without: ["ios"] })).toEqual(["static"]);
   });
 

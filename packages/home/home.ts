@@ -132,7 +132,7 @@ const ONE_HELPER = LANE.history;
 const READABLE_MOST_MS = 30_000;
 const WAITING_PAGE = 500;
 
-export type Readable = { readonly state: "settled" | "timeout"; readonly elapsed_ms: number };
+type Readable = { readonly state: "settled" | "timeout"; readonly elapsed_ms: number };
 
 interface ReadableReader {
   readonly cursor: string;
@@ -1296,7 +1296,7 @@ class HomeProcess implements Main {
 
   #hurry(tx: Tx, waiter: ReadableWaiter): void {
     if (waiter.seals.some(([source, seal]) => this.#holder(tx, waiter, source, seal) === undefined)) lookAtInbox(tx, this.now());
-    for (const source of new Set(waiter.seals.map(([source]) => source))) {
+    for (const source of waiter.passes.keys()) {
       if (tx.tables.deliveries.waiting(source) !== undefined) this.#due.queueNow(tx, "import", source, LANE.live);
     }
   }

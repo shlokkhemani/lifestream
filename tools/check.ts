@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 import { macOnly, quarantined } from "../testing/files.mjs";
 import { checked, commentsAlone } from "./check-comments.js";
 
-const SUITES = ["static", "extension", "mcp", "dashboard", "faces", "photolibrary", "devicefiles", "homelink", "cockpit", "vitest", "macos-app", "mac-only", "ios"] as const;
+const SUITES = ["static", "extension", "mcp", "chat-runner", "dashboard", "faces", "photolibrary", "devicefiles", "homelink", "cockpit", "vitest", "macos-app", "mac-only", "ios"] as const;
 export type Suite = (typeof SUITES)[number];
 const LOCK_FREE: ReadonlySet<Suite> = new Set(["static", "extension"]);
 const FOLDERS: Partial<Record<Suite, string>> = { cockpit: "design/swift", ios: "ios-app" };
-const SERVED: ReadonlySet<Suite> = new Set(["mcp", "dashboard", "vitest"]);
+const SERVED: ReadonlySet<Suite> = new Set(["mcp", "chat-runner", "dashboard", "vitest"]);
 const PHONE: Suite = "ios";
 
 const PROJECTS = ["core", "connect", "families", "model", "privacy", "home", "runner", "tools", "extension", "worker"] as const;
@@ -40,6 +40,7 @@ const ROWS: readonly Row[] = [
   ["dashboard/lib/http.mjs", ["macos-app"], []],
   ["packages/families/test/day-page/", ["ios"], []],
   ["mcp/", ["mcp"], []],
+  ["chat-runner/", ["chat-runner"], []],
   ["design/", ["dashboard", "extension", "macos-app", "ios"], []],
   ["design/swift/", ["cockpit"], []],
   ["design/ask-trace.json", ["cockpit"], []],
@@ -67,7 +68,7 @@ const PAGE_ROWS: readonly Row[] = [
 const TEST_FILE = /^packages\/[^/]+\/.+\.test\.ts$/u;
 
 const MACHINERY = /^(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|\.nvmrc|vitest[^/]*\.mts|testing\/[^/]*\.m[jt]s|testing\/mac-only\.txt|testing\/quarantine\.txt|tools\/check[^/]*\.ts|tools\/test-lock\.sh|tools\/lstest\.sh)$/u;
-const TYPESCRIPT: readonly Suite[] = ["extension", "mcp", "dashboard", "vitest"];
+const TYPESCRIPT: readonly Suite[] = ["extension", "mcp", "chat-runner", "dashboard", "vitest"];
 
 export const BY_HAND = ["SpeedUITests", "ScreenTourUITests", "AppDiscoveryUITests"];
 const UI_TESTS = "ios-app/LifestreamCaptureUITests";
@@ -232,6 +233,7 @@ export function uncached(chosen: Plan, passed: (unit: string) => boolean): Plan 
 function ownerOf(path: string): { suite?: Suite; project?: string } {
   if (path.startsWith("dashboard/")) return { suite: "dashboard" };
   if (path.startsWith("mcp/")) return { suite: "mcp" };
+  if (path.startsWith("chat-runner/")) return { suite: "chat-runner" };
   const project = PROJECTS.find((name) => path.startsWith(`${name === "tools" || name === "extension" || name === "worker" ? name : `packages/${name}`}/`));
   return project === undefined ? {} : { suite: "vitest", project };
 }
@@ -284,6 +286,7 @@ export function commandsOf(plan: Plan, suite: Suite): string[][] {
     case "extension":
     case "dashboard":
     case "mcp":
+    case "chat-runner":
       return [["npm", "run", "check", "--prefix", suite]];
     case "vitest":
       return [[bin("vitest"), "run", ...plan.projects.flatMap((project) => project === "core" || project === "connect" || project === "home" ? ["--project", project, "--project", `${project}_isolated`] : ["--project", project])]];
@@ -296,7 +299,7 @@ export function commandsOf(plan: Plan, suite: Suite): string[][] {
       return [
         ...packages.map((folder) => ["swift", "build", "--package-path", folder]),
         ...(vitest.length > 0 ? [[bin("vitest"), "run", ...vitest]] : []),
-        ...(["dashboard", "mcp"] as const).filter((folder) => own(folder).length > 0).map((folder) => ["npm", "test", "--prefix", folder, "--", ...own(folder)]),
+        ...(["dashboard", "mcp", "chat-runner"] as const).filter((folder) => own(folder).length > 0).map((folder) => ["npm", "test", "--prefix", folder, "--", ...own(folder)]),
       ];
     }
     case "macos-app":
@@ -793,11 +796,11 @@ function redLines(suite: Suite, log: string): string {
 
 export function reds(suite: Suite, log: string): string[] {
   const found = new Set<string>();
-  let folder = suite === "dashboard" || suite === "mcp" ? suite : "";
+  let folder = suite === "dashboard" || suite === "mcp" || suite === "chat-runner" ? suite : "";
   let failed = false;
   const swiftId = (match: RegExpExecArray): string => `${folderOf(suite)}/${match[1]}/${match[2]}/${match[3]}`;
   for (const line of log.replace(/\x1b\[[0-9;]*m/gu, "").split("\n")) {
-    const prefix = /npm (?:run check|test) --prefix (dashboard|mcp)/u.exec(line);
+    const prefix = /npm (?:run check|test) --prefix (dashboard|mcp|chat-runner)/u.exec(line);
     if (prefix !== null) folder = prefix[1]!;
     const vitest = /^\s*FAIL\s+(\w+)\s+(\S+?\.test\.m?ts)\b/u.exec(line);
     if (vitest !== null && ROOTS[vitest[1]!] !== undefined) found.add(vitestPath(vitest[1]!, vitest[2]!));
@@ -805,7 +808,7 @@ export function reds(suite: Suite, log: string): string[] {
     if (died !== null) for (const file of died[1]!.split(", ")) found.add(file);
     if (/^not ok /u.test(line)) failed = true;
     else if (/^ok /u.test(line)) failed = false;
-    const at = /^\s*location: '.*\/(dashboard|mcp)\/(test\/[\w./-]+\.mjs):\d+/u.exec(line);
+    const at = /^\s*location: '.*\/(dashboard|mcp|chat-runner)\/(test\/[\w./-]+\.mjs):\d+/u.exec(line);
     if (failed && at !== null) found.add(`${at[1]}/${at[2]}`);
     else if (failed && folder !== "" && /^\s*location: '.*\/(test\/[\w./-]+\.mjs):/u.test(line)) found.add(`${folder}/${/(test\/[\w./-]+\.mjs):/u.exec(line)![1]}`);
     const swift = /Test Case '-\[(\w+)\.(\w+) (\w+)\]' failed/u.exec(line);

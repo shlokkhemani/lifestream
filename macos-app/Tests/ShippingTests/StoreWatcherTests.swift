@@ -75,7 +75,7 @@ final class StoreWatcherTests: XCTestCase {
     }
 
     private func matched(_ path: String, _ targets: [StoreWatcher.Target]) -> Set<String> {
-        StoreWatcher.match(path: home.path + "/" + path, flags: 0, targets: targets)
+        StoreWatcher.match(path: home.path + "/" + path, targets: targets)
     }
 
     func testOnlyAllowedStoresAreWatchedNeverOneAskedRefusedUnsafeOrBiome() throws {
@@ -149,7 +149,7 @@ final class StoreWatcherTests: XCTestCase {
         let target = StoreWatcher.Target(source: Self.source("apple-notes"), directory: StoreWatcher.real(folder + "/Notes"), recursive: false,
                                          rule: .names(["store.sqlite"]))
         XCTAssertEqual(target.directory, "/private" + folder + "/Notes", "a folder not made yet resolves through its parent")
-        XCTAssertEqual(StoreWatcher.match(path: "/private" + folder + "/Notes/store.sqlite", flags: 0, targets: [target]),
+        XCTAssertEqual(StoreWatcher.match(path: "/private" + folder + "/Notes/store.sqlite", targets: [target]),
                        [Self.source("apple-notes")])
     }
 
@@ -173,7 +173,7 @@ final class StoreWatcherTests: XCTestCase {
     func testTheDropFolderHearsFilesButNoDotFileOrDownloadStillGoing() throws {
         let targets = try targets()
         let upload = Self.source("upload")
-        let at = { (path: String) in StoreWatcher.match(path: self.drop.path + "/" + path, flags: 0, targets: targets) }
+        let at = { (path: String) in StoreWatcher.match(path: self.drop.path + "/" + path, targets: targets) }
         XCTAssertEqual(at("statement.pdf"), [upload])
         XCTAssertEqual(at("folder/report.pdf"), [upload])
         for path in [".DS_Store", "takeout-001.zip.crdownload", "export.zip.download/data", "video.mov.part", "a.partial", ".hidden/file.txt",

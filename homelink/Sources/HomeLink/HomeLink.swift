@@ -541,7 +541,7 @@ public final class HomeLink: Sendable {
 
     public func send(bundle file: URL, id: String, files given: [File] = [], kind: WriteKind, pressed: Bool = false,
                      compress: Bool = false, sent: (@Sendable (Int64) -> Void)? = nil) async throws -> FreshAnswer {
-        let path = try bundlePath(file, id)
+        let path = try bundlePath(id)
         let compressing = compress && device.kind == .mac
         if compressing { _ = try moving(kind, bytes: 0, pressed: pressed) }
         let packed = try packed(file, compress: compressing)
@@ -587,7 +587,7 @@ public final class HomeLink: Sendable {
 
     private func put(_ file: File, from offset: Int64, kind: WriteKind, pressed: Bool, source: String? = nil,
                      progress: UploadProgress? = nil, again: Bool = true) async throws {
-        guard file.name.hasPrefix("sha256:"), file.name.utf8.count == 71, let name = Self.encoded(file.name) else {
+        guard Self.isHash(file.name), let name = Self.encoded(file.name) else {
             throw LinkFailure.unusableID
         }
         let crossing = try moving(kind, bytes: file.bytes, pressed: pressed)
@@ -672,7 +672,7 @@ public final class HomeLink: Sendable {
         return Packed(body: gz.body, bytes: gz.bytes, raw: bytes, made: made)
     }
 
-    private func bundlePath(_ file: URL, _ id: String) throws -> String {
+    private func bundlePath(_ id: String) throws -> String {
         do {
             _ = try paired()
             if let floor = saved?.home.floors[device.kind.rawValue], Self.order(device.version, floor) < 0 {

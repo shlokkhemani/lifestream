@@ -181,13 +181,18 @@ enum SQLiteDelta {
         }
     }
 
-    private static func copy(_ table: String, keep: String?, on handle: OpaquePointer) throws -> Int {
-        let name = literal(table)
+    static func columns(of table: String, on handle: OpaquePointer) throws -> [String] {
         var columns: [String] = []
-        try SQLite.rows("SELECT name FROM pragma_table_xinfo(\(name), 'source') WHERE hidden = 0 ORDER BY cid",
-                                on: handle) { cells in
+        try SQLite.rows("SELECT name FROM pragma_table_xinfo(\(literal(table)), 'source') WHERE hidden = 0 ORDER BY cid",
+                        on: handle) { cells in
             if case .text(let column) = cells.first { columns.append(column) }
         }
+        return columns
+    }
+
+    private static func copy(_ table: String, keep: String?, on handle: OpaquePointer) throws -> Int {
+        let name = literal(table)
+        let columns = try self.columns(of: table, on: handle)
         let carried = try SQLite.integer(
             "SELECT (SELECT wr FROM pragma_table_list WHERE schema = 'source' AND name = \(name)) "
                 + "OR (EXISTS (SELECT 1 FROM pragma_table_info(\(name), 'source') WHERE pk > 0) "

@@ -29,6 +29,7 @@ struct StoreMemory {
     ]
 
     static let pendingSpan = 86_400
+    private static let sealTables = ["rows", "blobs", "examined", "pending_media"]
 
     struct Begun: Equatable {
         let identity: String?
@@ -67,7 +68,7 @@ struct StoreMemory {
     func begin(received: Int) throws -> Begun {
         try writing { handle in
             var forgot = false
-            for table in ["rows", "blobs", "examined", "pending_media"] {
+            for table in Self.sealTables {
                 try SQLite.exec("DELETE FROM \(table) WHERE seal > \(received)", on: handle)
                 forgot = forgot || sqlite3_changes(handle) > 0
             }
@@ -84,11 +85,9 @@ struct StoreMemory {
     }
 
     private func forgetPasses(on handle: OpaquePointer) throws {
-        try set("stamp", nil, on: handle)
+        for name in ["stamp", "schema_version", "start"] { try set(name, nil, on: handle) }
         try set("cold_due_at", integer: 0, on: handle)
-        try set("schema_version", integer: nil, on: handle)
         try set("had_fast_pass", integer: 0, on: handle)
-        try set("start", nil, on: handle)
     }
 
     @discardableResult
@@ -101,17 +100,12 @@ struct StoreMemory {
                 if held != declared { try set("declared", declared, on: handle) }
                 return false
             }
-            try SQLite.exec("DELETE FROM rows", on: handle)
-            try SQLite.exec("DELETE FROM examined", on: handle)
-            try SQLite.exec("DELETE FROM pending_media", on: handle)
+            for table in ["rows", "examined", "pending_media"] { try SQLite.exec("DELETE FROM \(table)", on: handle) }
             try set("identity", identity, on: handle)
             try set("declared", declared, on: handle)
-            try set("stamp", nil, on: handle)
-            try set("owed", integer: nil, on: handle)
-            try set("months", nil, on: handle)
-            try set("counted_at", nil, on: handle)
-            try set("start", nil, on: handle)
-            for name in ["cold_due_at", "schema_version", "had_fast_pass"] { try set(name, integer: nil, on: handle) }
+            for name in ["stamp", "owed", "months", "counted_at", "start", "cold_due_at", "schema_version", "had_fast_pass"] {
+                try set(name, nil, on: handle)
+            }
             return true
         }
     }
@@ -119,8 +113,7 @@ struct StoreMemory {
     func counted(_ months: Months, at now: Date) throws {
         try writing { handle in
             try set("months", files.values().encrypt(months.spelled), on: handle)
-            try SQLite.exec("INSERT OR REPLACE INTO meta (name, value) VALUES ('counted_at', \(Int(now.timeIntervalSince1970.rounded(.down))))",
-                            on: handle)
+            try set("counted_at", integer: Int(now.timeIntervalSince1970.rounded(.down)), on: handle)
         }
     }
 
@@ -140,7 +133,7 @@ struct StoreMemory {
 
     func refused(page seal: Int, reason: String) throws -> Bool {
         try writing { handle in
-            for table in ["rows", "blobs", "examined", "pending_media"] {
+            for table in Self.sealTables {
                 try SQLite.exec("DELETE FROM \(table) WHERE seal >= \(seal)", on: handle)
             }
             try forgetPasses(on: handle)

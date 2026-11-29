@@ -298,6 +298,10 @@ enum Differences {
     enum Part {
         case live(cutoff: Int64, start: Int64?)
         case page(cutoff: Int64, rows: Int, start: Int64?)
+
+        var isLive: Bool {
+            if case .live = self { true } else { false }
+        }
     }
 
     struct Filled {
@@ -332,8 +336,7 @@ enum Differences {
         var schemaVersion: Int?
         var deferring = false
         var deferred: Set<String> = []
-        let live: Bool
-        if case .live = part { live = true } else { live = false }
+        let live = part.isLive
         try SQLiteDelta.write(from: source, to: output, attaching: [("memory", memory)], tables: { handle, declared in
             Fingerprint.register(on: handle, files: files)
             if let root = store.fileRoot { StatedFile.register(on: handle, root: root) }
@@ -445,23 +448,25 @@ enum Differences {
         }
     }
 
-    private static func columns(of table: StoreSchema.Table, on handle: OpaquePointer) throws -> [String] {
-        var columns: [String] = []
-        try SQLite.rows("SELECT name FROM pragma_table_xinfo(\(SQLiteDelta.literal(table.name)), 'source') WHERE hidden = 0 "
-                        + "ORDER BY cid", on: handle) { cells in
-            if case .text(let column) = cells.first { columns.append(SQLiteDelta.quoted(column)) }
-        }
-        return columns
-    }
-
     private static func shippedBeside(_ tables: [StoreSchema.Table], seal: Int, on handle: OpaquePointer) throws {
         for (table, key) in keyed(tables) {
             let name = SQLiteDelta.literal(table.name), quoted = SQLiteDelta.quoted(key)
+            let columns = try SQLiteDelta.columns(of: table.name, on: handle).map(SQLiteDelta.quoted)
             try SQLite.exec("INSERT OR IGNORE INTO memory.rows (tbl, key, fingerprint, files, seal) "
                             + "SELECT \(name), k, f, NULL, \(seal) FROM (SELECT \(quoted) AS k, "
-                            + "\(Fingerprint.sql(try columns(of: table, on: handle))) AS f FROM source.\(SQLiteDelta.quoted(table.name)) "
+                            + "\(Fingerprint.sql(columns)) AS f FROM source.\(SQLiteDelta.quoted(table.name)) "
                             + "WHERE \(quoted) IN (SELECT \(quoted) FROM main.\(SQLiteDelta.quoted(table.name))) "
                             + "AND \(quoted) NOT IN (SELECT t_key FROM temp.fresh WHERE t_name = \(name))) WHERE typeof(k) = 'integer'",
+                            on: handle)
+        }
+    }
+
+    private static func propagate(_ table: StoreSchema.Table, names: Set<String>, on handle: OpaquePointer) throws {
+        let name = SQLiteDelta.literal(table.name)
+        for (part, select) in table.touchedBy where names.contains(part) {
+            guard try SQLite.integer("SELECT 1 FROM temp.touched WHERE t_name = \(SQLiteDelta.literal(part)) LIMIT 1",
+                                     on: handle) != nil else { continue }
+            try SQLite.exec("INSERT OR IGNORE INTO temp.touched (t_name, t_key) SELECT \(name), k FROM (\(select)) WHERE k IS NOT NULL",
                             on: handle)
         }
     }
@@ -477,7 +482,7 @@ enum Differences {
             if whole { try keyNotInteger(table, key: key, above: nil, on: handle) }
             let scoped = whole ? ""
                 : " WHERE \(SQLiteDelta.quoted(key)) IN (SELECT t_key FROM temp.candidates WHERE t_name = \(SQLiteDelta.literal(table.name)))"
-            let columns = try self.columns(of: table, on: handle)
+            let columns = try SQLiteDelta.columns(of: table.name, on: handle).map(SQLiteDelta.quoted)
             let name = SQLiteDelta.literal(table.name)
             let files = table.files.isEmpty ? "NULL"
                 : "json_array(\(table.files.map { "\(StatedFile.function)(\($0))" }.joined(separator: ", ")))"
@@ -488,14 +493,10 @@ enum Differences {
                      + "AND NOT EXISTS (SELECT 1 FROM json_each(r.s) AS now WHERE now.value IS NOT NULL "
                      + "AND now.value IS NOT json_extract(m.files, '$[' || now.key || ']')))")
         }
+        let names = Set(tables.map(\.name))
         for table in tables.reversed() where table.key != nil {
-            let name = SQLiteDelta.literal(table.name)
-            try exec("INSERT OR IGNORE INTO temp.touched (t_name, t_key) SELECT t_name, t_key FROM temp.fresh WHERE t_name = \(name)")
-            for (part, select) in table.touchedBy where tables.contains(where: { $0.name == part }) {
-                guard try SQLite.integer("SELECT 1 FROM temp.touched WHERE t_name = \(SQLiteDelta.literal(part)) LIMIT 1",
-                                         on: handle) != nil else { continue }
-                try exec("INSERT OR IGNORE INTO temp.touched (t_name, t_key) SELECT \(name), k FROM (\(select)) WHERE k IS NOT NULL")
-            }
+            try exec("INSERT OR IGNORE INTO temp.touched (t_name, t_key) SELECT t_name, t_key FROM temp.fresh WHERE t_name = \(SQLiteDelta.literal(table.name))")
+            try propagate(table, names: names, on: handle)
         }
     }
 
@@ -630,12 +631,7 @@ enum Differences {
         for _ in 0..<(tables.count + 2) {
             let before = try SQLite.integer("SELECT count(*) FROM temp.touched", on: handle) ?? 0
             for table in tables where table.key != nil {
-                for (part, select) in table.touchedBy where names.contains(part) {
-                    guard try SQLite.integer("SELECT 1 FROM temp.touched WHERE t_name = \(SQLiteDelta.literal(part)) LIMIT 1",
-                                             on: handle) != nil else { continue }
-                    try exec("INSERT OR IGNORE INTO temp.touched (t_name, t_key) SELECT \(SQLiteDelta.literal(table.name)), k "
-                             + "FROM (\(select)) WHERE k IS NOT NULL")
-                }
+                try propagate(table, names: names, on: handle)
             }
             if try SQLite.integer("SELECT count(*) FROM temp.touched", on: handle) ?? 0 == before { break }
         }

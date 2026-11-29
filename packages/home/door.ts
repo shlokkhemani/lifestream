@@ -123,9 +123,9 @@ export interface DoorOptions {
   readonly askBarrierCooldownMs?: number;
 }
 
-export type AskBarrierState = "skipped_offline" | "clean" | "settled" | "timeout";
+type AskBarrierState = "skipped_offline" | "clean" | "settled" | "timeout";
 
-export interface AskBarrier {
+interface AskBarrier {
   readonly state: AskBarrierState;
   readonly barrier_ms: number;
 }
