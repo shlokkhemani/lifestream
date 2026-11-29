@@ -11,8 +11,8 @@
     "title": "Person B",
     "name": "Person B",
     "near": null,
-    "start_ms": 1791968400000,
-    "end_ms": 1791968400000,
+    "start_ms": 1791196170000,
+    "end_ms": 1791196800000,
     "untimed": null,
     "length_ms": null,
     "products": [
@@ -46,19 +46,19 @@
           "source": "test-calls:local:iphone-aa01",
           "kind": "call",
           "key": "CALL-0001",
-          "at_ms": 1791968400000
+          "at_ms": 1791196170000
         },
         {
           "source": "audio:local:macbook-pro-0001",
           "kind": "mic-recording",
           "key": "20261005T103000.000Z",
-          "at_ms": 1791968400000
+          "at_ms": 1791196200000
         },
         {
           "source": "audio:local:macbook-pro-0001",
           "kind": "sound-recording",
           "key": "20261005T103000.000Z",
-          "at_ms": 1791968400000
+          "at_ms": 1791196211000
         }
       ],
       "more": 0,
@@ -73,8 +73,8 @@
         }
       ],
       "atoms": 5,
-      "start_ms": 1791968400000,
-      "end_ms": 1791968400000
+      "start_ms": 1791196170000,
+      "end_ms": 1791196800000
     },
     "view": {
       "figure": {
@@ -89,9 +89,10 @@
       "recording": {
         "summary": "You and they settled on Saturday; you will book the table.",
         "stopped_ms": null,
+        "stopped": null,
         "turns": [
           {
-            "at_ms": 1791968400000,
+            "at_ms": 1791196201000,
             "mine": true,
             "who": "You",
             "words": "Are we still on for Saturday?",
@@ -105,11 +106,12 @@
                 "kind": "mic-recording",
                 "key": "20261005T103000.000Z"
               },
-              "from_ms": 1000
+              "from_ms": 1000,
+              "to_ms": 3000
             }
           },
           {
-            "at_ms": 1791968400000,
+            "at_ms": 1791196211000,
             "mine": false,
             "who": "Person B",
             "words": "Yes, Saturday works for me.",
@@ -123,11 +125,12 @@
                 "kind": "sound-recording",
                 "key": "20261005T103000.000Z"
               },
-              "from_ms": 11000
+              "from_ms": 11000,
+              "to_ms": 14000
             }
           },
           {
-            "at_ms": 1791968400000,
+            "at_ms": 1791196241000,
             "mine": true,
             "who": "You",
             "words": "I will book the table.",
@@ -141,13 +144,14 @@
                 "kind": "mic-recording",
                 "key": "20261005T103000.000Z"
               },
-              "from_ms": 41000
+              "from_ms": 41000,
+              "to_ms": 44000
             }
           }
         ],
         "made": {
           "by": "Model A",
-          "at_ms": 1791968400000,
+          "at_ms": 1791153000000,
           "state": "done",
           "line": "Model A · today",
           "ask": {
@@ -159,7 +163,7 @@
         },
         "summarised": {
           "by": "Model A",
-          "at_ms": 1791968400000,
+          "at_ms": 1791153000000,
           "state": "done",
           "line": "Model A · today",
           "ask": {

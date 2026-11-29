@@ -707,6 +707,24 @@ a.ck-bubble--card:hover { background: var(--overlay); }
 .ck-voice-cite__caption:hover { color: var(--text); }
 .ck-voice-cite__gone { color: var(--text-secondary); }
 
+.ck-spoken-list { display: flex; flex-direction: column; gap: 2px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)); padding: 0; list-style: none; }
+.ck-spoken__play { display: grid; grid-template-columns: minmax(0, 1fr) 20px; column-gap: var(--space-2); row-gap: 2px; box-sizing: border-box; width: 100%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: inherit; font: inherit; text-align: start; transition: background-color var(--duration-instant) var(--ease-out); }
+button.ck-spoken__play { cursor: pointer; }
+button.ck-spoken__play:hover { background: var(--hover); }
+.ck-spoken:is([data-voice-state="playing"], [data-voice-state="loading"], [data-voice-state="paused"]) .ck-spoken__play { background: var(--selection); }
+.ck-spoken.is-marked .ck-spoken__play { box-shadow: inset 0 0 0 1.5px var(--here); }
+.ck-spoken__face { grid-row: 1; grid-column: 2; display: grid; place-items: center; align-self: center; color: var(--text); }
+.ck-spoken:not([data-voice-state]) .ck-spoken__play:not(:hover) .ck-spoken__face { visibility: hidden; }
+.ck-spoken__face .ck-spinner { width: 12px; height: 12px; }
+.ck-spoken__head { grid-column: 1; grid-row: 1; display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.ck-spoken__who { overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.ck-spoken.is-mine .ck-spoken__who { color: var(--text); }
+.ck-spoken__at { flex: none; color: var(--text-tertiary); }
+.ck-spoken__words { grid-column: 1 / -1; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ck-spoken .ck-voice__failed { padding: 0 var(--space-3) var(--space-2); }
+.ck-spoken-end { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.ck-spoken-end__mark { display: grid; flex: none; place-items: center; }
+
 .ck-ai { display: flex; flex-direction: column; gap: var(--space-4); }
 .ck-ai__turn { align-self: flex-end; max-width: 84%; padding: 7px 12px 8px; border-radius: 16px; background: var(--bubble-own); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ck-ai__turn.is-marked, .ck-ai__reply.is-marked .ck-prose { box-shadow: 0 0 0 1.5px var(--here); border-radius: 16px; }
@@ -1255,11 +1273,16 @@ button.ck-week__day { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .ck-toast:not(.is-held) { animation: ck-toast-out var(--duration-slow) linear var(--duration-patience) forwards; } }
 @keyframes ck-toast-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes ck-toast-out { to { opacity: 0; } }
-.ck-made { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); min-height: var(--size-control-sm); }
+.ck-made { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 .ck-made__line { flex: 1; min-width: 0; margin: 0; color: var(--text-secondary); }
-.ck-made > :not(.ck-made__line) { flex: none; }
-.ck-made > .ck-made__now { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1 0 100%; }
-.ck-made__to { margin: 0; color: var(--text-secondary); }
+.ck-made > :not(.ck-made__line, .ck-made__head) { flex: none; }
+.ck-made__head { display: flex; flex: 1; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.ck-made__head > .ck-signal__shape { flex: none; margin-top: 1px; }
+.ck-made.is-act { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 var(--stroke-border) var(--hairline); }
+.ck-made.is-act .ck-made__line { color: var(--text); }
+.ck-made.is-act > .ck-made__now { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ck-made__to { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.ck-made__now > .ck-btn { flex: none; }
 
 .ck-finish { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 var(--stroke-border) var(--hairline); }
 .ck-finish__head { display: flex; align-items: center; gap: var(--space-2); }

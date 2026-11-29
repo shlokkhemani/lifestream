@@ -502,7 +502,7 @@ export function processingOf(connector, state, dated) {
   const rows = processing.rows.flatMap(row => {
     const member = connector.members.find(each => each.key === row.member);
     if (!member) return [];
-    const act = row.shape === 'needs' && state ? { open: SETTINGS_PROVIDERS } : row.privacy?.waiting ? { open: SETTINGS_PRIVACY } : null;
+    const act = row.opens === 'providers' && state ? { open: SETTINGS_PROVIDERS } : row.privacy?.waiting ? { open: SETTINGS_PRIVACY } : null;
     const work = memberRow(connector, member, state, row.shape === null ? { date: askedDate(connector, member, dated) }
       : { line: row.line ?? '', mark: PROCESSING_MARKS[row.shape], act });
     const level = row.privacy ? connector.members.find(each => each.key === row.privacy?.member) : null;
@@ -546,7 +546,7 @@ function aiPage(connector, key, state) {
   const row = connector.processing?.rows.find(each => each.member === key && each.shape !== null) ?? null;
   const member = connector.members.find(each => each.key === key);
   if (!row || !member) return null;
-  const act = row.shape === 'needs' && state ? { open: SETTINGS_PROVIDERS } : row.privacy?.waiting ? { open: SETTINGS_PRIVACY } : null;
+  const act = row.opens === 'providers' && state ? { open: SETTINGS_PROVIDERS } : row.privacy?.waiting ? { open: SETTINGS_PRIVACY } : null;
   const level = row.privacy ? connector.members.find(each => each.key === row.privacy?.member) : null;
   const hiding = row.privacy && level ? memberRow(connector, level, state, { line: row.privacy.note }) : null;
   return { title: member.label, panel: panelOf({ rows: [

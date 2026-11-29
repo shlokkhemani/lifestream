@@ -110,7 +110,7 @@ test('L1: AI its own section after Settings and before History, a row per work, 
  */
 const memberOf = (id, key) => /** @type {import('../public/types.js').MemberState} */ (connectorOf(id).members.find(each => each.key === key));
 
-test('L2, L3: a row per work pushing its page, Range last; on the page its model drawn as every member is, the line and mark the work\'s, the needs line opening Providers', () => {
+test('L2, L3: a row per work pushing its page, Range last; on the page its model drawn as every member is, the line and mark the work\'s, a row that opens Providers opening it', () => {
   const MARKS = { off: null, needs: { look: 'needs-you' }, waiting: { status: 'waiting' }, running: { status: 'running' },
     done: { status: 'done' } };
   const seen = new Set();
@@ -134,7 +134,7 @@ test('L2, L3: a row per work pushing its page, Range last; on the page its model
       assert.equal(each.label, 'Model');
       assert.deepEqual([each.does ?? '', each.line], row.line ? [member.about ?? '', row.line] : ['', member.about ?? '']);
       assert.deepEqual(each.mark, MARKS[row.shape], `${id} ${row.member}: its shape's mark`);
-      assert.deepEqual(each.act, row.shape === 'needs' ? { open: SETTINGS_PROVIDERS } : row.privacy?.waiting ? { open: SETTINGS_PRIVACY } : null);
+      assert.deepEqual(each.act, row.opens === 'providers' ? { open: SETTINGS_PROVIDERS } : row.privacy?.waiting ? { open: SETTINGS_PRIVACY } : null);
       assert.deepEqual(each.waiting, (member.waiting ?? []).map(wait => wait.line));
       const menu = menuOf(each.end);
       assert.equal(menu.words, member.words);

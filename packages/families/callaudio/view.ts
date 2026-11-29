@@ -11,7 +11,7 @@ export interface CallAudioTurn {
   mine: boolean;
   who: string;
   words: string;
-  heard: { record: RecordRef; item: string; from_ms: number };
+  heard: { record: RecordRef; item: string; from_ms: number; to_ms: number };
 }
 
 export interface CallAudioView {
@@ -37,10 +37,13 @@ export function callAudioView(extract: ExtractRow, answers: Enriched, labels: La
     open: content.open,
     camera: content.camera,
     parts: partsState(content, answers),
-    turns: callTurns(content, heardOf(answers)).map((turn) => ({
-      at_ms: turn.start_ms, end_ms: turn.end_ms, mine: turn.track === "mic", who: whoOf(turn, other), words: turn.text,
-      heard: { record: partRecord(content.source, turn.part), item: partItem(turn.part), from_ms: Math.round(turn.from_s * 1_000) },
-    })),
+    turns: callTurns(content, heardOf(answers)).map((turn) => {
+      const from_ms = Math.round(turn.from_s * 1_000);
+      return {
+        at_ms: turn.start_ms, end_ms: turn.end_ms, mine: turn.track === "mic", who: whoOf(turn, other), words: turn.text,
+        heard: { record: partRecord(content.source, turn.part), item: partItem(turn.part), from_ms, to_ms: Math.min(turn.part.ms, from_ms + turn.end_ms - turn.start_ms) },
+      };
+    }),
   };
 }
 

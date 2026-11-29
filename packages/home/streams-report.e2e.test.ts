@@ -639,7 +639,7 @@ describe("the streams report", () => {
     expect(connectorOf(report, "whatsapp").processing).toEqual({
       rows: [
         {
-          member: "llm.photos", shape: "running", line: `${nb("2 photos left")} · about\u00a05\u00a0min · about\u00a0$1 · 1\u00a0could not be processed`,
+          member: "llm.photos", shape: "running", line: `${nb("2 photos left")} · about\u00a05\u00a0min · about\u00a0$1 · 1\u00a0could not be processed`, opens: null,
           privacy: {
             member: "privacy.photos", value: "default", words: "Personal details hidden", waiting: false,
             note: "Names, numbers and faces are replaced. The model still reads what was said.",
@@ -651,8 +651,8 @@ describe("the streams report", () => {
             ],
           },
         },
-        { member: "llm.voice", shape: "needs", line: "Connect a model that takes audio", privacy: null },
-        { member: "llm.range", shape: null, line: null, privacy: null },
+        { member: "llm.voice", shape: "needs", line: `Plan Model One · ${PLAN_LINE}`, opens: null, privacy: null },
+        { member: "llm.range", shape: null, line: null, opens: null, privacy: null },
       ],
     });
     expect(connectorOf(report, "whatsapp").members.filter((member) => member.key.startsWith("llm.")).map((member) => [member.key, member.default, member.about]))
@@ -661,7 +661,7 @@ describe("the streams report", () => {
     expect(connectorOf(report, "gmail").processing).toBeNull();
     const screenMenu = connectorOf(report, "screen").members.find((member) => member.key === "llm.screen")!.menu!;
     expect([screenMenu.rows, screenMenu.local]).toEqual([[{ value: VISION.id, name: "Vision One", account: null, chosen: false }], null]);
-    expect(connectorOf(report, "screen").processing).toEqual({ rows: [{ member: "llm.screen", shape: "needs", line: "Connect a model that takes text", privacy: null }, { member: "llm.range", shape: null, line: null, privacy: null }] });
+    expect(connectorOf(report, "screen").processing).toEqual({ rows: [{ member: "llm.screen", shape: "needs", line: "Choose a model for Screen summaries", opens: null, privacy: null }, { member: "llm.range", shape: null, line: null, opens: null, privacy: null }] });
     const fixture = `${JSON.stringify(streamsAnswer(report, 0, { device: "mac", unit: null }), null, 2)}\n`;
     if (WRITE_FIXTURES) writeFileSync(FIXTURE, fixture);
     expect(readFileSync(FIXTURE, "utf8"), "homelink/Tests/Fixtures/report.json is this report as the page a Mac reads: LIFESTREAM_FIXTURES=write writes it").toBe(fixture);
@@ -675,7 +675,7 @@ describe("the streams report", () => {
     raw.close();
     const waiting = connectorOf(reportOf(at.root, { stated, present: [BROWSER], needs: [disk], chosen: ["chatgpt", "claude", "whoop"], machine: at.machine }), "whatsapp").processing!.rows;
     expect(waiting.map((row) => [row.member, row.shape, row.line?.split(" · ")[0] ?? null, row.privacy?.waiting ?? null])).toEqual([
-      ["llm.photos", "waiting", hidingLine, true], ["llm.voice", "needs", "Connect a model that takes audio", null], ["llm.range", null, null, null],
+      ["llm.photos", "waiting", hidingLine, true], ["llm.voice", "needs", "Plan Model One", null], ["llm.range", null, null, null],
     ]);
   });
 
@@ -1348,7 +1348,7 @@ describe("the streams report", () => {
     const GIVEN_UP = "1\u00a0could not be processed";
     expect(rows()).toEqual([
       ["llm.photos", "running", `${nb("2 photos left")} · about\u00a05\u00a0min · about\u00a0$1 · ${GIVEN_UP}`],
-      ["llm.voice", "needs", "Connect a model that takes audio"],
+      ["llm.voice", "needs", `Plan Model One · ${PLAN_LINE}`],
       ["llm.range", null, null],
     ]);
     const status = statusOf(at.root, { now_ms: NOW, settings: readOpsSettings(at.root), connectors: DECLARED, families: familiesOf(at.root) });
@@ -1396,7 +1396,7 @@ describe("the streams report", () => {
       queued: { by: null, at_ms: null, state: "waiting", line: "In the queue", ask: ask(1), choose: [VISION_STEP] },
       older: { by: null, at_ms: null, state: "off", line: "Older than this stream's range", ask: ask(3), choose: [VISION_STEP] },
       failed: { by: null, at_ms: null, state: "failed", line: "Could not be processed", ask: ask(4), choose: [QWEN_STEP] },
-      needs: { by: null, at_ms: null, state: "needs", line: "Connect a model that takes audio", ask: ask(5, TRANSCRIPT_PROMPT), choose: [] },
+      needs: { by: null, at_ms: null, state: "needs", line: `Plan Model One · ${PLAN_LINE}`, ask: ask(5, TRANSCRIPT_PROMPT), choose: [] },
       none: { by: null, at_ms: null, state: "off", line: null, ask: null, choose: [] },
     });
     set({ "llm.photos": PLAN.id });
@@ -1406,7 +1406,7 @@ describe("the streams report", () => {
     set({ "llm.photos": "off", "llm.voice": "off" });
     expect(rows()).toEqual([["llm.photos", "off", null], ["llm.voice", "off", null], ["llm.range", null, null]]);
     items.off = made(1);
-    expect(items.off).toMatchObject({ state: "off", line: null, choose: [VISION_STEP] });
+    expect(items.off, "switched off: no line, the one-off step kept").toMatchObject({ state: "off", line: null, choose: [VISION_STEP] });
     set({ "llm.range": "2026-10-28" });
     expect(rows()[0]).toEqual(["llm.photos", "done", `Up to date · ${GIVEN_UP}`]);
     const choose = (file: number, prompt: string, route: ModelRoute) => {
@@ -1430,6 +1430,8 @@ describe("the streams report", () => {
     const fixture = `${JSON.stringify(items, null, 2)}\n`;
     if (WRITE_FIXTURES) writeFileSync(join(FIXTURES, "made.json"), fixture);
     expect(readFileSync(join(FIXTURES, "made.json"), "utf8"), "homelink/Tests/Fixtures/made.json is these items: LIFESTREAM_FIXTURES=write writes it").toBe(fixture);
+    expect(choose(4, CAPTION_PROMPT, QWEN), "a failed item given another model").toBe(QWEN.id);
+    expect(made(4)).toMatchObject({ state: "waiting", line: "In the queue", choose: [] });
   });
   it("28b. a voice note whose audio can't be hidden says so, with the models that keep audio on this Mac, never In the queue; choosing one of them clears it", () => {
     const WHATSAPP = `whatsapp:+15550000001:${MAC_B}`;
@@ -1464,6 +1466,43 @@ describe("the streams report", () => {
       if ("choice" in found) tx.tables.itemRoutes.set(found.choice);
     });
     expect(made()).toMatchObject({ state: "waiting", line: "In the queue", choose: [] });
+  });
+  it("28c. a voice note no model was set for asks for one to be chosen, its steps the models that fit and are ready, and says to connect one only when none fits, its row opening Providers; one that fits but is still downloading says so, with no step; switched off, no line", () => {
+    const WHATSAPP = `whatsapp:+15550000001:${MAC_B}`;
+    const HEARD: ModelRoute = { ...PARAKEET, state: "ready", line: null };
+    const runner = { ...RUNNER, files: RUNNER.files.map((file) => file.id === PARAKEET.model ? { ...file, state: "ready" as const, fetched_bytes: file.bytes } : file) };
+    const voiceOf = (prefix: string, routes: ModelRoute[], runners: RunnerListing[] = [runner]) => {
+      const at = home(prefix, DEFAULTS);
+      at.source(WHATSAPP, "whatsapp-mac").models(routes, runners).asks("whatsapp/voice", TRANSCRIPT_PROMPT, [{ item: chatFile(5), at_ms: NOW - 3 * HOUR }]).done();
+      const made = () => {
+        const read = openHome(openHomeFolder(at.root), "read");
+        const view = read.view();
+        try {
+          const { connectors: blocks, defaults, runners } = effective(at.root).settings;
+          return openMade(view, { connectors: DECLARED, blocks, defaults, runners, day: DAY, now_ms: NOW, reply: () => undefined })({ family: MESSAGES_FAMILY, item: chatFile(5) });
+        } finally {
+          view.close();
+          read.close();
+        }
+      };
+      const row = () => connectorOf(reportOf(at.root), "whatsapp").processing!.rows.find((each) => each.member === "llm.voice")!;
+      const member = () => connectorOf(reportOf(at.root), "whatsapp").members.find((each) => each.key === "llm.voice")!;
+      return { made, row, member, off: () => planned(at.root, { "connectors.whatsapp": { "llm.voice": "off" } }).write() };
+    };
+    const CHOOSE = "Choose a model for Voice note transcripts";
+    const fits = voiceOf("lifestream-report-unset-fits-", [VISION, QWEN, HEARD, NEMOTRON]);
+    expect(fits.made(), "never set, a model that fits connected").toMatchObject({ state: "needs", line: CHOOSE, choose: [{ value: HEARD.id, words: "Parakeet", note: "Stays on MacBook Pro" }] });
+    expect([fits.row().shape, fits.row().line, fits.row().opens], "the row says the same, its act the menu beside it").toEqual(["needs", CHOOSE, null]);
+    expect(fits.member().words, "its setting, never Off").toBe("No model yet");
+    fits.off();
+    expect(fits.made(), "switched off: no line").toMatchObject({ state: "off", line: null });
+    expect([fits.row().shape, fits.row().line]).toEqual(["off", null]);
+    const none = voiceOf("lifestream-report-unset-none-", [VISION, QWEN]);
+    expect(none.made(), "never set, no model that takes audio").toMatchObject({ state: "needs", line: "Connect a model that takes audio", choose: [] });
+    expect([none.row().shape, none.row().line, none.row().opens]).toEqual(["needs", "Connect a model that takes audio", "providers"]);
+    const fetching = voiceOf("lifestream-report-unset-fetching-", [VISION, QWEN, PARAKEET], [RUNNER]);
+    expect(fetching.made(), "never set, the one model that fits still downloading").toMatchObject({ state: "needs", line: `Parakeet · ${PARAKEET.line}`, choose: [] });
+    expect([fetching.row().shape, fetching.row().line, fetching.row().opens]).toEqual(["needs", `Parakeet · ${PARAKEET.line}`, null]);
   });
 
   it("29. LLM processing counts what is still to come: a step whose span a unit still to plan, a statement of the stream's own past its family's extract, or the stream's history still arriving reaches says so far, or Counting…, never Nothing to read; its work is never Up to date while it counts; a reply waiting for its re-plan, a unit set aside, another family's or another stream's, a start's extract with nothing to read, or a history done holds no count open", () => {

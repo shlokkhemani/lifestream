@@ -264,6 +264,7 @@ export interface ProcessingRow {
   member: string;
   shape: 'off' | 'needs' | 'waiting' | 'running' | 'done' | null;
   line: string | null;
+  opens: 'providers' | null;
   privacy: ProcessingPrivacy | null;
 }
 

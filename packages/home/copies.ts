@@ -41,7 +41,11 @@ export function asIs(connectors: readonly Pick<Connector, "id" | "processing">[]
   return connectors.find((connector) => connector.id === work_id.slice(0, at))?.processing?.[work_id.slice(at + 1)]?.as_is === true;
 }
 
-export const AUDIO_LINE = "Audio cannot be hidden. Choose a model on this Mac, or send voice notes as they are.";
+export function audioLine(noun: string): string {
+  return `Audio cannot be hidden. Choose a model on this Mac, or send ${noun} as they are.`;
+}
+
+export const AUDIO_LINE = audioLine("voice notes");
 
 const ERASED = "Lifestream is erasing something you asked it to: hiding goes on once it is done";
 

@@ -161,15 +161,15 @@ describe("a connector's AI menu", () => {
       .toEqual(["openrouter:vendor-b/model-30", QWEN.id]);
   });
 
-  it("the Default row names the default, or None with no default set", () => {
+  it("the Default row names the default, or None with no default set; a work never set says it has no model yet, never Off", () => {
     const member = (kind: WorkKind, defaults = unpicked) => memberWords(work(kind), { value: "default" }, null, [ROUTE], defaults, [], new Set());
-    for (const kind of ["pictures", "audio"] as WorkKind[]) {
+    for (const kind of ["pictures", "audio", "text"] as WorkKind[]) {
       const said = member(kind);
-      expect(said.words).toBe("Off");
+      expect(said.words, kind).toBe("No model yet");
       expect(said.menu.default).toEqual({ value: "default", name: MENU.default(null), account: null, chosen: true });
     }
     expect(MENU.default(null)).toBe("Default · None");
-    expect(member("text").words).toBe("No model yet");
+    expect(memberWords(work("audio"), { value: "off" }, null, [ROUTE], unpicked, [], new Set()).words, "switched off").toBe("Off");
     expect(member("pictures", { ...unpicked, pictures: ROUTE.id }).menu.default?.name).toBe("Default · Fake model");
   });
 });

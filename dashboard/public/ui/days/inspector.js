@@ -25,10 +25,12 @@ export function inspectorOf(day, moment, opened) {
   const alone = letterOf(moment, opened);
   const when = moment.untimed ?? (alone ? (alone.at_ms === null ? '' : clock(alone.at_ms))
     : moment.start_ms === null ? '' : range(moment.start_ms, moment.end_ms));
-  const length = !alone && moment.length_ms !== null ? duration(moment.length_ms) : '';
-  const meta = [moment.near ?? '', opened.day ? shortDay(day) : '', when, length, moment.products.join(', ')];
+  const lasted = moment.length_ms ?? recordedLength(moment);
+  const length = !alone && lasted !== null ? duration(lasted) : '';
   const out = alone ? alone.record : moment.out ?? moment.record;
   const title = alone ? alone.subject || '(no subject)' : moment.title;
+  const products = moment.products.filter(product => product.toLocaleLowerCase() !== title.toLocaleLowerCase());
+  const meta = [moment.near ?? '', opened.day ? shortDay(day) : '', when, length, products.join(', ')];
   return inspector({
     icon: moment.icon,
     title,
@@ -42,6 +44,9 @@ export function inspectorOf(day, moment, opened) {
     label: title,
   });
 }
+
+/** @param {DayMoment} moment */
+const recordedLength = moment => moment.view.view === 'call' && moment.view.recording ? moment.view.figure?.length_ms ?? null : null;
 
 /**
  * @param {DayMoment} moment

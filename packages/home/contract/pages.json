@@ -17428,11 +17428,16 @@
                                         "from_ms": {
                                           "type": "integer",
                                           "minimum": 0
+                                        },
+                                        "to_ms": {
+                                          "type": "integer",
+                                          "minimum": 0
                                         }
                                       },
                                       "required": [
                                         "record",
-                                        "from_ms"
+                                        "from_ms",
+                                        "to_ms"
                                       ],
                                       "additionalProperties": false
                                     },
@@ -17644,6 +17649,16 @@
                                       }
                                     ]
                                   },
+                                  "stopped": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "turns": {
                                     "type": "array",
                                     "items": {
@@ -17722,11 +17737,16 @@
                                                 "from_ms": {
                                                   "type": "integer",
                                                   "minimum": 0
+                                                },
+                                                "to_ms": {
+                                                  "type": "integer",
+                                                  "minimum": 0
                                                 }
                                               },
                                               "required": [
                                                 "record",
-                                                "from_ms"
+                                                "from_ms",
+                                                "to_ms"
                                               ],
                                               "additionalProperties": false
                                             },
@@ -17990,6 +18010,7 @@
                                 "required": [
                                   "summary",
                                   "stopped_ms",
+                                  "stopped",
                                   "turns",
                                   "made",
                                   "summarised"

@@ -104,6 +104,8 @@
             askAnswerSheet,
             attachmentChipSheet,
             voiceCiteSheet,
+            callTurnSheet,
+            madeSheet,
             chatRowSheet,
             askPageSheet,
             askThreadSheet,

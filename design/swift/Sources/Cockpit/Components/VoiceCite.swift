@@ -2,6 +2,7 @@ import SwiftUI
 
 public enum VoiceWords {
     public static let unplayed = "This voice note didn't play."
+    public static let recordingUnplayed = "This recording didn't play."
     public static let erased = "This voice note was erased."
     public static let someone = "Someone"
 }

@@ -293,8 +293,10 @@ export interface MemberState {
 
 export type ProcessingShape = "off" | "needs" | "waiting" | "running" | "done";
 
+export type ProcessingOpens = "providers";
+
 export interface Processing {
-  rows: { member: string; shape: ProcessingShape | null; line: string | null; privacy: PrivacyRow | null }[];
+  rows: { member: string; shape: ProcessingShape | null; line: string | null; opens: ProcessingOpens | null; privacy: PrivacyRow | null }[];
 }
 
 export interface PrivacyRow {

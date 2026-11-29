@@ -1711,12 +1711,14 @@
             "member": "llm.mail",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -2723,18 +2725,21 @@
             "member": "llm.photos",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.voice",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -3152,18 +3157,21 @@
             "member": "llm.photos",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.voice",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -4772,12 +4780,14 @@
             "member": "llm.photos",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -5202,12 +5212,14 @@
             "member": "llm.voice",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -5426,12 +5438,14 @@
             "member": "llm.photos",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -5681,12 +5695,14 @@
             "member": "llm.photos",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -5953,18 +5969,21 @@
             "member": "llm.chats",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.voice",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -6323,12 +6342,14 @@
             "member": "llm.chats",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -6689,12 +6710,14 @@
             "member": "llm.chats",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -9139,12 +9162,14 @@
             "member": "llm.screen",
             "shape": "waiting",
             "line": "fake-model isn't offered now",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]

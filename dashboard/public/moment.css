@@ -22,6 +22,11 @@
 .dy-todo > .ck-icon { flex: none; margin-top: var(--space-1); color: var(--text-secondary); }
 .dy-todo.is-done > span { color: var(--text-tertiary); text-decoration: line-through; text-decoration-color: var(--data-3); }
 
+.dy-call { display: flex; flex-direction: column; gap: var(--space-5); }
+.dy-call__part { display: flex; flex-direction: column; gap: var(--space-3); }
+.dy-call__part + .dy-call__part { padding-top: var(--space-5); box-shadow: inset 0 var(--stroke-border) 0 var(--hairline); }
+.dy-call__summary { max-width: 560px; }
+
 .dy-v__memo { display: flex; flex-direction: column; gap: var(--space-2); }
 .dy-v__memo + .dy-v__memo { padding-top: var(--space-4); box-shadow: inset 0 var(--stroke-border) 0 var(--hairline); }
 .dy-v__memo-at { color: var(--text-tertiary); }

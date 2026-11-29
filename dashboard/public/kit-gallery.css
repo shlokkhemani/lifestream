@@ -113,3 +113,6 @@
 .gallery__layer { position: absolute; top: var(--space-4); left: 50%; z-index: 3; transform: translateX(-50%); }
 
 .gallery__setup { width: 1180px; height: 820px; flex: none; transform: translateZ(0); }
+.gallery__window.gallery__call { display: block; width: max-content; height: auto; padding: var(--space-4); background: var(--canvas); }
+.gallery__call > .gallery__call-card { position: relative; top: auto; right: auto; width: 440px; max-height: none; }
+.gallery__call > .gallery__page { width: 760px; height: 560px; }

@@ -47,7 +47,7 @@ A model writes **Voice note transcripts**: the words of each voice note, in the 
   only once you set the transcripts' **Personal details** to **Don't hide**, as
   [What leaves your Mac](../what-leaves-your-mac.md#what-is-hidden-before-sending) says.
 - **By default:** the model chosen for **Voice notes** in **Settings** › **Default models**, for your
-  notes from 30 days before you added Voice notes. It is **Off** until you pick one. Your ChatGPT or
+  notes from 30 days before you added Voice notes. It reads **No model yet** until you pick one. Your ChatGPT or
   Claude plan does not transcribe.
 - **To stop it:** set **Voice note transcripts** to **Off**.
 
@@ -78,10 +78,14 @@ These are the messages only Voice notes shows. For the ones every connector can 
 iOS does not let Lifestream use the microphone. Tap **Open Settings**, and turn on
 **Microphone** for Lifestream.
 
+**Choose a model for Voice note transcripts**\
+A model that takes audio is ready, but none is picked for the transcripts, so notes wait. Pick
+one under the note, or for **Voice notes** in **Settings** › **Default models**, or set **Voice note
+transcripts** to **Off**.
+
 **Connect a model that takes audio**\
-No model that takes audio is ready for the transcripts, so notes wait. Pick one for **Voice notes**
-in **Settings** › **Default models**, from the models in [What a model reads](#what-a-model-reads), or
-set **Voice note transcripts** to **Off**.
+No model that takes audio is connected, so notes wait. Connect one from the models in
+[What a model reads](#what-a-model-reads), or set **Voice note transcripts** to **Off**.
 
 **The microphone did not start recording.**\
 Lifestream could not start the microphone, and kept nothing. Record the note again.

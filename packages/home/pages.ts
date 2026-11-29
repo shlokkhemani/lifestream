@@ -413,7 +413,7 @@ const Made = named("Made", object({
 
 const MomentTurn = named("MomentTurn", object({
   at_ms: nullable(int()), mine: bool, who: nullable(name), words: excerpt, full: bool, files: list(words), tools: list(words), marked: bool,
-  heard: nullable(named("TurnHeard", object({ record: MomentRecord, from_ms: int() }))),
+  heard: nullable(named("TurnHeard", object({ record: MomentRecord, from_ms: int(), to_ms: int() }))),
 }));
 
 const MomentView = named("MomentView", tagged("view", {
@@ -427,7 +427,7 @@ const MomentView = named("MomentView", tagged("view", {
       current: bool, calls: list(named("WeekCall", object({ day, at_ms: int(), title: words, icon: label, length_ms: nullable(int()), focus: id }))),
     }))),
     recording: nullable(named("CallRecording", object({
-      summary: nullable(excerpt), stopped_ms: nullable(int()), turns: list(MomentTurn), made: nullable(Made), summarised: nullable(Made),
+      summary: nullable(excerpt), stopped_ms: nullable(int()), stopped: nullable(words), turns: list(MomentTurn), made: nullable(Made), summarised: nullable(Made),
     }))),
   },
   mail: {

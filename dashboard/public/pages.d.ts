@@ -139,6 +139,7 @@ export interface CallFigure {
 export interface CallRecording {
   summary: string | null;
   stopped_ms: number | null;
+  stopped: string | null;
   turns: MomentTurn[];
   made: Made | null;
   summarised: Made | null;
@@ -1506,6 +1507,7 @@ export interface TripDay {
 export interface TurnHeard {
   record: MomentRecord;
   from_ms: number;
+  to_ms: number;
 }
 
 export interface VoiceNote {

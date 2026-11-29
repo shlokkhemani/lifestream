@@ -58,4 +58,43 @@ import SwiftUI
         LetterHead("Synthetic Bank", at: "05:01")
     }
 }
+
+@MainActor let callTurnSheet = Sheet("call-turn", ios: 390, mac: 440) {
+    Specimen("A call's turns: You in your colour, others plain, each tapped to play from its time") {
+        VStack(alignment: .leading, spacing: Cockpit.Space.s1) {
+            CallTurn(who: "You", mine: true, time: "14:02", words: "Hello, can you hear me?", toggle: {})
+            CallTurn(who: "Person B", mine: false, time: "14:02", words: "Yes, I can hear you.", look: .loading, toggle: {})
+            CallTurn(who: "You", mine: true, time: "14:03", words: "Good. Shall we go over the lease?", look: .playing(at: 21), toggle: {})
+            CallTurn(who: "Them", mine: false, time: "14:03", words: "Sure, the renewal is due next month.", look: .paused(at: 33), toggle: {})
+        }
+    }
+    Specimen("Found by search, and one that didn't play") {
+        VStack(alignment: .leading, spacing: Cockpit.Space.s1) {
+            CallTurn(who: "Person B", mine: false, time: "14:12", words: "Great, thanks.", marked: true, toggle: {})
+            CallTurn(who: "You", mine: true, time: "14:12", words: "I will send the signed copy tonight.", look: .unplayed(VoiceWords.recordingUnplayed), toggle: {})
+        }
+    }
+}
+
+@MainActor let madeSheet = Sheet("made", ios: 390, mac: 440) {
+    Specimen("Done, with and without a model menu") {
+        VStack(alignment: .leading, spacing: Cockpit.Space.s4) {
+            MadeRow(state: .done, line: "Model A · today", actionLabel: "Transcribe again")
+            MadeRow(state: .done, line: "Model A · today", actionLabel: "Transcribe again",
+                    choices: [.init(id: "a", words: "Model B", note: "Sent to Provider B"),
+                              .init(id: "b", words: "Model C", note: "Stays on this computer", group: "Local")])
+        }
+    }
+    Specimen("Waiting, off, needs and failed") {
+        VStack(alignment: .leading, spacing: Cockpit.Space.s4) {
+            MadeRow(state: .waiting, line: "Transcribing, 2 of 4 parts", actionLabel: "Transcribe now")
+            MadeRow(state: .off, line: nil, actionLabel: "Transcribe now",
+                    choices: [.init(id: "b", words: "Model B", note: "Sent to Provider B")], primary: true)
+            MadeRow(state: .needs, line: "Model B can't time its words", actionLabel: "Transcribe now",
+                    choices: [.init(id: "c", words: "Model C", note: "Stays on this computer")], primary: true)
+            MadeRow(state: .failed, line: "2 parts couldn't be read", actionLabel: "Transcribe now",
+                    choices: [.init(id: "c", words: "Model C", note: "Stays on this computer")])
+        }
+    }
+}
 #endif

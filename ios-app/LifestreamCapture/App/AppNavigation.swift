@@ -170,6 +170,10 @@ extension AppNavigation {
             selectedTab = .ask
             conversationsOpen = true
         case "day": open(.day(day(value)), in: .days)
+        case "moment":
+            let moment = value.split(separator: ":", maxSplits: 1).map(String.init)
+            guard moment.count == 2 else { return }
+            open(.moment(day: moment[0], focus: moment[1]), in: .days)
         case "person": open(.person("person:" + value), in: .people)
         case "personphotos":
             open(.person("person:" + value), in: .people)

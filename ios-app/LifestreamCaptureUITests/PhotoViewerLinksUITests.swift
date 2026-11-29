@@ -22,7 +22,7 @@ final class PhotoViewerLinksUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         app.viewer.vanishes("1: the viewer closes")
 
-        app.descendants(matching: .any)["inspector.message.photo"].firstMatch.tap()
+        app.scrolledTo("inspector.message.photo").tap()
         app.viewer.appears("the message's picture opens the viewer")
         app.buttons["viewer.infoButton"].tap()
         let chat = app.descendants(matching: .any)["viewer.info.chat"].firstMatch

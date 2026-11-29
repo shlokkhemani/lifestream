@@ -575,6 +575,46 @@ private struct FadesIntoBar: ViewModifier {
     }
 }
 
+public struct BarTitleStack: View {
+    let title: String
+    let subtitle: String?
+    let reading: Bool
+    let identifier: String?
+
+    public init(_ title: String, subtitle: String? = nil, reading: Bool = false, identifier: String? = nil) {
+        self.title = title
+        self.subtitle = subtitle
+        self.reading = reading
+        self.identifier = identifier
+    }
+
+    public var body: some View {
+        VStack(spacing: 1) {
+            Text(title)
+                .cockpit(.headline)
+                .foregroundStyle(Cockpit.Color.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .cockpit(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(Cockpit.Color.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 232)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .titleHalo()
+        .reading(reading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
 struct BarTitleLabel: View {
     let title: String
     let strength: BarTitleStrength?

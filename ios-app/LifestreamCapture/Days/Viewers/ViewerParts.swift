@@ -271,10 +271,25 @@ extension Inspector {
 
 extension Inspector {
     enum MadeVerb {
-        case describe, transcribe
+        case describe, transcribe, summarise
 
-        var now: String { self == .describe ? "Describe now" : "Transcribe now" }
-        var again: String { self == .describe ? "Describe again" : "Transcribe again" }
+        var now: String {
+            switch self {
+            case .describe: "Describe now"
+            case .transcribe: "Transcribe now"
+            case .summarise: "Summarise now"
+            }
+        }
+
+        var again: String {
+            switch self {
+            case .describe: "Describe again"
+            case .transcribe: "Transcribe again"
+            case .summarise: "Summarise again"
+            }
+        }
+
+        func label(_ state: HomeLink.Made.State) -> String { state == .done ? again : now }
     }
 
     @MainActor final class MadeActs: ObservableObject {
@@ -387,38 +402,42 @@ extension Inspector {
         let made: HomeLink.Made
         let verb: MadeVerb
         @ObservedObject var acts: MadeActs
+        var primary = false
         var mine = false
         let read: @MainActor () async -> Void
 
-        var body: some View {
-            let line = made.line
+        static func shows(_ made: HomeLink.Made?, acts: MadeActs) -> Bool {
+            guard let made else { return false }
             let failed = made.ask.flatMap { acts.failed[MadeActs.key($0)] }
-            let act = MadeAct(made: made, verb: verb, acts: acts, read: read)
-            if line != nil || act != nil || failed != nil {
-                VStack(alignment: mine ? .trailing : .leading, spacing: Cockpit.Space.s2) {
-                    HStack(alignment: .center, spacing: Cockpit.Space.s3) {
-                        if let line {
-                            Text(line)
-                                .cockpit(.footnote)
-                                .foregroundStyle(Cockpit.Color.textTertiary)
-                                .multilineTextAlignment(mine ? .trailing : .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-                                .accessibilityIdentifier("viewer.made.line")
-                        } else {
-                            Spacer(minLength: 0)
-                        }
-                        if let act { act }
-                    }
-                    if let failed, let ask = made.ask {
-                        InPlaceLine(InPlaceLine.Said(failed.said), retry: failed.said.sendsAgain ? {
-                            Task { await acts.choose(ask, route: failed.route, read: read) }
-                        } : nil)
-                        .accessibilityIdentifier("viewer.made.failure")
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("viewer.made")
+            return made.line != nil || (made.ask != nil && !made.choose.isEmpty) || failed != nil
+        }
+
+        var body: some View {
+            let ask = made.ask
+            let busy = ask.map { acts.sending.contains(MadeActs.key($0)) } ?? false
+            let failed = ask.flatMap { acts.failed[MadeActs.key($0)] }
+            let choices = ask == nil ? [] : made.choose.map { MadeRow.Choice(id: $0.value, words: $0.words, note: $0.note) }
+            let failure: MadeRow.Failure? = if let failed, let ask {
+                MadeRow.Failure(InPlaceLine.Said(failed.said), retry: failed.said.sendsAgain ? {
+                    Task { await acts.choose(ask, route: failed.route, read: read) }
+                } : nil)
+            } else {
+                nil
+            }
+            MadeRow(state: Self.state(made.state), line: made.line, actionLabel: verb.label(made.state),
+                    choices: choices, busy: busy, primary: primary, mine: mine, failure: failure) { route in
+                guard let ask else { return }
+                Task { await acts.choose(ask, route: route, read: read) }
+            }
+        }
+
+        private static func state(_ state: HomeLink.Made.State) -> MadeRow.State {
+            switch state {
+            case .done: .done
+            case .waiting: .waiting
+            case .off: .off
+            case .needs: .needs
+            case .failed: .failed
             }
         }
     }

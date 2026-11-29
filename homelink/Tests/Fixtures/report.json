@@ -916,7 +916,7 @@
           "label": "Voice note transcripts",
           "about": "A model transcribes your voice notes.",
           "value": "default",
-          "words": "Off",
+          "words": "No model yet",
           "from": "declaration",
           "default": null,
           "steps": null,
@@ -1058,6 +1058,7 @@
             "member": "llm.photos",
             "shape": "running",
             "line": "2 photos left · about 5 min · about $1 · 1 could not be processed",
+            "opens": null,
             "privacy": {
               "member": "privacy.photos",
               "value": "default",
@@ -1091,13 +1092,15 @@
           {
             "member": "llm.voice",
             "shape": "needs",
-            "line": "Connect a model that takes audio",
+            "line": "Plan Model One · Your Claude plan is used up · resets 14:00",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -2971,13 +2974,15 @@
           {
             "member": "llm.screen",
             "shape": "needs",
-            "line": "Connect a model that takes text",
+            "line": "Choose a model for Screen summaries",
+            "opens": null,
             "privacy": null
           },
           {
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]
@@ -3464,6 +3469,7 @@
             "member": "llm.photos",
             "shape": "done",
             "line": "Up to date",
+            "opens": null,
             "privacy": {
               "member": "privacy.photos",
               "value": "default",
@@ -3498,6 +3504,7 @@
             "member": "llm.range",
             "shape": null,
             "line": null,
+            "opens": null,
             "privacy": null
           }
         ]

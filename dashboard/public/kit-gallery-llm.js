@@ -60,7 +60,7 @@ const menuOf = (use, work, chosen, models, { named, off }) => {
 
 const LISTED = [listed(LOCAL, true), listed(PRICED, false)];
 
-const RANGE_ROW = /** @type {const} */ ({ member: 'llm.range', shape: null, line: null, privacy: null });
+const RANGE_ROW = /** @type {const} */ ({ member: 'llm.range', shape: null, line: null, opens: null, privacy: null });
 
 /**
  * @param {string} work
@@ -108,20 +108,20 @@ export const PARTS = {
   gmail: { members: [
     workMember('mail', 'Email summaries', ABOUT.mail, 'default', QWEN, LOCAL.words),
     rangeMember(NEW, 'New only', ['1,830 emails', '21,406 emails', '64,212 emails'])],
-  processing: { rows: [{ member: 'llm.mail', shape: 'done', line: 'Up to date · 5 could not be processed', privacy: null }, RANGE_ROW] } },
+  processing: { rows: [{ member: 'llm.mail', shape: 'done', line: 'Up to date · 5 could not be processed', opens: null, privacy: null }, RANGE_ROW] } },
   chatgpt: { members: [
     workMember('chats', 'Chat summaries', ABOUT.aiChats, 'off', 'Off', LOCAL.words),
     rangeMember('all', 'All time', ['412 messages', '3,980 messages', '9,115 messages'])],
-  processing: { rows: [{ member: 'llm.chats', shape: 'off', line: null, privacy: null }, RANGE_ROW] } },
+  processing: { rows: [{ member: 'llm.chats', shape: 'off', line: null, opens: null, privacy: null }, RANGE_ROW] } },
   claude: { members: [
     workMember('chats', 'Chat summaries', ABOUT.aiChats, PLAN.value, PLANNED, LOCAL.words,
       [{ name: ON_MAC, kind: 'mac', line: `Waiting for ${ON_MAC} to take the change` }]),
     rangeMember(YEAR, 'Last year', ['208 messages', '2,214 messages', '2,960 messages'])],
-  processing: { rows: [{ member: 'llm.chats', shape: 'waiting', line: /** @type {string} */ (PLAN.note), privacy: null }, RANGE_ROW] } },
+  processing: { rows: [{ member: 'llm.chats', shape: 'waiting', line: /** @type {string} */ (PLAN.note), opens: null, privacy: null }, RANGE_ROW] } },
   'apple-photos': { members: [
     workMember('photos', 'Photo descriptions', ABOUT.libraryPhotos, LOCAL.value, QWEN, PRICED.words),
     rangeMember('2026-01-01', '1 Jan 2026', ['640 photos', '7,310 photos', '31,577 photos'])],
-  processing: { rows: [{ member: 'llm.photos', shape: 'done', line: 'Up to date', privacy: null }, RANGE_ROW] } },
+  processing: { rows: [{ member: 'llm.photos', shape: 'done', line: 'Up to date', opens: null, privacy: null }, RANGE_ROW] } },
   screen: homePart('screen'),
 };
 

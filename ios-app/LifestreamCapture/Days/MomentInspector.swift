@@ -113,11 +113,13 @@ private struct MomentFrame: View {
 
     var body: some View {
         let alone = letter
-        InspectorFrame(alone.map { $0.subject.isEmpty ? "(no subject)" : $0.subject } ?? moment.title,
+        let title = alone.map { $0.subject.isEmpty ? "(no subject)" : $0.subject } ?? moment.title
+        let products = moment.products.filter { $0.caseInsensitiveCompare(title) != .orderedSame }
+        InspectorFrame(title,
                        icon: Cockpit.Icon(rawValue: moment.icon) ?? .info,
                        when: when(alone),
                        where: moment.near ?? moment.place?.name,
-                       source: moment.products.isEmpty ? nil : moment.products.joined(separator: ", "),
+                       source: products.isEmpty ? nil : products.joined(separator: ", "),
                        out: alone == nil ? moment.out.flatMap(Self.out) ?? opened : opened) {
             if alone != nil, case .mail(true, _) = moment.view {
                 Button(moment.name) { only = nil }
@@ -141,7 +143,14 @@ private struct MomentFrame: View {
     private func when(_ alone: HomeLink.Pages.Letter?) -> String {
         if let untimed = moment.untimed { return untimed }
         if let alone { return alone.atMs.map(MomentReading.clock) ?? "" }
-        return [MomentReading.span(moment.startMs, moment.endMs), moment.lengthMs.map(MomentReading.length)]
+        let lengthMs: Int? = if let ms = moment.lengthMs {
+            ms
+        } else if case .call(let figure?, _, _, _, _, .some) = moment.view {
+            figure.lengthMs
+        } else {
+            nil
+        }
+        return [MomentReading.span(moment.startMs, moment.endMs), lengthMs.map(MomentReading.length)]
             .compactMap { $0 }.joined(separator: Words.dot)
     }
 

@@ -30,7 +30,7 @@ import { inPlaceLine } from './states.js';
 
 /**
  * @typedef {object} Voice
- * @property {(sound: string, owner: string, src?: string) => void} toggle
+ * @property {(sound: string, owner: string, src?: string, until?: number | null) => void} toggle
  * @property {(owner?: string) => void} stop
  * @property {(sound: string) => VoiceState} state
  * @property {(sound: string) => { at: number, of: number | null }} time
@@ -39,6 +39,8 @@ import { inPlaceLine } from './states.js';
  */
 
 const SOUND = /^sha256:[0-9a-f]{64}$/u;
+
+const ENDS_WITHIN = 0.05;
 
 export const DIDNT_PLAY = 'This voice note didn’t play.';
 
@@ -58,7 +60,7 @@ export const runs = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(
 export function voiceController(made, paint) {
   /** @type {VoiceMedia | null} */
   let media = null;
-  /** @type {{ sound: string, owner: string, state: 'loading' | 'playing' | 'paused', src: string } | null} */
+  /** @type {{ sound: string, owner: string, state: 'loading' | 'playing' | 'paused', src: string, until: number | null } | null} */
   let current = null;
   /** @type {Set<string>} */
   const failed = new Set();
@@ -80,6 +82,7 @@ export function voiceController(made, paint) {
     });
     audio.addEventListener('pause', () => {
       if (current?.state !== 'playing') return;
+      if (reached(audio)) return end();
       current.state = 'paused';
       paint(current.sound);
     });
@@ -89,7 +92,9 @@ export function voiceController(made, paint) {
       paint(current.sound);
     });
     audio.addEventListener('timeupdate', () => {
-      if (current) paint(current.sound);
+      if (!current) return;
+      if (current.state === 'playing' && reached(audio)) end();
+      else paint(current.sound);
     });
     audio.addEventListener('ended', () => {
       const ended = current;
@@ -112,6 +117,17 @@ export function voiceController(made, paint) {
     media.load();
   };
 
+  /** @param {VoiceMedia} audio */
+  const reached = audio => typeof current?.until === 'number' && audio.currentTime >= current.until - ENDS_WITHIN;
+
+  const end = () => {
+    const ended = current;
+    if (!ended) return;
+    current = null;
+    release();
+    paint(ended.sound);
+  };
+
   /** @param {string} sound @param {string} src */
   const fail = (sound, src) => {
     if (current?.sound !== sound || current.src !== src) return;
@@ -132,7 +148,7 @@ export function voiceController(made, paint) {
   };
 
   return {
-    toggle(sound, owner, src = '') {
+    toggle(sound, owner, src = '', until = null) {
       if ([...hooks].some(each => each.refuses?.())) return;
       const audio = element();
       if (current?.sound === sound) {
@@ -158,7 +174,7 @@ export function voiceController(made, paint) {
       failed.delete(sound);
       plays.set(sound, (plays.get(sound) ?? 0) + 1);
       performance.mark('voice-tap', { detail: sound });
-      current = { sound, owner, state: 'loading', src: from };
+      current = { sound, owner, state: 'loading', src: from, until };
       audio.src = from;
       start(sound, from);
       paint(sound);
@@ -239,7 +255,8 @@ function voice() {
   document.addEventListener('click', event => {
     const play = /** @type {Element} */ (event.target).closest('[data-voice-play]');
     const bar = /** @type {HTMLElement | null} */ (play?.closest('[data-voice]') ?? null);
-    if (bar) made.toggle(bar.dataset.voice ?? '', bar.dataset.voiceOwner ?? '', bar.dataset.voiceSrc ?? '');
+    const until = bar?.dataset.voiceUntil;
+    if (bar) made.toggle(bar.dataset.voice ?? '', bar.dataset.voiceOwner ?? '', bar.dataset.voiceSrc ?? '', until ? Number(until) : null);
   }, true);
   new MutationObserver(records => {
     for (const record of records) {
@@ -286,17 +303,34 @@ export const voiceTime = (className, seconds) => `<span class="${className}" dat
 export const voiceFailed = words => `<div class="ck-voice__failed">${inPlaceLine(words, { retry: { 'data-voice-play': true } })}</div>`;
 
 /**
- * @param {{ sound: string, owner: string, seconds: number | null, src?: string }} bar
+ * @param {{ sound: string, owner: string, seconds: number | null, src?: string, until?: number | null }} bar
  * @returns {Attributes}
  */
-export const voiceBar = ({ sound, owner, seconds, src = '' }) => ({ 'data-voice': sound, 'data-voice-owner': owner,
-  'data-voice-seconds': seconds === null ? null : String(seconds), 'data-voice-src': src || null });
+export const voiceBar = ({ sound, owner, seconds, src = '', until = null }) => ({ 'data-voice': sound, 'data-voice-owner': owner,
+  'data-voice-seconds': seconds === null ? null : String(seconds), 'data-voice-src': src || null,
+  'data-voice-until': until === null ? null : String(until) });
+
+/** @param {number} seconds */
+const fragmentTime = seconds => String(Number(seconds.toFixed(3)));
 
 /**
- * @param {{ audio: string, seconds?: number | null, caption?: string, mine?: boolean, owner: string, open?: Attributes, failed?: string }} note
+ * @param {string} audio
+ * @param {number} from_s
+ * @param {number | null} [to_s]
+ * @returns {{ sound: string, src: string, until: number | null }}
  */
-export function voiceNote({ audio, seconds = null, caption = '', mine = false, owner, open = {}, failed = DIDNT_PLAY }) {
-  return `<div${attributes({ class: `ck-voice${caption ? ' ck-voice-cite' : ''}`, ...voiceBar({ sound: audio, owner, seconds }) })}>`
+export function heardFrom(audio, from_s, to_s = null) {
+  if (!SOUND.test(audio) || (from_s <= 0 && to_s === null)) return { sound: audio, src: '', until: null };
+  const fragment = `#t=${fragmentTime(from_s)}${to_s === null ? '' : `,${fragmentTime(to_s)}`}`;
+  return { sound: `${audio}${fragment}`, src: `${lifeMediaUrl(audio)}${fragment}`, until: to_s };
+}
+
+/**
+ * @param {{ audio: string, seconds?: number | null, from_s?: number, caption?: string, mine?: boolean, owner: string, open?: Attributes, failed?: string }} note
+ */
+export function voiceNote({ audio, seconds = null, from_s = 0, caption = '', mine = false, owner, open = {}, failed = DIDNT_PLAY }) {
+  const { sound, src } = heardFrom(audio, from_s);
+  return `<div${attributes({ class: `ck-voice${caption ? ' ck-voice-cite' : ''}`, ...voiceBar({ sound, owner, seconds, src }) })}>`
     + `<div class="ck-audio${mine ? ' is-mine' : ''}">${voiceButton('ck-audio__play', 'Play')}`
     + `<span class="ck-audio__line"><i data-voice-line></i></span>${voiceTime('ck-audio__time mac-mono-data', seconds)}</div>`
     + (caption ? `<button${attributes({ type: 'button', class: 'ck-voice-cite__caption mac-subhead', ...open })}>${esc(caption)}</button>` : '')

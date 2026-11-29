@@ -47,6 +47,7 @@ import { places as placePages } from './kit-gallery-places.js';
 import { days } from './kit-gallery-days.js';
 import { DRIVE_AWAY, reach, STATES as REACH_STATES } from './kit-gallery-reach.js';
 import { video } from './kit-gallery-video.js';
+import { calls } from './kit-gallery-calls.js';
 import { daysSide, drawDaysSide } from './kit-gallery-days-side.js';
 import { sizeRuns } from './ui/days/fold.js';
 import { installSettings, settings, SETTINGS_ANSWERS, STORAGE_COUNTING, STORAGE_MAP, STORAGE_NEW, STORAGE_YEAR } from './kit-gallery-settings.js';
@@ -850,6 +851,7 @@ main.innerHTML = shown(drawn([
   ...(wants('Days') ? days() : []),
   wants('Days · the side column') ? daysSide() : '',
   wants('VideoMark', 'Video stage', 'Live Photo') ? video() : '',
+  wants('Calls') ? calls() : '',
   wants('StatusStrip', 'PageLack', 'Loading', 'In place') ? reach() : '',
   group('Connectors · the page in the Mac app’s window, with the host’s state', () => '<div class="gallery__windows">' + [
     connectorsWindow('Every kind: Needs you first, each kind’s set-up rows before the rest, Imports last', 'connectors-full',

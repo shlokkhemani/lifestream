@@ -29,6 +29,7 @@ public struct Drawer<Content: View, Foot: View>: View {
     @State private var under = 0.0
     @State private var safeFoot: CGFloat = 0
     @State private var own = SheetActs()
+    @Environment(\.drawerAsPage) private var asPage
 
     public init(_ title: String, facts: String? = nil, reading: Bool = false, identifier: String? = nil, close: (() -> Void)? = nil,
                 edit: SheetEdit? = nil, @ViewBuilder content: () -> Content, @ViewBuilder foot: () -> Foot) {
@@ -50,8 +51,42 @@ public struct Drawer<Content: View, Foot: View>: View {
     private var overflows: Bool { (held ?? 0) - safeFoot >= Cockpit.sheetHugLimit }
 
     public var body: some View {
+        #if os(iOS)
+        if asPage, edit == nil {
+            pushed
+        } else {
+            SheetMargined { margin in framed(margin) }
+        }
+        #else
         SheetMargined { margin in framed(margin) }
+        #endif
     }
+
+    #if os(iOS)
+    private var pushed: some View {
+        ScrollView {
+            DrawerBody {
+                SheetStack { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.cockpitRowsFaces, Cockpit.listFace)
+                if hasFoot { foot }
+            }
+            .padding(.horizontal, Cockpit.Gap.edge)
+            .padding(.top, Cockpit.Space.s4)
+            .padding(.bottom, Cockpit.Gap.head)
+        }
+        .groundColor(Cockpit.Color.canvas)
+        .barBand()
+        .navigationTitle(title)
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                BarTitleStack(title, subtitle: facts, reading: reading, identifier: identifier)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
+    }
+    #endif
 
     private func framed(_ margin: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -127,26 +162,26 @@ private struct DrawerHead: View {
             } else if circled {
                 Color.clear.frame(width: DrawerCircle.side, height: DrawerCircle.side)
             }
-            VStack(spacing: Cockpit.Gap.inRow) {
+            VStack(spacing: 2) {
                 Text(title)
                     .cockpit(.headline)
                     .foregroundStyle(Cockpit.Color.text)
                     .cockpitLines(1)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, minHeight: circled ? DrawerCircle.side : nil)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier(identifier ?? "")
                     .reading(reading)
                 if let facts, !facts.isEmpty {
                     Text(facts)
-                        .cockpit(.subhead)
+                        .cockpit(.footnote)
+                        .monospacedDigit()
                         .foregroundStyle(Cockpit.Color.textSecondary)
                         .cockpitLines(1)
                         .multilineTextAlignment(.center)
                         .reading(reading)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: circled ? DrawerCircle.side : nil)
             if let edit {
                 SheetKeep(edit: edit, acts: acts)
             } else if closes {

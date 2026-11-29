@@ -15,7 +15,8 @@ struct MomentBody: View {
         case .thread(nil, _): Inspector.Line(text: "This conversation is not in Lifestream.")
         case .quiet(let chat): PageThread(day: day, chat: chat, group: true, marks: Set(moment.marks))
         case .ai(let work, let turns): MomentAI(work: work, turns: turns)
-        case .call(let figure, let group, let name, let others, let week, _): MomentCall(figure: figure, group: group, name: name, others: others, week: week)
+        case .call(let figure, let group, let name, let others, let week, let recording):
+            MomentCall(figure: figure, group: group, name: name, others: others, week: week, recording: recording, read: read)
         case .mail(let list, let letters): MomentMail(list: list, letters: letters, only: $only)
         case .stay(let todayMs, _, let note, let inside): MomentStay(todayMs: todayMs, slug: moment.place?.slug, note: note, inside: inside)
         case .move(let km, let lengthMs, let from, let to, let mode, let legs, let note):
@@ -176,14 +177,17 @@ private struct MomentCall: View {
     let name: String
     let others: [HomeLink.Pages.OtherCall]
     let week: HomeLink.Pages.CallWeek?
+    let recording: HomeLink.Pages.CallRecording?
+    let read: @MainActor () async -> Void
     @Environment(\.inspectorGo) private var go
 
     var body: some View {
         VStack(alignment: .leading, spacing: Cockpit.Gap.section) {
-            if let figure {
+            if recording == nil, let figure {
                 Figure(figure.lengthMs.map(MomentReading.length) ?? figure.words ?? "", label: figure.label, size: .xl)
             }
-            Inspector.Facts(facts: [("In", group)])
+            if !group.isEmpty { Inspector.Facts(facts: [("In", group)]) }
+            if let recording { CallRecordingView(recording: recording, read: read) }
             if let week {
                 let which = week.current ? "this" : "that"
                 Inspector.Section("\(week.current ? "This" : "That") week with \(name)") {
