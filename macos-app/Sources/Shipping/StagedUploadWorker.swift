@@ -11,7 +11,6 @@ public protocol StagingLink: Sendable {
 extension HomeLink: StagingLink {}
 
 public actor StagedUploadWorker {
-    public static let thresholdBytes: Int64 = 256 * 1024
     public static let uploads = 2
     public static let firstWait: TimeInterval = 2
     public static let longestWait: TimeInterval = 5 * 60
@@ -89,7 +88,7 @@ public actor StagedUploadWorker {
         Task { await self.admitted(item.key, pressed: pressed) }
     }
 
-    public func add(source: String, sha256: String, url: URL, bytes: Int64, kept: Bool, kind: WriteKind, pressed: Bool = false) {
+    func add(source: String, sha256: String, url: URL, bytes: Int64, kept: Bool, kind: WriteKind, pressed: Bool = false) {
         let item = Item(key: Key(source: source, sha256: sha256), url: url, bytes: bytes, kept: kept, kind: kind, pressed: pressed)
         guard board.admit(item) else { return }
         admitted(item.key, pressed: pressed)

@@ -20,9 +20,8 @@ public final class StoreWatcher: @unchecked Sendable {
         }
 
         public enum Stamp: Sendable, Equatable {
-            case database(String)
-            case databases(pattern: String)
             case file(String)
+            case databases(pattern: String)
             case logs
         }
 
@@ -90,10 +89,8 @@ public final class StoreWatcher: @unchecked Sendable {
     private var stamps: [String: String] = [:]
     private var heardLogs: [String: [String]] = [:]
 
-    public init(onChange: @escaping @Sendable (Set<String>) -> Void, onOverflow: @escaping @Sendable () -> Void) {
-        self.onChange = onChange
-        self.onOverflow = onOverflow
-        streams = true
+    public convenience init(onChange: @escaping @Sendable (Set<String>) -> Void, onOverflow: @escaping @Sendable () -> Void) {
+        self.init(onChange: onChange, onOverflow: onOverflow, streams: true)
     }
 
     init(onChange: @escaping @Sendable (Set<String>) -> Void, onOverflow: @escaping @Sendable () -> Void, streams: Bool) {
@@ -224,7 +221,7 @@ public final class StoreWatcher: @unchecked Sendable {
         flags & overflow != 0
     }
 
-    public static func match(path: String, flags: FSEventStreamEventFlags, targets: [Target]) -> Set<String> {
+    public static func match(path: String, targets: [Target]) -> Set<String> {
         Set(targets.filter { matches(path, $0) }.map(\.source))
     }
 
@@ -297,7 +294,7 @@ public final class StoreWatcher: @unchecked Sendable {
                 } else {
                     folder = real(path.deletingLastPathComponent().path)
                     found.append(Target(source: source, directory: folder, recursive: false, rule: .names(sided(path.lastPathComponent)),
-                                        stamp: .database(folder + "/" + path.lastPathComponent)))
+                                        stamp: .file(folder + "/" + path.lastPathComponent)))
                 }
                 if let root = database.fileRoot.flatMap(url).map({ real($0.path) }) {
                     found.append(Target(source: source, directory: root, recursive: true, rule: root == folder ? .nested : .any))
@@ -373,7 +370,7 @@ public final class StoreWatcher: @unchecked Sendable {
 
     static func stamp(_ stamp: Target.Stamp, in directory: String, heard: [String]) -> String {
         switch stamp {
-        case .database(let path), .file(let path):
+        case .file(let path):
             return FileStamp.of(URL(fileURLWithPath: path))
         case .databases(let pattern):
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [])

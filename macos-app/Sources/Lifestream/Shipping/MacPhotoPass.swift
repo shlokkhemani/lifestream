@@ -52,7 +52,7 @@ actor MacPhotoPass {
     }
 
     func device(pressed: Bool) -> Device {
-        Self.device(link.mobile(pressed: pressed), onBattery: PowerSource.onBattery(), spare: disk.spare)
+        Self.device(link.mobile(pressed: pressed), onBattery: PowerMode.onBattery(), spare: disk.spare)
     }
 
     static var build: String {

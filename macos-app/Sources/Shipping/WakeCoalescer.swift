@@ -4,11 +4,15 @@ import IOKit.ps
 public enum PowerMode: Sendable, Equatable, CaseIterable {
     case ac, battery, lowPower
 
-    public static func current() -> PowerMode {
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return .lowPower }
+    public static func onBattery() -> Bool {
         let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
         let source = snapshot.flatMap { IOPSGetProvidingPowerSourceType($0)?.takeUnretainedValue() as String? }
-        return source == kIOPSBatteryPowerValue ? .battery : .ac
+        return source == kIOPSBatteryPowerValue
+    }
+
+    public static func current() -> PowerMode {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return .lowPower }
+        return onBattery() ? .battery : .ac
     }
 }
 

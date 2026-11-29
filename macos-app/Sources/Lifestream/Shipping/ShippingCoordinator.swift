@@ -33,9 +33,12 @@ import UserNotifications
     private var wakeObserver: NSObjectProtocol?
     private var sleepObserver: NSObjectProtocol?
     private var stopped = false
-    private var owed = false
-    private var owedAll = false
-    private var owedSources: Set<String> = []
+    private enum Owed {
+        case all
+        case sources(Set<String>)
+    }
+
+    private var owed: Owed?
     private var requeued: Set<String> = []
     private var launch: LaunchReady?
     private let photos: MacPhotoPass?
@@ -66,7 +69,7 @@ import UserNotifications
         let spool = options.directory
         let files = logs.files
         let machineEvents = logs.machineEvents
-        let room = ImportRoom(onPower: { !PowerSource.onBattery() }, disk: limits.disk, homeFree: { homeFree.get() })
+        let room = ImportRoom(onPower: { !PowerMode.onBattery() }, disk: limits.disk, homeFree: { homeFree.get() })
         let paths = ShippingDomains.conventional(spool: spool, importRoom: room, importTold: imports.told,
                                                  files: files)
         let photos = MacPhotoPass(paths: paths, link: link, settings: settings, disk: limits.disk)
@@ -96,7 +99,7 @@ import UserNotifications
                             })
             },
             onStagedConsumed: { source, hexes in Task { await staged.markConsumed(source: source, sha256s: hexes) } },
-            coldInterval: { PowerSource.onBattery() ? 4 * 3_600 : 3_600 },
+            coldInterval: { PowerMode.onBattery() ? 4 * 3_600 : 3_600 },
             scratch: scratch)), link: link, limits: limits, staged: staged, dials: true, photos: photos, stores: stores,
                   uploadFolder: paths.uploadFolder)
     }
@@ -122,10 +125,14 @@ import UserNotifications
         if dials { peer = MacPeerClient(link: link, handlers: handlers()) }
     }
 
+    private nonisolated static func statedSources(of link: HomeLink) -> [String] {
+        (link.fresh?.sources ?? link.saved?.sources).map { $0.keys.sorted() } ?? []
+    }
+
     private func handlers() -> MacPeerClient.Handlers {
         MacPeerClient.Handlers(
-            sources: { [link] in (link.fresh?.sources ?? link.saved?.sources).map { $0.keys.sorted() } ?? [] },
-            onRefresh: { [weak self] connector in await self?.homeRefreshes(connector) },
+            sources: { [link] in Self.statedSources(of: link) },
+            onRefresh: { [weak self] connector in await self?.refresh(connector, runIfEmpty: false) },
             onSettings: { [weak self] in await self?.settingsChanged() },
             onFlush: { [weak self] sources, budgetMs in await self?.flush(sources, budgetMs: budgetMs).seals ?? [:] })
     }
@@ -135,9 +142,7 @@ import UserNotifications
         noteChanged(sources: [source])
     }
 
-    private var stated: [String] {
-        (link.fresh?.sources ?? link.saved?.sources).map { Array($0.keys) } ?? []
-    }
+    private var stated: [String] { Self.statedSources(of: link) }
 
     func noteChanged(product: String) {
         noteChanged(sources: Set(stated.filter { ShippingDomains.product(of: $0) == product }))
@@ -303,16 +308,21 @@ import UserNotifications
     }
 
     private func owe(_ due: Set<String>?) {
-        owed = true
-        if let due { owedSources.formUnion(due) } else { owedAll = true }
+        guard let due else { owed = .all; return }
+        switch owed {
+        case .all: break
+        case .sources(var existing):
+            existing.formUnion(due)
+            owed = .sources(existing)
+        case nil:
+            owed = .sources(due)
+        }
     }
 
     private func runOwed() {
-        guard owed else { return }
-        let due: Set<String>? = owedAll ? nil : owedSources
-        owed = false
-        owedAll = false
-        owedSources = []
+        guard let pending = owed else { return }
+        owed = nil
+        let due: Set<String>? = if case .sources(let sources) = pending { sources } else { nil }
         Task { await run(.timer, due: due) }
     }
 
@@ -397,15 +407,15 @@ import UserNotifications
     }
 
     func refreshNow(_ connector: String) async {
-        let sources = await shipper.sources(of: connector)
-        guard !sources.isEmpty else { return await runOrOwe() }
-        await shipper.ask(sources)
-        await run(.now)
+        await refresh(connector, runIfEmpty: true)
     }
 
-    private func homeRefreshes(_ connector: String) async {
+    private func refresh(_ connector: String, runIfEmpty: Bool) async {
         let sources = await shipper.sources(of: connector)
-        guard !sources.isEmpty else { return }
+        guard !sources.isEmpty else {
+            if runIfEmpty { await runOrOwe() }
+            return
+        }
         await shipper.ask(sources)
         await run(.now)
     }
@@ -666,13 +676,5 @@ final class PowerSourceWatch {
         guard let source else { return }
         CFRunLoopSourceInvalidate(source)
         self.source = nil
-    }
-}
-
-enum PowerSource {
-    static func onBattery() -> Bool {
-        let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
-        let source = snapshot.flatMap { IOPSGetProvidingPowerSourceType($0)?.takeUnretainedValue() as String? }
-        return source == kIOPSBatteryPowerValue
     }
 }

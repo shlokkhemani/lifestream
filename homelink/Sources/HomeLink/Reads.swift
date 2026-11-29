@@ -428,7 +428,7 @@ extension HomeLink {
         return response.body
     }
 
-    private static func isHash(_ hash: String) -> Bool {
+    static func isHash(_ hash: String) -> Bool {
         hash.hasPrefix("sha256:") && hash.utf8.count == 71
     }
 

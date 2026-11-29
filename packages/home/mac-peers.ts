@@ -6,8 +6,8 @@ import { refuse } from "./refusal.js";
 
 export const MAC_EXCHANGE = "/v1/mac/exchange";
 export const MAC_PEERS = "/v1/mac";
-export const MAC_POLL_MS = 20_000;
-export const MAC_PRESENCE_MS = 35_000;
+const MAC_POLL_MS = 20_000;
+const MAC_PRESENCE_MS = 35_000;
 const MAC_EXCHANGE_BYTES = 256 * 1024;
 const MAC_SILENT_MS = 30_000;
 
@@ -16,22 +16,22 @@ export type MacCommand =
   | { readonly id: string; readonly kind: "settings" }
   | { readonly id: string; readonly kind: "flush"; readonly sources?: readonly string[]; readonly budget_ms: number };
 
-export interface MacError {
+interface MacError {
   readonly code: string;
   readonly message: string;
 }
 
-export type MacCommandResult =
+type MacCommandResult =
   | { readonly id: string; readonly ok: true; readonly seals?: Readonly<Record<string, number>> }
   | { readonly id: string; readonly ok: false; readonly error: MacError };
 
-export interface MacStatement {
+interface MacStatement {
   readonly boot: string;
   readonly sources: readonly string[];
   readonly running: readonly string[];
 }
 
-export interface MacExchanged {
+interface MacExchanged {
   readonly hand: number;
   readonly calls: readonly MacCommand[];
 }

@@ -107,7 +107,8 @@ final class FileEngine: ShippingDomain {
                     let named = Set(unsent.keys)
                     let held = request.held(named).intersection(named)
                     answered = held
-                    guard let ready = staging.ready(large, held: held, kept: false, kind: .new) else { return [] }
+                    let (ready, waiting) = staging.partition(large, held: held, kept: false, kind: .new)
+                    guard waiting.isEmpty else { return [] }
                     staged = ready
                 }
             }

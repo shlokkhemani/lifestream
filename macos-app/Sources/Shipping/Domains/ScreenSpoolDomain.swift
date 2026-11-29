@@ -120,11 +120,8 @@ public final class ScreenSpoolDomain: ShippingDomain {
                 let named = Set(blobs.map(\.sha256))
                 let heldNow = (heldKnown ?? request.held(named)).intersection(named)
                 held = { heldNow.intersection($0) }
-                let owedLarge = large.filter { !heldNow.contains($0.sha256) }
-                let unready = owedLarge.filter { !staging.isReady($0.sha256) }
-                if !unready.isEmpty {
-                    for file in unready { staging.enqueue(file.sha256, file.file, file.bytes, true, history ? .later : .new) }
-                    let waiting = Set(unready.map(\.sha256))
+                let (owedLarge, waiting) = staging.partition(large, held: heldNow, kept: true, kind: history ? .later : .new)
+                if !waiting.isEmpty {
                     guard let blocked = sealing.carried.firstIndex(where: { observation in
                         [observation.video?.sha256, observation.text?.sha256].contains { $0.map(waiting.contains) ?? false }
                     }), blocked > 0 else {
@@ -134,7 +131,7 @@ public final class ScreenSpoolDomain: ShippingDomain {
                                           shipped: shipped, lost: lost, ledger: ledger, history: history, cut: sealing.carried[blocked].path,
                                           heldKnown: heldNow)
                 }
-                staged = Set(owedLarge.map(\.sha256))
+                staged = owedLarge
             }
         }
         let fetchedAt = history ? request.fetchedAt.addingTimeInterval(0.001) : request.fetchedAt

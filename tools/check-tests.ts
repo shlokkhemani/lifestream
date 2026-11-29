@@ -12,7 +12,7 @@ export interface Break {
 }
 
 const LATENCY = "packages/home/home-full.e2e.test.ts";
-const TEST = /(?:\.test\.(?:ts|mts|mjs)$)|(?:^(?:packages\/[^/]+|dashboard|mcp|extension)\/(?:.*\/)?test\/[^/]+\.(?:ts|mts|mjs)$)/u;
+const TEST = /(?:\.test\.(?:ts|mts|mjs)$)|(?:^(?:packages\/[^/]+|dashboard|mcp|chat-runner|extension)\/(?:.*\/)?test\/[^/]+\.(?:ts|mts|mjs)$)/u;
 const RUNNERS = new Set(["it", "test", "describe", "suite", "beforeAll", "afterAll", "beforeEach", "afterEach", "before", "after"]);
 const MODIFIERS = new Set(["each", "for", "skip", "skipIf", "runIf", "only", "concurrent", "sequential", "todo", "fails"]);
 const WAITS: readonly (readonly [string, string])[] = [
@@ -21,6 +21,7 @@ const WAITS: readonly (readonly [string, string])[] = [
   ["packages/", "packages/home/test/harness-root.ts"],
   ["extension/", "extension/test/until.ts"],
   ["mcp/", "mcp/test/until.mjs"],
+  ["chat-runner/", "chat-runner/test/until.mjs"],
   ["dashboard/", "dashboard/test/until.mjs"],
 ];
 const SLEEPS = new Set(["sleep", "delay"]);
