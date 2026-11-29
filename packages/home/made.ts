@@ -1,5 +1,5 @@
 import type { AskRow, ItemRoute, ReadTables } from "@lifestreamprotocol/core";
-import type { Made, Step } from "./streams-report.js";
+import type { Made, ProcessingOpens, Step } from "./streams-report.js";
 import { unfit, unfitWords, workNeed } from "@lifestreamprotocol/model";
 import { placeOf, readRouting, serving, type ModelRoute, type Routing, type RoutingAt } from "./models.js";
 import { AUDIO_LINE, audioLine } from "./copies.js";
@@ -15,7 +15,7 @@ export interface MadeView {
   enrichment(family: string, item: string, prompt: string): { state: string; reply_key: string | null } | undefined;
 }
 
-export const NOTHING_MADE: Made = Object.freeze({ by: null, at_ms: null, state: "off", line: null, ask: null, choose: [] });
+export const NOTHING_MADE: Made = Object.freeze({ by: null, at_ms: null, state: "off", line: null, ask: null, choose: [], opens: null });
 
 const QUEUED = "In the queue";
 export const WRITING = "Writing it out";
@@ -33,7 +33,7 @@ export function openMade(view: MadeView, input: MadeInput): (asked: { family: st
     const by = reply === undefined ? null : routes.find((route) => route.model === reply.model)?.name ?? reply.model;
     const at_ms = reply?.created_ms ?? null;
     const ask = { family, item, prompt: row.prompt };
-    const made = (state: Made["state"], line: string | null, choose: Step[]): Made => ({ by, at_ms, state, line, ask, choose });
+    const made = (state: Made["state"], line: string | null, choose: Step[], opens: ProcessingOpens | null = null): Made => ({ by, at_ms, state, line, ask, choose, opens });
     const work = row.work_id === null ? undefined : routing.works[row.work_id];
     if (work === undefined) return made("off", null, []);
     const ready = (id: string): ModelRoute | null => {
@@ -61,7 +61,7 @@ export function openMade(view: MadeView, input: MadeInput): (asked: { family: st
         case "power": return made("waiting", `Waits ${powerWords(routing.routes[work.route!]!.runner!)}`, choose);
         case "needs": {
           const needs = needsOf(work, routes);
-          return made("needs", needs.line, needs.fit.map(step));
+          return made("needs", needs.line, needs.fit.map(step), needs.opens);
         }
       }
     }

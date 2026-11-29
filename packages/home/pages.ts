@@ -409,6 +409,7 @@ const MomentAction = named("MomentAction", object({ at_ms: int(), what: excerpt 
 const Made = named("Made", object({
   by: nullable(words), at_ms: nullable(int()), state: named("MadeState", oneOf("done", "off", "needs", "waiting", "failed")), line: nullable(words),
   ask: nullable(named("MadeAsk", object({ family: label, item: id, prompt: id }))), choose: list(named("MadeStep", object({ value: id, words, note: nullable(words) }))),
+  opens: nullable(named("MadeOpens", oneOf("providers"))),
 }));
 
 const MomentTurn = named("MomentTurn", object({
@@ -427,7 +428,7 @@ const MomentView = named("MomentView", tagged("view", {
       current: bool, calls: list(named("WeekCall", object({ day, at_ms: int(), title: words, icon: label, length_ms: nullable(int()), focus: id }))),
     }))),
     recording: nullable(named("CallRecording", object({
-      summary: nullable(excerpt), stopped_ms: nullable(int()), stopped: nullable(words), turns: list(MomentTurn), made: nullable(Made), summarised: nullable(Made),
+      summary: nullable(excerpt), stopped_ms: nullable(int()), stopped: nullable(words), turns: list(MomentTurn), unplayed: words, made: nullable(Made), summarised: nullable(Made),
     }))),
   },
   mail: {
@@ -472,6 +473,7 @@ const DayMoment = named("DayMoment", object({
   end_ms: nullable(int()),
   untimed: nullable(words),
   length_ms: nullable(int()),
+  way: nullable(words),
   products: list(name),
   people: list(named("MomentPerson", object({ name, person: nullable(id), chat: nullable(id), call: nullable(MomentRecord) }))),
   place: nullable(named("MomentPlace", object({ name, unit: id, slug: nullable(id) }))),

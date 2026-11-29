@@ -106,6 +106,38 @@ final class CallRecordingTests: XCTestCase {
         XCTAssertEqual([two.summarised?.line, two.made?.line], ["Model B · today", "Model A · today"], "each under its own block")
     }
 
+    private func moment(_ state: String) throws -> HomeLink.Pages.DayMoment {
+        try XCTUnwrap(try JSONDecoder().decode(HomeLink.Pages.Moment.self, from: answer(state)).moment, state)
+    }
+
+    func testATurnThatFailsToPlaySaysTheAnswersLineForARecording() throws {
+        for state in Self.states {
+            let recording = try recording(answer(state), state)
+            XCTAssertEqual(recording.unplayed, "This recording didn't play.", "\(state): the home's line, never the voice note's")
+            XCTAssertEqual(CallRecordingView.words(.unplayable, of: recording), recording.unplayed, state)
+        }
+    }
+
+    func testTheHeadLineSaysWhoCalledFromTheAnswerAndTheProductsAsSent() throws {
+        let joined = try moment("joined")
+        XCTAssertEqual(joined.way, "They called")
+        XCTAssertTrue(MomentReading.when(joined, alone: nil).hasSuffix("They called"), "time · length · who called")
+        XCTAssertEqual(MomentReading.source(joined), "Phone call")
+        let alone = try moment("done")
+        XCTAssertNil(alone.way)
+        XCTAssertFalse(MomentReading.when(alone, alone: nil).contains("called"), "no call record, no way")
+        XCTAssertEqual(alone.title, "Zoom")
+        XCTAssertNil(MomentReading.source(alone), "the home sends no product the title names: the app filters nothing")
+    }
+
+    func testANeedNoStepMeetsSaysItsLineAloneAsAStreamsRowDoes() throws {
+        let made = try XCTUnwrap(try recording(answer("untimed"), "untimed").made)
+        XCTAssertEqual([made.line, made.opens?.rawValue], ["Needs a model that times its words", "providers"])
+        let laid = try XCTUnwrap(try laid("untimed").made)
+        XCTAssertEqual([laid.line], ["Needs a model that times its words"], "no Providers page on the iPhone: the line, its mark, no act")
+        XCTAssertTrue(laid.choose.isEmpty)
+    }
+
     func testEveryTurnPlaysFromItsStartToItsOwnEnd() throws {
         for state in ["done", "joined"] {
             let turns = try recording(answer(state), state).turns

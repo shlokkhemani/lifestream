@@ -282,6 +282,7 @@ export function placesSection(container, context) {
   let opener = null;
   const panel = installMomentPanel(part('panel'), {
     go: (view, patch) => context.go(view, patch),
+    dialog: id => context.dialog(id),
     closed: () => {
       if (opener?.row.isConnected) opener.row.focus({ preventScroll: true });
       opener = null;

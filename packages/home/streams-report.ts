@@ -316,6 +316,7 @@ export interface Made {
   line: string | null;
   ask: { family: string; item: string; prompt: string } | null;
   choose: Step[];
+  opens: ProcessingOpens | null;
 }
 
 export interface Step {

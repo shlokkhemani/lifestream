@@ -47,3 +47,15 @@ export const SCREEN: Work = {
   label: "Screen summaries", kind: "text", noun: ["sitting", "sittings"], text_chars: 500_000,
   about: "A model reads the text that was on your screen during one sitting at your Mac and writes what you were doing.",
 };
+
+/** A model writes out each part of a recorded call, both sides, with the time each word was said. */
+export const CALL_TRANSCRIPTS: Work = {
+  label: "Call transcripts", kind: "audio", timed: true, noun: ["part of a call", "parts of calls"],
+  about: "A model writes out what was said on each call, both sides.",
+};
+
+/** A model gives each recorded call a title and a two-line summary, from its turns. */
+export const CALL_SUMMARIES: Work = {
+  label: "Call summaries", kind: "text", noun: ["call", "calls"], text_chars: 300_000,
+  about: "A model gives each call a title and a two-line summary.",
+};

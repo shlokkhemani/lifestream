@@ -14,7 +14,7 @@ final class PhotoViewerLinksUITests: XCTestCase {
         hit.tap()
         let inspector = app.descendants(matching: .any)["inspector"].firstMatch
         inspector.appears("the hit opens its moment")
-        let video = app.buttons["inspector.message.video"].firstMatch
+        let video = app.scrolledTo("inspector.message.video")
         video.appears("1: the message carries its video")
         keep("thread-video")
         video.tap()

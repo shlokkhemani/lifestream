@@ -114,6 +114,7 @@ export const mountDays = (container, context) => {
   });
   const panel = installMomentPanel(part('panel'), {
     go: context.go,
+    dialog: context.dialog,
     found: (on, asked, id) => {
       if (on !== day || asked !== (named || focus) || id === focus) return;
       if (/^(?:a\d|rec:)/u.test(asked)) named = asked;

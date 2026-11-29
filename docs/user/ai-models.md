@@ -18,7 +18,7 @@ is not offered for that use:
 | Use | What its model must do | Until you pick a model |
 |---|---|---|
 | **Photos** | See pictures | **Off** |
-| **Voice notes** | Hear audio | **Off** |
+| **Voice and calls** | Hear audio; for calls, also say when each word was said | **Off** |
 | **Text** | Read text | The first model that is ready, such as Claude Haiku 5.5 on your Claude plan |
 | **Chat** | Read text, search your records, and hold 32,000 tokens or more | Claude Opus 5.5 at **Medium**, else GPT-6.2 Sol on your ChatGPT plan, else GPT-6 Luna through your OpenRouter key |
 | **Search by meaning** | Find text by its meaning, on a Mac | **Off** |
@@ -141,16 +141,16 @@ Each use serves these settings:
 | Use | What it serves |
 |---|---|
 | **Photos** | **Photo descriptions** |
-| **Voice notes** | **Voice note transcripts**, and the voice notes you send in Chat |
-| **Text** | **Email summaries**, **Chat summaries**, **Screen summaries** |
+| **Voice and calls** | **Voice note transcripts**, **Call transcripts**, and the voice notes you send in Chat |
+| **Text** | **Email summaries**, **Chat summaries**, **Screen summaries**, **Call summaries** |
 | **Chat** | Each question you ask in Chat with no model of its own picked |
 | **Search by meaning** | [Search by meaning](./settings.md#search-by-meaning) |
 | **Hiding details** | The **Hiding model** in [Privacy](./settings.md#privacy) |
 
-To turn **Photos**, **Voice notes**, **Text**, **Search by meaning** or **Hiding details** off,
+To turn **Photos**, **Voice and calls**, **Text**, **Search by meaning** or **Hiding details** off,
 pick **Off** in its menu.
 
-While **Voice notes** is **Off**, Chat's voice button says **Choose a model for Voice notes**. A
+While **Voice and calls** is **Off**, Chat's voice button says **Choose a model for Voice notes**. A
 voice note sent to a model off your Mac goes as it is: Lifestream cannot hide personal details in a
 voice.
 

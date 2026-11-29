@@ -15,9 +15,8 @@
     "end_ms": 1791190200000,
     "untimed": null,
     "length_ms": null,
-    "products": [
-      "Zoom"
-    ],
+    "way": null,
+    "products": [],
     "people": [],
     "place": null,
     "out": null,
@@ -159,6 +158,7 @@
             }
           }
         ],
+        "unplayed": "This recording didn't play.",
         "made": {
           "by": null,
           "at_ms": null,
@@ -175,7 +175,8 @@
               "words": "Model C",
               "note": "Stays on this computer"
             }
-          ]
+          ],
+          "opens": null
         },
         "summarised": null
       },

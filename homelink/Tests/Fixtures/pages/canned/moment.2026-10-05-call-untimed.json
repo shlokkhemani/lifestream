@@ -15,9 +15,8 @@
     "end_ms": 1791190200000,
     "untimed": null,
     "length_ms": null,
-    "products": [
-      "Zoom"
-    ],
+    "way": null,
+    "products": [],
     "people": [],
     "place": null,
     "out": null,
@@ -82,6 +81,7 @@
         "stopped_ms": null,
         "stopped": null,
         "turns": [],
+        "unplayed": "This recording didn't play.",
         "made": {
           "by": null,
           "at_ms": null,
@@ -92,7 +92,8 @@
             "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z",
             "prompt": "call-transcript"
           },
-          "choose": []
+          "choose": [],
+          "opens": "providers"
         },
         "summarised": null
       },

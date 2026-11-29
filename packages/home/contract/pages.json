@@ -16979,6 +16979,16 @@
                       }
                     ]
                   },
+                  "way": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "products": {
                     "type": "array",
                     "items": {
@@ -17770,6 +17780,9 @@
                                       "additionalProperties": false
                                     }
                                   },
+                                  "unplayed": {
+                                    "type": "string"
+                                  },
                                   "made": {
                                     "anyOf": [
                                       {
@@ -17871,6 +17884,18 @@
                                               ],
                                               "additionalProperties": false
                                             }
+                                          },
+                                          "opens": {
+                                            "anyOf": [
+                                              {
+                                                "enum": [
+                                                  "providers"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -17879,7 +17904,8 @@
                                           "state",
                                           "line",
                                           "ask",
-                                          "choose"
+                                          "choose",
+                                          "opens"
                                         ],
                                         "additionalProperties": false
                                       },
@@ -17989,6 +18015,18 @@
                                               ],
                                               "additionalProperties": false
                                             }
+                                          },
+                                          "opens": {
+                                            "anyOf": [
+                                              {
+                                                "enum": [
+                                                  "providers"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -17997,7 +18035,8 @@
                                           "state",
                                           "line",
                                           "ask",
-                                          "choose"
+                                          "choose",
+                                          "opens"
                                         ],
                                         "additionalProperties": false
                                       },
@@ -18012,6 +18051,7 @@
                                   "stopped_ms",
                                   "stopped",
                                   "turns",
+                                  "unplayed",
                                   "made",
                                   "summarised"
                                 ],
@@ -19086,6 +19126,18 @@
                                             ],
                                             "additionalProperties": false
                                           }
+                                        },
+                                        "opens": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "providers"
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -19094,7 +19146,8 @@
                                         "state",
                                         "line",
                                         "ask",
-                                        "choose"
+                                        "choose",
+                                        "opens"
                                       ],
                                       "additionalProperties": false
                                     },
@@ -19408,6 +19461,7 @@
                   "end_ms",
                   "untimed",
                   "length_ms",
+                  "way",
                   "products",
                   "people",
                   "place",

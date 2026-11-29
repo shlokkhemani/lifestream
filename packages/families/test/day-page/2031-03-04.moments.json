@@ -11,6 +11,7 @@
     "end_ms": 1930334400000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "WHOOP"
     ],
@@ -124,6 +125,7 @@
     "end_ms": 1930340400000,
     "untimed": null,
     "length_ms": 15000000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -175,6 +177,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "WHOOP"
     ],
@@ -236,6 +239,7 @@
     "end_ms": 1930342200000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [],
     "people": [],
     "place": null,
@@ -291,6 +295,7 @@
     "end_ms": 1930342080000,
     "untimed": null,
     "length_ms": 1560000,
+    "way": null,
     "products": [
       "Spotify"
     ],
@@ -345,6 +350,7 @@
     "end_ms": 1930357680000,
     "untimed": null,
     "length_ms": 15480000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -396,6 +402,7 @@
     "end_ms": 1930343100000,
     "untimed": null,
     "length_ms": 300000,
+    "way": null,
     "products": [
       "WhatsApp"
     ],
@@ -464,6 +471,7 @@
     "end_ms": 1930352400000,
     "untimed": null,
     "length_ms": 9000000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -579,6 +587,7 @@
     "end_ms": 1930345860000,
     "untimed": null,
     "length_ms": 960000,
+    "way": null,
     "products": [
       "WhatsApp"
     ],
@@ -653,6 +662,7 @@
     "end_ms": 1930347000000,
     "untimed": null,
     "length_ms": 1800000,
+    "way": null,
     "products": [
       "Claude Code"
     ],
@@ -740,6 +750,7 @@
     "end_ms": 1930348800000,
     "untimed": null,
     "length_ms": 1800000,
+    "way": null,
     "products": [
       "Google Calendar"
     ],
@@ -801,6 +812,7 @@
     "end_ms": 1930352400000,
     "untimed": null,
     "length_ms": 9000000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -916,6 +928,7 @@
     "end_ms": 1930349700000,
     "untimed": null,
     "length_ms": 1500000,
+    "way": null,
     "products": [
       "Safari",
       "Chrome"
@@ -1012,6 +1025,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Chrome"
     ],
@@ -1077,6 +1091,7 @@
     "end_ms": 1930350300000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Phone call"
     ],
@@ -1217,6 +1232,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Superwhisper"
     ],
@@ -1278,7 +1294,8 @@
               "item": "voice-d-1",
               "prompt": "transcribe"
             },
-            "choose": []
+            "choose": [],
+            "opens": null
           }
         }
       ]
@@ -1296,6 +1313,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Safari"
     ],
@@ -1361,6 +1379,7 @@
     "end_ms": 1930353900000,
     "untimed": null,
     "length_ms": 900000,
+    "way": null,
     "products": [
       "Notes"
     ],
@@ -1416,6 +1435,7 @@
     "end_ms": 1930355400000,
     "untimed": null,
     "length_ms": 1200000,
+    "way": null,
     "products": [
       "Screen Time"
     ],
@@ -1486,6 +1506,7 @@
     "end_ms": 1930358520000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [],
     "people": [],
     "place": null,
@@ -1530,6 +1551,7 @@
     "end_ms": 1930361100000,
     "untimed": null,
     "length_ms": 2580000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -1575,6 +1597,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -1642,6 +1665,7 @@
     "end_ms": 1930365000000,
     "untimed": null,
     "length_ms": 2400000,
+    "way": null,
     "products": [
       "Timeline"
     ],
@@ -1700,6 +1724,7 @@
     "end_ms": 1930363680000,
     "untimed": null,
     "length_ms": 480000,
+    "way": null,
     "products": [
       "WhatsApp"
     ],
@@ -1777,6 +1802,7 @@
     "end_ms": 1930366020000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Phone call"
     ],
@@ -1913,6 +1939,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Gmail"
     ],
@@ -1991,6 +2018,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Gmail"
     ],
@@ -2078,6 +2106,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Phone call"
     ],
@@ -2203,6 +2232,7 @@
     "end_ms": 1930366620000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Phone call"
     ],
@@ -2328,6 +2358,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Phone call"
     ],
@@ -2464,6 +2495,7 @@
     "end_ms": 1930368000000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Timeline"
     ],
@@ -2521,6 +2553,7 @@
     "end_ms": 1930368300000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "WHOOP"
     ],
@@ -2583,6 +2616,7 @@
     "end_ms": 1930411800000,
     "untimed": null,
     "length_ms": 43800000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -2628,6 +2662,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Gmail"
     ],
@@ -2708,6 +2743,7 @@
     "end_ms": 1930372260000,
     "untimed": null,
     "length_ms": 60000,
+    "way": null,
     "products": [
       "Voice Memos"
     ],
@@ -2769,7 +2805,8 @@
               "item": "voice-rec-1",
               "prompt": "transcribe"
             },
-            "choose": []
+            "choose": [],
+            "opens": null
           }
         }
       ]
@@ -2787,6 +2824,7 @@
     "end_ms": 1930378500000,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "WHOOP"
     ],
@@ -2858,6 +2896,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -2909,6 +2948,7 @@
     "end_ms": 1930383600000,
     "untimed": null,
     "length_ms": 2400000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -3012,6 +3052,7 @@
     "end_ms": 1930386600000,
     "untimed": null,
     "length_ms": 3600000,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -3065,6 +3106,7 @@
     "end_ms": 1930384860000,
     "untimed": null,
     "length_ms": 60000,
+    "way": null,
     "products": [
       "ChatGPT"
     ],
@@ -3150,6 +3192,7 @@
     "end_ms": 1930385580000,
     "untimed": null,
     "length_ms": 180000,
+    "way": null,
     "products": [
       "Wispr Flow"
     ],
@@ -3221,7 +3264,8 @@
               "item": "voice-d-2",
               "prompt": "transcribe"
             },
-            "choose": []
+            "choose": [],
+            "opens": null
           }
         },
         {
@@ -3243,7 +3287,8 @@
               "item": "voice-d-3",
               "prompt": "transcribe"
             },
-            "choose": []
+            "choose": [],
+            "opens": null
           }
         }
       ]
@@ -3261,6 +3306,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Check-ins"
     ],
@@ -3329,6 +3375,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Notes"
     ],
@@ -3384,6 +3431,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Check-ins"
     ],
@@ -3452,6 +3500,7 @@
     "end_ms": 1930389000000,
     "untimed": null,
     "length_ms": 600000,
+    "way": null,
     "products": [
       "Chrome"
     ],
@@ -3517,6 +3566,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "iMessage"
     ],
@@ -3579,6 +3629,7 @@
     "end_ms": 1930396380000,
     "untimed": null,
     "length_ms": 2580000,
+    "way": null,
     "products": [
       "Now playing"
     ],
@@ -3634,6 +3685,7 @@
     "end_ms": 1930403100000,
     "untimed": null,
     "length_ms": 300000,
+    "way": null,
     "products": [
       "WhatsApp"
     ],
@@ -3702,6 +3754,7 @@
     "end_ms": null,
     "untimed": "All day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Google Calendar"
     ],
@@ -3759,6 +3812,7 @@
     "end_ms": null,
     "untimed": "No time of day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Health"
     ],
@@ -3816,6 +3870,7 @@
     "end_ms": null,
     "untimed": "No time of day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Synthbank"
     ],
@@ -3882,6 +3937,7 @@
     "end_ms": null,
     "untimed": "No time of day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Notes"
     ],
@@ -3933,6 +3989,7 @@
     "end_ms": null,
     "untimed": "4 messages",
     "length_ms": null,
+    "way": null,
     "products": [
       "WhatsApp"
     ],
@@ -3973,6 +4030,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [],
     "people": [],
     "place": {
@@ -4018,6 +4076,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Claude Code"
     ],
@@ -4086,6 +4145,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Codex"
     ],
@@ -4154,6 +4214,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "ChatGPT"
     ],

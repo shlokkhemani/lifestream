@@ -25,11 +25,12 @@ const stepLine = step => [step.words, step.note ?? ''].filter(Boolean).join(' ·
  * @param {Made | null | undefined} part.made
  * @param {MadeVerbs} part.verbs
  * @param {boolean} part.acts
+ * @param {boolean} [part.opens]
  * @param {boolean} [part.busy]
  * @param {string} part.id
  * @param {Attributes} [part.attrs]
  */
-export function made({ made: what, verbs, acts, busy = false, id, attrs = {} }) {
+export function made({ made: what, verbs, acts, opens = false, busy = false, id, attrs = {} }) {
   if (!what) return '';
   const answered = what.state === 'done';
   const line = what.line ?? '';
@@ -41,8 +42,11 @@ export function made({ made: what, verbs, acts, busy = false, id, attrs = {} }) 
       + button(verbs.now, { size: 'sm', busy, attrs: { ...attrs, 'data-value': what.choose[0].value } }) + '</div>';
   if (!line && !act) return '';
   const mark = MARKS[what.state];
-  const said = !line ? '' : answered || !mark ? `<p class="ck-made__line mac-subhead">${esc(line)}</p>`
-    : `<div class="ck-made__head">${signalShape(mark, { size: 14 })}<p class="ck-made__line mac-subhead">${esc(line)}</p></div>`;
+  const opening = opens && what.opens ? what.opens : null;
+  const lined = opening ? `<button${attributes({ type: 'button', class: 'ck-made__line ck-made__opens mac-subhead', 'data-ck-opens': opening })}>${esc(line)}</button>`
+    : `<p class="ck-made__line mac-subhead">${esc(line)}</p>`;
+  const said = !line ? '' : answered || !mark ? lined
+    : `<div class="ck-made__head">${signalShape(mark, { size: 14 })}${lined}</div>`;
   return `<div${attributes({ class: `ck-made${answered ? ' is-done' : acting ? ' is-act' : ''}`, 'data-made': what.state })}>`
     + said + act + '</div>';
 }

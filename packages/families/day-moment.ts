@@ -23,6 +23,7 @@ export interface MomentMade {
   line: string | null;
   ask: { family: string; item: string; prompt: string } | null;
   choose: { value: string; words: string; note: string | null }[];
+  opens: "providers" | null;
 }
 
 export interface CallHeard {
@@ -92,6 +93,7 @@ export interface CallRecording {
   stopped_ms: number | null;
   stopped: string | null;
   turns: Turn[];
+  unplayed: string;
   made: MomentMade | null;
   summarised: MomentMade | null;
 }
@@ -191,6 +193,7 @@ export interface Moment {
   end_ms: number | null;
   untimed: string | null;
   length_ms: number | null;
+  way: string | null;
   products: string[];
   people: MomentPerson[];
   place: { name: string; unit: string; slug: string | null } | null;
@@ -215,6 +218,8 @@ const PEOPLE_SHOWN = 4;
 const LISTED = 60;
 const WITH_SHOWN = 6;
 const UNANSWERED: Readonly<Record<string, string>> = { Missed: "They called", "No answer": "You called" };
+const ANSWERED = new Set(["They called", "You called"]);
+const RECORDING_UNPLAYED = "This recording didn't play.";
 const AWAY_PRESENT = new Set(["yes"]);
 const CALLS = "calls";
 const CALL = "Call";
@@ -558,6 +563,7 @@ function recordedOf(atoms: Atom[], reads: MomentReads, marks: ReadonlySet<number
         at_ms: turn.at_ms, mine: turn.mine, who: turn.who, words: turn.words, full: true, files: [], tools: [],
         marked: marked.has(`${turn.heard.item} ${turn.at_ms}`), heard: { record: turn.heard.record, from_ms: turn.heard.from_ms, to_ms: turn.heard.to_ms },
       })),
+      unplayed: RECORDING_UNPLAYED,
       made: transcriptsOf(heard.parts, view.summary_item),
       summarised: heard.summary,
     },
@@ -791,6 +797,7 @@ export function moment(file: EpisodesFile, extras: EpisodesExtras, ask: MomentAs
   const named = quiet ? quiet.title : titleOf(episode);
   const single = episode.kind === "mail_received" && atoms.length === 1 ? first : null;
   const title = single ? mailOf(single.text).subject || "(no subject)" : VOICED.has(episode.kind) && episode.title !== null ? `“${named}”` : named;
+  const way = call !== undefined && recorded?.recording ? callOf(call.text).way : "";
   const chat = episode.kind === "conversation" && !episode.group ? first.block?.key ?? "" : "";
   const out = episode.kind === "conversation" ? (episode.group ? null : reads.open(chat)) : null;
   const record = episode.kind === "conversation" || (episode.kind === "mail_received" && atoms.length > 1) ? null
@@ -807,7 +814,8 @@ export function moment(file: EpisodesFile, extras: EpisodesExtras, ask: MomentAs
     end_ms: episode.end_ms,
     untimed: quiet ? quiet.count : also ? untimedWhen(episode, first) : null,
     length_ms: FIGURED.has(episode.kind) ? null : lengthOf(episode),
-    products: products.slice(0, 2),
+    way: ANSWERED.has(way) ? way : null,
+    products: products.filter((product) => product.toLocaleLowerCase() !== title.toLocaleLowerCase()).slice(0, 2),
     people: peopleOf(episode, atoms, reads),
     place: placeOf(model, episode, reads),
     out,

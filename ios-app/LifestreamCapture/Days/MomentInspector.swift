@@ -30,6 +30,24 @@ enum MomentReading {
                       choose: made.choose.map { HomeLink.Connector.Member.Step(value: $0.value, words: $0.words, note: $0.note) })
     }
 
+    static func when(_ moment: HomeLink.Pages.DayMoment, alone: HomeLink.Pages.Letter?) -> String {
+        if let untimed = moment.untimed { return untimed }
+        if let alone { return alone.atMs.map(clock) ?? "" }
+        let lengthMs: Int? = if let ms = moment.lengthMs {
+            ms
+        } else if case .call(let figure?, _, _, _, _, .some) = moment.view {
+            figure.lengthMs
+        } else {
+            nil
+        }
+        return [span(moment.startMs, moment.endMs), lengthMs.map(length), moment.way]
+            .compactMap { $0 }.joined(separator: Words.dot)
+    }
+
+    static func source(_ moment: HomeLink.Pages.DayMoment) -> String? {
+        moment.products.isEmpty ? nil : moment.products.joined(separator: ", ")
+    }
+
     static func span(_ start: Int?, _ end: Int?) -> String? {
         guard let start else { return nil }
         guard let end, clock(end) != clock(start) else { return clock(start) }
@@ -114,12 +132,11 @@ private struct MomentFrame: View {
     var body: some View {
         let alone = letter
         let title = alone.map { $0.subject.isEmpty ? "(no subject)" : $0.subject } ?? moment.title
-        let products = moment.products.filter { $0.caseInsensitiveCompare(title) != .orderedSame }
         InspectorFrame(title,
                        icon: Cockpit.Icon(rawValue: moment.icon) ?? .info,
-                       when: when(alone),
+                       when: MomentReading.when(moment, alone: alone),
                        where: moment.near ?? moment.place?.name,
-                       source: products.isEmpty ? nil : products.joined(separator: ", "),
+                       source: MomentReading.source(moment),
                        out: alone == nil ? moment.out.flatMap(Self.out) ?? opened : opened) {
             if alone != nil, case .mail(true, _) = moment.view {
                 Button(moment.name) { only = nil }
@@ -138,20 +155,6 @@ private struct MomentFrame: View {
             }
             opened = (try? await reads.record(ref))?.open.flatMap(Inspector.out)
         }
-    }
-
-    private func when(_ alone: HomeLink.Pages.Letter?) -> String {
-        if let untimed = moment.untimed { return untimed }
-        if let alone { return alone.atMs.map(MomentReading.clock) ?? "" }
-        let lengthMs: Int? = if let ms = moment.lengthMs {
-            ms
-        } else if case .call(let figure?, _, _, _, _, .some) = moment.view {
-            figure.lengthMs
-        } else {
-            nil
-        }
-        return [MomentReading.span(moment.startMs, moment.endMs), lengthMs.map(MomentReading.length)]
-            .compactMap { $0 }.joined(separator: Words.dot)
     }
 
     private func people(_ alone: HomeLink.Pages.Letter?) -> [(person: String?, name: String)] {

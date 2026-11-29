@@ -20,7 +20,7 @@ an AI model does with it; a connector with nothing there sends nothing to a mode
 | | [WhatsApp](./whatsapp.md) | Your WhatsApp chats and calls | Mac, File | **Photo descriptions**, **Voice note transcripts** |
 | Mail | [Gmail](./gmail.md) | Every email you send and receive | Online, File | **Email summaries** |
 | Calls | [Calls](./calls.md) | Your phone and FaceTime calls | Mac, File | |
-| Voice | [Audio](./audio.md) | The sound of your calls and meetings | Mac | |
+| Voice | [Call recordings](./audio.md) | Both sides of your calls and meetings | Mac | **Call transcripts**, **Call summaries** |
 | | **Dictation**: [Wispr Flow](./wispr-flow.md) and [Aqua Voice](./aqua-voice.md) | What you dictate | Mac | |
 | | [Voice notes](./voice-notes.md) | The voice notes you record in the iPhone app | iPhone | **Voice note transcripts** |
 | Calendar | [Calendar](./calendar.md) | The events in Apple Calendar | Mac | |
@@ -117,7 +117,7 @@ has no **AI** section.
   Lifestream reading it, and your Mac goes on recording. To stop your Mac recording, click
   **Pause recording** in the menu bar menu.
 - **Disconnect** stops the connector. Lifestream asks **Disconnect** *the connector*?, and then the
-  connector stops. Everything it already brought in stays in Lifestream. On Screen, Keyboard and mouse, or Audio,
+  connector stops. Everything it already brought in stays in Lifestream. On Screen, Keyboard and mouse, or Call recordings,
   **Disconnect** also stops your Mac recording it. For Screen, the menu bar menu then says **Not
   recording: Screen is turned off in Connectors**.
 

@@ -112,7 +112,7 @@ after(async () => {
 /**
  * @param {CallRecording} recording
  * @param {{ audio?: boolean }} [drawn]
- * @returns {Promise<{ texts: string[], clocks: Record<string, string>, turns: { src: string | null, until: string | null, sound: string | null }[] }>}
+ * @returns {Promise<{ texts: string[], clocks: Record<string, string>, turns: { src: string | null, until: string | null, sound: string | null }[], failed: string[], opens: { opens: string | null, words: string }[] }>}
  */
 async function draw(recording, { audio = false } = {}) {
   const parts = audio ? recording.turns.flatMap(turn => turn.heard
@@ -128,7 +128,9 @@ async function draw(recording, { audio = false } = {}) {
     const clocks = Object.fromEntries(recording.turns.filter(turn => turn.at_ms !== null).map(turn => [turn.at_ms, words.clock(turn.at_ms)]));
     const turns = [...holder.querySelectorAll('.ck-spoken')].map(li => ({ src: li.getAttribute('data-voice-src'),
       until: li.getAttribute('data-voice-until'), sound: li.getAttribute('data-voice') }));
-    return { texts, clocks, turns };
+    const failed = [...holder.querySelectorAll('.ck-voice__failed')].map(line => line.textContent.trim());
+    const opens = [...holder.querySelectorAll('button[data-ck-opens]')].map(button => ({ opens: button.getAttribute('data-ck-opens'), words: button.textContent.trim() }));
+    return { texts, clocks, turns, failed, opens };
   })`));
 }
 
@@ -161,4 +163,43 @@ test('C3: a turn’s play starts at its from_ms and stops at its to_ms, in the p
   });
   const unheard = await draw(ALONE);
   assert.deepEqual(unheard.turns.map(turn => turn.sound), ALONE.turns.map(() => null), 'a turn whose part is unread plays nothing');
+});
+
+test('C4: a turn that fails to play says the answer’s line for a recording, never the voice note’s', async () => {
+  const { failed } = await draw(ALONE, { audio: true });
+  assert.equal(failed.length, ALONE.turns.length);
+  assert.equal(ALONE.unplayed, "This recording didn't play.");
+  for (const line of failed) {
+    assert.ok(line.startsWith(ALONE.unplayed), line);
+    assert.doesNotMatch(line, /voice note/u);
+  }
+  const said = 'A part of this call didn’t play.';
+  assert.ok((await draw(alone({ unplayed: said }), { audio: true })).failed.every(line => line.startsWith(said)), 'whatever the home says');
+});
+
+test('C5: a need the answer opens Providers for is its line as an act, as the stream dialog’s row; one it opens nothing for stays a line', async () => {
+  const LINE = 'Needs a model that times its words';
+  const needs = alone({ summary: null, summarised: null, turns: [], made: words({ state: 'needs', line: LINE, opens: 'providers' }) });
+  assert.deepEqual((await draw(needs)).opens, [{ opens: 'providers', words: LINE }]);
+  assert.deepEqual((await draw(alone({ ...needs, made: words({ state: 'needs', line: LINE, opens: null }) }))).opens, []);
+  assert.deepEqual((await draw(ALONE)).opens, [], 'done, nothing to open');
+});
+
+/** @param {{ day: string, moment: import('../public/pages.js').DayMoment }} page */
+async function head(page) {
+  return /** @type {string} */ (await /** @type {NonNullable<typeof chrome>} */ (chrome).evaluate(`import('/ui/days/inspector.js').then(({ inspectorOf }) => {
+    const holder = document.createElement('div');
+    holder.innerHTML = inspectorOf(${JSON.stringify(page.day)}, ${JSON.stringify(page.moment)}, {});
+    return holder.querySelector('.ck-inspector__meta')?.textContent ?? '';
+  })`));
+}
+
+test('C6: the head line is the answer’s: time · length · who called on a joined call, and every product the home sends, none filtered', async () => {
+  const joined = fixture('moment.recording-joined');
+  const said = await head(joined);
+  assert.match(said, / · They called · Phone call$/u, said);
+  const lone = fixture('moment.recording');
+  assert.deepEqual(lone.moment.products, [], 'the home sends no product its title names');
+  assert.doesNotMatch(await head(lone), /Zoom|called/u, 'no product, no call record, no way');
+  assert.match(await head({ ...lone, moment: { ...lone.moment, products: ['Zoom'] } }), / · Zoom$/u, 'the app draws what it is sent');
 });

@@ -384,6 +384,7 @@ export interface Made {
   line: string | null;
   ask: { family: string; item: string; prompt: string } | null;
   choose: Step[];
+  opens?: 'providers' | null;
 }
 
 export interface GuideStep { title?: string; words: string; open?: { label: string; url: string } }

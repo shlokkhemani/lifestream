@@ -168,6 +168,7 @@ export const mountPeople = (container, context) => {
   let opener = null;
   const panel = installMomentPanel(/** @type {HTMLElement} */ (root.querySelector('[data-part="panel"]')), {
     go: (view, patch) => context.go(view, patch),
+    dialog: id => context.dialog(id),
     closed: () => {
       if (opener?.isConnected) opener.focus({ preventScroll: true });
       opener = null;

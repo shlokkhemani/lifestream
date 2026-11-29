@@ -136,14 +136,14 @@ const part = html => html ? `<div class="dy-call__part">${html}</div>` : '';
  */
 export function callRecording(recording, { audio = new Map(), acts = false, made: acting = null, owner = '' } = {}) {
   /** @param {import('../../types.js').Made | null} what @param {import('../kit/made.js').MadeVerbs} verbs @param {string} id */
-  const state = (what, verbs, id) => what ? made({ made: what, verbs, acts: acts && Boolean(what.ask), busy: acting?.busy(what) ?? false, id,
+  const state = (what, verbs, id) => what ? made({ made: what, verbs, acts: acts && Boolean(what.ask), opens: acts, busy: acting?.busy(what) ?? false, id,
     attrs: { 'data-ck-transcribe': what.ask?.item ?? '', 'data-ck-prompt': what.ask?.prompt ?? '' } })
     + (acting?.refused(what) ? inPlaceLine(acting.refused(what)) : '') : '';
   const { made: words, summarised } = recording;
   const done = !words || words.state === 'done';
   const turns = transcript(recording.turns.map(turn => ({ at_ms: turn.at_ms, who: turn.who ?? '', mine: turn.mine, words: turn.words,
     marked: turn.marked, audio: turn.heard ? audio.get(refKey(turn.heard.record)) ?? null : null, from_ms: turn.heard?.from_ms ?? 0,
-    to_ms: turn.heard?.to_ms ?? null })), { owner, ended: recording.stopped });
+    to_ms: turn.heard?.to_ms ?? null })), { owner, failed: recording.unplayed, ended: recording.stopped });
   const summary = (recording.summary ? `<div class="dy-call__summary">${prose(recording.summary)}</div>` : '')
     + (saidAlike(words, summarised) ? '' : state(summarised, SUMMARISE, 'call-summary'));
   return part(summary) + part((done ? '' : state(words, TRANSCRIBE, 'call-transcript')) + turns
@@ -483,7 +483,7 @@ export async function fillViewer(root, day, moment, reads, current, opened, owne
         const blob = answer.blobs?.[0];
         const transcribed = answer.transcribed ?? null;
         holder.innerHTML = voiceLine({ audio: blob ?? null, seconds: seconds ? Number(seconds) : null, words: '' }, { owner })
-          + made({ made: transcribed, verbs: TRANSCRIBE, acts: transcribingNow().hosted && Boolean(transcribed?.ask),
+          + made({ made: transcribed, verbs: TRANSCRIBE, acts: transcribingNow().hosted && Boolean(transcribed?.ask), opens: transcribingNow().hosted,
             busy: transcribingNow().busy(transcribed), id: transcribed?.ask?.item ?? `voice-${holder.dataset.dN}`,
             attrs: { 'data-ck-transcribe': transcribed?.ask?.item ?? '' } })
           + (transcribingNow().refused(transcribed) ? inPlaceLine(transcribingNow().refused(transcribed)) : '')

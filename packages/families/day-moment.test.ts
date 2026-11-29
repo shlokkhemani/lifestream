@@ -20,7 +20,7 @@ const CALLS_SOURCE = "apple-calls:person-a@example.com:macbook-pro-0001";
 const MONDAY = "2031-03-03";
 const THURSDAY = "2031-03-06";
 const madeOf = (ref: RecordRef): MomentMade => ({
-  by: "Model A", at_ms: null, state: "done", line: "Model A · today", ask: { family: "voice", item: `voice-${ref.key}`, prompt: "transcribe" }, choose: [],
+  by: "Model A", at_ms: null, state: "done", line: "Model A · today", ask: { family: "voice", item: `voice-${ref.key}`, prompt: "transcribe" }, choose: [], opens: null,
 });
 
 function callOn(day: string, n: number, key: string, text: string): DayAtom {
@@ -130,6 +130,15 @@ describe("a moment: one row of the day, everything the panel draws of it", () =>
         const byKey = moment(held, more, { focus: row.key, marks: null, ...ask }, READS, golden.now);
         const byFocus = moment(held, more, { focus: row.focus!, marks: [], ...ask }, READS, golden.now);
         expect(byFocus, `${golden.name} ${row.key} ${row.focus}`).toEqual(byKey);
+      }
+    }
+  });
+
+  it("names no product its title already names, in a moment of any kind", () => {
+    for (const golden of GOLDENS) {
+      for (const [id, got] of Object.entries(momentsOf(golden))) {
+        if (got === null) continue;
+        expect(got.products.map((product) => product.toLocaleLowerCase()), `${golden.name} ${id} ${got.kind}`).not.toContain(got.title.toLocaleLowerCase());
       }
     }
   });
@@ -366,7 +375,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
   const UNHIDDEN = "Audio cannot be hidden. Choose a model on this Mac, or send voice notes as they are.";
   const WHOLE = { family: "callaudio", item: alone.item, prompt: "call-transcript" };
   const made = (state: MomentMade["state"], line: string | null = null, choose: MomentMade["choose"] = []): MomentMade =>
-    ({ by: state === "done" ? "Model A" : null, at_ms: null, state, line, ask: { family: "callaudio", item: "recording:part", prompt: "call-transcript" }, choose });
+    ({ by: state === "done" ? "Model A" : null, at_ms: null, state, line, ask: { family: "callaudio", item: "recording:part", prompt: "call-transcript" }, choose, opens: null });
   const partStart = (key: string): number => Date.parse(`${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T${key.slice(9, 11)}:${key.slice(11, 13)}:${key.slice(13)}`);
 
   function viewOf(unit: string, more: Partial<CallAudioView> = {}): CallAudioView {
@@ -397,7 +406,8 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
 
   it("alone, a call is the app's: its name and chip the app, its summary and every turn, each playing its own part from its time", () => {
     const got = open(`a${alone.n}`, readsOf((unit) => heard(viewOf(unit))));
-    expect([got.kind, got.icon, got.title, got.name, got.products, got.people, got.record]).toEqual(["call", "call", "Zoom", "Zoom", ["Zoom"], [], alone.record]);
+    expect([got.kind, got.icon, got.title, got.name, got.products, got.people, got.record], "the app named once, as the title").toEqual(["call", "call", "Zoom", "Zoom", [], [], alone.record]);
+    expect(got.way, "no call record, no way").toBeNull();
     const view = callOf(got);
     expect([view.name, view.group, view.figure, view.others, view.week]).toEqual(["Zoom", "", { length_ms: 20 * 60_000, words: null, label: "Call" }, [], null]);
     expect(view.recording!.summary).toBe("You and they went over the lease renewal; you will send the signed copy.");
@@ -411,6 +421,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
       ["Them", false, "Great, thanks.", "sound-recording", "20261005T084000.000Z", 8_000],
     ]);
     expect(view.recording!.made).toEqual({ ...made("done", "Model A · today"), ask: WHOLE });
+    expect(view.recording!.unplayed, "a turn that fails to play is a recording's, never a voice note's").toBe("This recording didn't play.");
     expect(open(`a${alone.n}`, readsOf((unit) => heard(viewOf(unit, { camera: true })))).icon, "the camera on").toBe("video");
     expect(got.source.records.map((record) => `${record.kind} ${record.key}`), "each recording once, though many turns play from it").toEqual([
       "mic-recording 20261005T083000.000Z", "sound-recording 20261005T083000.000Z", "mic-recording 20261005T084000.000Z", "sound-recording 20261005T084000.000Z",
@@ -422,7 +433,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
     const hello = { ...first!, n: 1, start_ms: head!.start_ms! - 5_000, end_ms: head!.start_ms! - 4_000, text: "Them: let me call to Ben" };
     const before = { ...file, atoms: [hello, { ...head!, n: 2 }, ...rest] };
     const got = moment(before, {}, { focus: "a1", whole: false, marks: null, today: file.day }, readsOf(() => null), null)!;
-    expect([got.title, got.products, got.record, callOf(got).name, callOf(got).figure]).toEqual(["Zoom", ["Zoom"], alone.record, "Zoom", { length_ms: 20 * 60_000, words: null, label: "Call" }]);
+    expect([got.title, got.products, got.record, callOf(got).name, callOf(got).figure]).toEqual(["Zoom", [], alone.record, "Zoom", { length_ms: 20 * 60_000, words: null, label: "Call" }]);
   });
 
   it("joined to its call record, one moment: the call's title, people, record and figure, the recording's turns named as its view names them", () => {
@@ -434,6 +445,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
       .toEqual([`e${call.n}`, "Person B", [["Person B", call.record]], call.record, ["Phone call"]]);
     const view = callOf(got);
     expect([view.name, view.figure]).toEqual(["Person B", { length_ms: call.end_ms! - call.start_ms!, words: null, label: "They called" }]);
+    expect(got.way, "recorded, the figure gives way to the recording: the head line says who called").toBe("They called");
     expect(view.recording!.summary).toBe("You and they settled on Saturday; you will book the table.");
     expect(view.recording!.turns.map((turn) => [turn.who, turn.words, turn.marked])).toEqual([
       ["You", "Are we still on for Saturday?", false], ["Person B", "Yes, Saturday works for me.", true], ["You", "I will book the table.", false],
@@ -447,6 +459,7 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
       ["switched off", [made("done"), made("off", null, [STEP])], { state: "off", line: null, choose: [STEP] }],
       ["never set", [made("done"), made("needs", "Choose a model for Call transcripts", [STEP])], { state: "needs", line: "Choose a model for Call transcripts", choose: [STEP] }],
       ["not timed", [made("needs", "Model A can't time its words", [STEP])], { state: "needs", line: "Model A can't time its words", choose: [STEP] }],
+      ["no model times its words", [made("done"), { ...made("needs", "Needs a model that times its words"), opens: "providers" }], { state: "needs", line: "Needs a model that times its words", choose: [], opens: "providers" }],
       ["older than the range", [made("off", "Older than this stream's range", [STEP])], { state: "off", line: "Older than this stream's range", choose: [STEP] }],
       ["failed", [made("done"), made("failed", "Could not be processed", [STEP]), made("failed", "Could not be processed", [STEP])], { state: "failed", line: "2 parts couldn't be read", choose: [STEP] }],
       ["failed, its model first to retry", [made("failed", "Could not be processed", [STEP, OTHER_STEP])], { state: "failed", line: "1 part couldn't be read", choose: [STEP, OTHER_STEP] }],
@@ -477,7 +490,8 @@ describe("a call recording's moment, from the callaudio journey's day", () => {
   it("with no recording read, as a live home whose audio connector exports nothing, a call answers no recording", () => {
     const none = readsOf(() => null);
     const quiet = open(`a${alone.n}`, none);
-    expect([quiet.title, quiet.products, callOf(quiet).name, callOf(quiet).recording]).toEqual(["Zoom", ["Zoom"], "Zoom", null]);
+    expect([quiet.title, quiet.products, callOf(quiet).name, callOf(quiet).recording]).toEqual(["Zoom", [], "Zoom", null]);
     expect([open(`e${call.n}`, none).title, callOf(open(`e${call.n}`, none)).recording]).toEqual(["Person B", null]);
+    expect([open(`e${call.n}`, none).way, callOf(open(`e${call.n}`, none)).figure?.label], "no recording: the figure says who called, the head line never twice").toEqual([null, "They called"]);
   });
 });

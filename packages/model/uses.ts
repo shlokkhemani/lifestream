@@ -14,7 +14,7 @@ export interface Use {
 
 export const MODEL_USES: Readonly<Record<UseId, Use>> = {
   pictures: { label: "Photos", need: { input: ["text", "image"], output: "text" }, fill: null },
-  audio: { label: "Voice notes", need: { input: ["audio"], output: "text" }, fill: null },
+  audio: { label: "Voice and calls", need: { input: ["audio"], output: "text" }, fill: null },
   text: { label: "Text", need: { input: ["text"], output: "text" }, fill: { thinking: null } },
   chat: { label: "Chat", need: { input: ["text"], output: "text", tools: true, context_tokens: 32_000 }, fill: { thinking: "medium", order: ["claude", "codex", "runner", "openrouter"] } },
   search: { label: "Search by meaning", need: { input: ["text"], output: "vectors", stays: true }, fill: null },

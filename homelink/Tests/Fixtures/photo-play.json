@@ -19,7 +19,8 @@
         "state": "off",
         "line": null,
         "ask": null,
-        "choose": []
+        "choose": [],
+        "opens": null
       },
       "people": [],
       "size": null,
@@ -51,7 +52,8 @@
         "state": "off",
         "line": null,
         "ask": null,
-        "choose": []
+        "choose": [],
+        "opens": null
       },
       "people": [],
       "size": null,
@@ -83,7 +85,8 @@
         "state": "off",
         "line": null,
         "ask": null,
-        "choose": []
+        "choose": [],
+        "opens": null
       },
       "people": [],
       "size": null,
@@ -129,7 +132,8 @@
         "state": "off",
         "line": null,
         "ask": null,
-        "choose": []
+        "choose": [],
+        "opens": null
       },
       "people": [],
       "size": null,

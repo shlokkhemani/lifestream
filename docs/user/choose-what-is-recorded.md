@@ -28,7 +28,7 @@ such as after your Mac restarts or Lifestream updates.
 While any site is on the list, Screen does not record a browser page whose site it cannot read.
 
 The list applies to [Screen](./connectors/screen.md#settings),
-[Keyboard and mouse](./connectors/input.md), [Audio](./connectors/audio.md) and
+[Keyboard and mouse](./connectors/input.md), [Call recordings](./connectors/audio.md) and
 [Mac events](./connectors/machine.md). Each page says what that connector keeps of an app at
 **Activity only**.
 
@@ -46,7 +46,7 @@ and Lifestream can tell a private window apart in every browser on your Mac.
 ## Pause or disconnect one connector
 
 [Pause or disconnect a connector](./connectors/README.md#pause-or-disconnect-a-connector) says how.
-For Screen, Keyboard and mouse, or Audio, **Pause reading** lets your Mac go on recording, and
+For Screen, Keyboard and mouse, or Call recordings, **Pause reading** lets your Mac go on recording, and
 **Disconnect** stops it.
 
 ## Stop your iPhone recording

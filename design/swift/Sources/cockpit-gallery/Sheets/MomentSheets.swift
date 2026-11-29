@@ -71,7 +71,7 @@ import SwiftUI
     Specimen("Found by search, and one that didn't play") {
         VStack(alignment: .leading, spacing: Cockpit.Space.s1) {
             CallTurn(who: "Person B", mine: false, time: "14:12", words: "Great, thanks.", marked: true, toggle: {})
-            CallTurn(who: "You", mine: true, time: "14:12", words: "I will send the signed copy tonight.", look: .unplayed(VoiceWords.recordingUnplayed), toggle: {})
+            CallTurn(who: "You", mine: true, time: "14:12", words: "I will send the signed copy tonight.", look: .unplayed("This recording didn't play."), toggle: {})
         }
     }
 }
