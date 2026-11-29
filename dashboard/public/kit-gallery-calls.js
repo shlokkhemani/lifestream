@@ -27,9 +27,8 @@ const ALONE = {
   "end_ms": 1791190200000,
   "untimed": null,
   "length_ms": null,
-  "products": [
-   "Zoom"
-  ],
+  "way": null,
+  "products": [],
   "people": [],
   "place": null,
   "out": null,
@@ -209,6 +208,7 @@ const ALONE = {
       }
      }
     ],
+    "unplayed": "This recording didn't play.",
     "made": {
      "by": "Model A",
      "at_ms": 1791153000000,
@@ -219,7 +219,8 @@ const ALONE = {
       "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z",
       "prompt": "call-transcript"
      },
-     "choose": []
+     "choose": [],
+     "opens": null
     },
     "summarised": {
      "by": "Model A",
@@ -231,7 +232,8 @@ const ALONE = {
       "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z",
       "prompt": "call-summary"
      },
-     "choose": []
+     "choose": [],
+     "opens": null
     }
    },
    "view": "call"
@@ -254,6 +256,7 @@ const JOINED = {
   "end_ms": 1791196800000,
   "untimed": null,
   "length_ms": null,
+  "way": "They called",
   "products": [
    "Phone call"
   ],
@@ -388,6 +391,7 @@ const JOINED = {
       }
      }
     ],
+    "unplayed": "This recording didn't play.",
     "made": {
      "by": "Model A",
      "at_ms": 1791153000000,
@@ -398,7 +402,8 @@ const JOINED = {
       "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T103000.000Z",
       "prompt": "call-transcript"
      },
-     "choose": []
+     "choose": [],
+     "opens": null
     },
     "summarised": {
      "by": "Model A",
@@ -410,7 +415,8 @@ const JOINED = {
       "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T103000.000Z",
       "prompt": "call-summary"
      },
-     "choose": []
+     "choose": [],
+     "opens": null
     }
    },
    "view": "call"
@@ -487,6 +493,9 @@ const CALL_STATES = [
   ['not-timed', 'Not timed: the home’s need and the model that would do it',
     changed(ALONE, r => ({ summary: null, turns: [], made: transcripts(r, { state: 'needs', line: 'Model A can\'t time its words', choose: [STEP] }),
       summarised: null }))],
+  ['untimed', 'No model times its words: the home’s need, its line opening Settings › Providers as the stream’s row does',
+    changed(ALONE, r => ({ summary: null, turns: [], made: transcripts(r, { state: 'needs', line: 'Needs a model that times its words', opens: 'providers' }),
+      summarised: null }))],
   ['unhidden', 'Audio can’t be hidden: the home’s line and its model on this Mac',
     changed(ALONE, r => ({ summary: null, turns: [], made: transcripts(r, { state: 'needs', line: AUDIO_LINE, choose: [STEP] }), summarised: null }))],
   ['older', 'Older than the range: the home’s line and Transcribe now',
@@ -516,4 +525,4 @@ export const calls = () => group('Calls · a recorded call on the day page, its 
   specimen('The rows: icon call or video, time, the holder or the joined call’s person, the summary’s title, the length', stayRows(ROWS), 'call-rows')
   + CALL_STATES.map(([shot, label, fixture]) => specimen(label, card(fixture), `call-${shot}`)).join('')
   + specimen('A turn playing: its row lit, Pause in place of Play', card(ALONE, { playing: 1 }), 'call-playing')
-  + specimen('A turn that didn’t play: the kit’s line and Try again under it', card(ALONE, { failed: 1 }), 'call-unplayed'));
+  + specimen('A turn that didn’t play: the home’s line for a recording and Try again under it', card(ALONE, { failed: 1 }), 'call-unplayed'));

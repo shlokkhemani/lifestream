@@ -29,8 +29,7 @@ export function inspectorOf(day, moment, opened) {
   const length = !alone && lasted !== null ? duration(lasted) : '';
   const out = alone ? alone.record : moment.out ?? moment.record;
   const title = alone ? alone.subject || '(no subject)' : moment.title;
-  const products = moment.products.filter(product => product.toLocaleLowerCase() !== title.toLocaleLowerCase());
-  const meta = [moment.near ?? '', opened.day ? shortDay(day) : '', when, length, products.join(', ')];
+  const meta = [moment.near ?? '', opened.day ? shortDay(day) : '', when, length, alone ? '' : moment.way ?? '', moment.products.join(', ')];
   return inspector({
     icon: moment.icon,
     title,

@@ -346,12 +346,12 @@
         "audio"
       ],
       "joined": false,
-      "name": "Audio",
+      "name": "Call recordings",
       "icon": "audio",
       "health": {
         "state": "setup",
         "reason": "app",
-        "words": "Audio isn’t on your Mac",
+        "words": "Call recordings isn’t on your Mac",
         "since_ms": null,
         "next_ms": null,
         "acts": [],
@@ -364,7 +364,7 @@
       "last": null,
       "act": null,
       "find": [
-        "Audio",
+        "Call recordings",
         "Notes and voice",
         "Both sides of your calls and meetings."
       ]
@@ -1149,7 +1149,7 @@
   },
   "at_ms": 1791968400000,
   "day": "2026-10-05",
-  "products": "sha256:0a127db6268c6afc57b7c345aecd937c54941f981c7145658289893fa51b2872",
+  "products": "sha256:986043fa02c4da0df2b9255d57b0cb026e1a454e065cf8dcec27c841aaf07173",
   "disk": {
     "free_bytes": 0,
     "max_bundle_bytes": 68719476736
@@ -3968,7 +3968,7 @@
         "icon": "note"
       },
       "icon": "audio",
-      "name": "Audio",
+      "name": "Call recordings",
       "product": "audio",
       "noun": [
         "recording",
@@ -3979,7 +3979,7 @@
         "mac"
       ],
       "shown": "stream",
-      "records": "Both sides of calls, voice notes and dictation, only while an app uses the mic.",
+      "records": "Both sides of your calls and meetings, recorded while an app uses the mic.",
       "gives": "Both sides of your calls and meetings.",
       "before": [],
       "sensor": true,
@@ -3997,12 +3997,12 @@
         "next_ms": null,
         "acts": [],
         "detail": null,
-        "words": "Audio isn’t on your Mac"
+        "words": "Call recordings isn’t on your Mac"
       },
-      "line": "Audio isn’t on your Mac",
+      "line": "Call recordings isn’t on your Mac",
       "lead": null,
       "line_parts": {
-        "words": "Audio isn’t on your Mac",
+        "words": "Call recordings isn’t on your Mac",
         "time": null,
         "more": []
       },
@@ -4020,7 +4020,7 @@
               "kind": "app",
               "met": false,
               "act": null,
-              "words": "Audio isn’t on your Mac",
+              "words": "Call recordings isn’t on your Mac",
               "line": null
             },
             {
@@ -4044,8 +4044,210 @@
       "set_up": false,
       "pauses": [],
       "on": true,
-      "members": [],
-      "processing": null,
+      "members": [
+        {
+          "key": "llm.transcripts",
+          "kind": "choice",
+          "label": "Call transcripts",
+          "about": "A model writes out what was said on each call, both sides.",
+          "value": "default",
+          "words": "Default · fake-model",
+          "from": "declaration",
+          "default": null,
+          "steps": null,
+          "menu": {
+            "default": {
+              "value": "default",
+              "name": "Default · None",
+              "account": null,
+              "chosen": true
+            },
+            "rows": [],
+            "local": null,
+            "more": {
+              "words": "More",
+              "use": "audio",
+              "work": "audio/transcripts"
+            },
+            "off": {
+              "value": "off",
+              "name": "Off",
+              "account": null,
+              "chosen": false
+            }
+          },
+          "route": "fake:fake-model",
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "llm.summaries",
+          "kind": "choice",
+          "label": "Call summaries",
+          "about": "A model gives each call a title and a two-line summary.",
+          "value": "default",
+          "words": "Default · fake-model",
+          "from": "declaration",
+          "default": null,
+          "steps": null,
+          "menu": {
+            "default": {
+              "value": "default",
+              "name": "Default · None",
+              "account": null,
+              "chosen": true
+            },
+            "rows": [],
+            "local": null,
+            "more": {
+              "words": "More",
+              "use": "text",
+              "work": "audio/summaries"
+            },
+            "off": {
+              "value": "off",
+              "name": "Off",
+              "account": null,
+              "chosen": false
+            }
+          },
+          "route": "fake:fake-model",
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "llm.range",
+          "kind": "choice",
+          "label": "Read back to",
+          "about": null,
+          "value": null,
+          "words": "5 Sept 2026",
+          "from": "unset",
+          "default": null,
+          "steps": [
+            {
+              "value": "2026-10-05",
+              "words": "New only",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2026-09-05",
+              "words": "Last 30 days",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2025-10-05",
+              "words": "Last year",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "all",
+              "words": "All time",
+              "note": "Nothing to read"
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "privacy.transcripts",
+          "kind": "choice",
+          "label": "Call transcripts: personal details",
+          "about": null,
+          "value": "default",
+          "words": "Personal details hidden",
+          "from": "declaration",
+          "default": null,
+          "steps": [
+            {
+              "value": "default",
+              "words": "Default",
+              "note": "Hide all"
+            },
+            {
+              "value": "all",
+              "words": "Hide all",
+              "note": "Names, numbers and faces are replaced. The model still reads what was said."
+            },
+            {
+              "value": "names",
+              "words": "Keep names",
+              "note": "Numbers and faces are replaced; names are sent as they are. The model still reads what was said."
+            },
+            {
+              "value": "none",
+              "words": "Don't hide",
+              "note": "Everything is sent as it is."
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "privacy.summaries",
+          "kind": "choice",
+          "label": "Call summaries: personal details",
+          "about": null,
+          "value": "default",
+          "words": "Personal details hidden",
+          "from": "declaration",
+          "default": null,
+          "steps": [
+            {
+              "value": "default",
+              "words": "Default",
+              "note": "Hide all"
+            },
+            {
+              "value": "all",
+              "words": "Hide all",
+              "note": "Names, numbers and faces are replaced. The model still reads what was said."
+            },
+            {
+              "value": "names",
+              "words": "Keep names",
+              "note": "Numbers and faces are replaced; names are sent as they are. The model still reads what was said."
+            },
+            {
+              "value": "none",
+              "words": "Don't hide",
+              "note": "Everything is sent as it is."
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        }
+      ],
+      "processing": {
+        "rows": [
+          {
+            "member": "llm.transcripts",
+            "shape": "waiting",
+            "line": "fake-model isn't offered now",
+            "opens": null,
+            "privacy": null
+          },
+          {
+            "member": "llm.summaries",
+            "shape": "waiting",
+            "line": "fake-model isn't offered now",
+            "opens": null,
+            "privacy": null
+          },
+          {
+            "member": "llm.range",
+            "shape": null,
+            "line": null,
+            "opens": null,
+            "privacy": null
+          }
+        ]
+      },
       "backfill_about": null,
       "routes": [],
       "route": null,

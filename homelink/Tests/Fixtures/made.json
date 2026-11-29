@@ -15,7 +15,8 @@
         "words": "Qwen 3.5",
         "note": "Stays on MacBook Pro"
       }
-    ]
+    ],
+    "opens": null
   },
   "queued": {
     "by": null,
@@ -33,7 +34,8 @@
         "words": "Vision One",
         "note": "Sent to OpenRouter"
       }
-    ]
+    ],
+    "opens": null
   },
   "older": {
     "by": null,
@@ -51,7 +53,8 @@
         "words": "Vision One",
         "note": "Sent to OpenRouter"
       }
-    ]
+    ],
+    "opens": null
   },
   "failed": {
     "by": null,
@@ -69,7 +72,8 @@
         "words": "Qwen 3.5",
         "note": "Stays on MacBook Pro"
       }
-    ]
+    ],
+    "opens": null
   },
   "needs": {
     "by": null,
@@ -81,7 +85,8 @@
       "item": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5",
       "prompt": "voice-note-transcript"
     },
-    "choose": []
+    "choose": [],
+    "opens": null
   },
   "none": {
     "by": null,
@@ -89,7 +94,8 @@
     "state": "off",
     "line": null,
     "ask": null,
-    "choose": []
+    "choose": [],
+    "opens": null
   },
   "resting": {
     "by": null,
@@ -101,7 +107,8 @@
       "item": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
       "prompt": "chat-image-caption"
     },
-    "choose": []
+    "choose": [],
+    "opens": null
   },
   "off": {
     "by": null,
@@ -119,7 +126,8 @@
         "words": "Vision One",
         "note": "Sent to OpenRouter"
       }
-    ]
+    ],
+    "opens": null
   },
   "chosen": {
     "by": "Vision One",
@@ -137,6 +145,7 @@
         "words": "Qwen 3.5",
         "note": "Stays on MacBook Pro"
       }
-    ]
+    ],
+    "opens": null
   }
 }

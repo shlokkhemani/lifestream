@@ -1298,7 +1298,7 @@ describe("one photo's facts", () => {
     expect(first).toEqual({
       hash: RUN_1.hash, kind: "photograph", play: null, at_ms: at("15:00:00"), unit: RUN, day: "2026-09-12", focus: `u:${RUN}`,
       caption: caption(RUN_1), people: [], size: null, place, area: cafeArea, camera, from: "phone", chat: null,
-      described: { by: "Fake model", at_ms: expect.any(Number), state: "done", line: expect.stringMatching(/^Fake model · \d{1,2} [A-Z][a-z]{2}$/u), ask: { family: "photos", item: `photo:${RUN_1.hex}`, prompt: "photo-caption" }, choose: [] },
+      described: { by: "Fake model", at_ms: expect.any(Number), state: "done", line: expect.stringMatching(/^Fake model · \d{1,2} [A-Z][a-z]{2}$/u), ask: { family: "photos", item: `photo:${RUN_1.hex}`, prompt: "photo-caption" }, choose: [], opens: null },
     });
     const middle = await facts(RUN_2);
     expect(caption(RUN_3)).toBeDefined();
@@ -1309,7 +1309,7 @@ describe("one photo's facts", () => {
     expect(await facts(SHOT)).toEqual({
       hash: SHOT.hash, kind: "screenshot", play: null, at_ms: at("15:30:00"), unit: `burst/${at("15:30:00")}`, day: "2026-09-12", focus: `u:burst/${at("15:30:00")}`,
       caption: null, people: [], size: null, place: null, area: null, camera: null, from: "phone", chat: null,
-      described: { by: null, at_ms: null, state: "off", line: null, ask: null, choose: [] },
+      described: { by: null, at_ms: null, state: "off", line: null, ask: null, choose: [], opens: null },
     });
     expect([RUN_2, SHOT].map((image) => count("SELECT count(*) FROM extract_items WHERE item = ?", `photo:${image.hex}`))).toEqual([0, 0]);
     const night = await facts(NIGHT);
@@ -1444,15 +1444,15 @@ describe("one voice recording's read", () => {
       }
     };
     await settle("the held recording waiting on its model", async () => state() === "pending" && (await read("note-held")).transcribed?.line === "The test model isn't available");
-    expect((await read("note-held")).transcribed).toEqual({ by: null, at_ms: null, state: "waiting", line: "The test model isn't available", ask, choose: [] });
+    expect((await read("note-held")).transcribed).toEqual({ by: null, at_ms: null, state: "waiting", line: "The test model isn't available", ask, choose: [], opens: null });
     await askHome(testSocket(root), "settings", ["set", "model.transports.fake", JSON.stringify({ delay_ms: 10, models: [FAKE_OFFER] })]);
     await settle("the held recording transcribed", () => state() === "done");
     const done = await read("note-held");
     expect(done.blobs).toEqual([`sha256:${hex(HELD)}`]);
-    expect(done.transcribed).toEqual({ by: "Fake model", at_ms: expect.any(Number), state: "done", line: `Fake model · ${dayWords(done.transcribed.at_ms, Date.now(), effective(root).settings.day)}`, ask, choose: [] });
+    expect(done.transcribed).toEqual({ by: "Fake model", at_ms: expect.any(Number), state: "done", line: `Fake model · ${dayWords(done.transcribed.at_ms, Date.now(), effective(root).settings.day)}`, ask, choose: [], opens: null });
     const fixture = clientFixture("record", { ...done, transcribed: { ...done.transcribed, line: "Fake model · 14 Oct" } });
     expect(fixture.held, "homelink/Tests/Fixtures/record.json is this read: LIFESTREAM_FIXTURES=write writes it").toBe(fixture.written);
-    expect((await read("note-away")).transcribed).toEqual({ by: null, at_ms: null, state: "off", line: null, ask: null, choose: [] });
+    expect((await read("note-away")).transcribed).toEqual({ by: null, at_ms: null, state: "off", line: null, ask: null, choose: [], opens: null });
     expect("transcribed" in await read("not-a-recording", "note")).toBe(false);
   });
 });

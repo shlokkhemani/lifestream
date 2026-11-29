@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chromeSites, declarations } from "@lifestreamprotocol/connect";
+import { works } from "@lifestreamprotocol/connect/sdk";
 import type { Json } from "@lifestreamprotocol/core";
 import * as exported from "@lifestreamprotocol/families";
-import { CALL_PROMPTS, CALL_TRANSCRIPT, collectionsFault, type Family } from "@lifestreamprotocol/families";
+import { CALL_PROMPTS, CALL_TRANSCRIPT, CALLAUDIO_FAMILY, collectionsFault, type Family } from "@lifestreamprotocol/families";
 import { TIMED_TRANSCRIPT } from "@lifestreamprotocol/model";
 import { promptFaults } from "./prompts.js";
 import { connectDigest, homeOf } from "./registry.js";
@@ -46,6 +47,25 @@ describe("the live registry", () => {
       expect(Object.keys(personal(dir))).not.toContain("families.photos");
       expect((await homeRegistry(effective(dir).settings, homeOf(openHomeFolder(dir)))).families.map((family) => family.name).sort()).toEqual(registered);
       writeFileSync(join(dir, "registry.json"), `${JSON.stringify({ registered, expected }, null, 2)}\n`);
+    } finally {
+      if (process.env.LIFESTREAM_KEEP_ARTIFACTS !== "1") rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("Call recordings feeds the callaudio family nothing, or the family asks of it a work it does not declare: its adapter is the release's and its two works are the family's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lifestream-registry-"));
+    try {
+      writeFolder(dir, {});
+      const registry = await homeRegistry(effective(dir).settings, homeOf(openHomeFolder(dir)));
+      expect(registry.adapters?.audio?.callaudio?.kinds).toEqual(["mic-recording", "sound-recording"]);
+      const family = registry.families.find((each) => each.name === CALLAUDIO_FAMILY)!;
+      expect(family.inputs.filter((input) => input.sources.product?.includes("audio"))).toEqual([
+        { sources: { product: ["audio"] }, kinds: ["mic-recording", "sound-recording"], role: "evidence" },
+      ]);
+      expect(family.works).toEqual({ transcripts: { product: ["audio"] }, summaries: { product: ["audio"] } });
+      const audio = registry.connectors.find((connector) => connector.id === "audio")!;
+      expect([audio.name, audio.processing]).toEqual(["Call recordings", { transcripts: works.CALL_TRANSCRIPTS, summaries: works.CALL_SUMMARIES }]);
+      expect([works.CALL_TRANSCRIPTS.kind, works.CALL_TRANSCRIPTS.timed, works.CALL_TRANSCRIPTS.as_is, works.CALL_SUMMARIES.kind]).toEqual(["audio", true, undefined, "text"]);
     } finally {
       if (process.env.LIFESTREAM_KEEP_ARTIFACTS !== "1") rmSync(dir, { recursive: true, force: true });
     }

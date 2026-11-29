@@ -47,6 +47,7 @@
       "item": "voice:409c76f18d7a4f377480cd88b29584c92eccef04a322377a0caf66265a9eb807",
       "prompt": "voice-transcript"
     },
-    "choose": []
+    "choose": [],
+    "opens": null
   }
 }

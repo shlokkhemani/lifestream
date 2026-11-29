@@ -15,6 +15,7 @@
     "end_ms": 1793883638000,
     "untimed": null,
     "length_ms": 38000,
+    "way": null,
     "products": [
       "Voice notes"
     ],
@@ -83,7 +84,8 @@
                 "words": "Another fake model",
                 "note": "Stays on this computer"
               }
-            ]
+            ],
+            "opens": null
           }
         }
       ],

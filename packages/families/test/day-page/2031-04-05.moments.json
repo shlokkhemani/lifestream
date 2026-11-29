@@ -11,6 +11,7 @@
     "end_ms": 1933108080000,
     "untimed": null,
     "length_ms": 3480000,
+    "way": null,
     "products": [
       "iMessage"
     ],
@@ -87,6 +88,7 @@
     "end_ms": 1933111800000,
     "untimed": null,
     "length_ms": 3600000,
+    "way": null,
     "products": [],
     "people": [],
     "place": null,
@@ -194,6 +196,7 @@
     "end_ms": 1933111800000,
     "untimed": null,
     "length_ms": 3600000,
+    "way": null,
     "products": [],
     "people": [],
     "place": null,
@@ -301,6 +304,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [],
     "people": [],
     "place": null,
@@ -348,6 +352,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Phone call"
     ],
@@ -422,6 +427,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "WhatsApp"
     ],
@@ -477,6 +483,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Gmail"
     ],
@@ -564,6 +571,7 @@
     "end_ms": null,
     "untimed": null,
     "length_ms": null,
+    "way": null,
     "products": [
       "Gmail"
     ],
@@ -640,6 +648,7 @@
     "end_ms": null,
     "untimed": "All day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Calendar"
     ],
@@ -697,6 +706,7 @@
     "end_ms": null,
     "untimed": "No time of day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Synthbank"
     ],
@@ -763,6 +773,7 @@
     "end_ms": null,
     "untimed": "No time of day",
     "length_ms": null,
+    "way": null,
     "products": [
       "Superwhisper"
     ],
@@ -820,7 +831,8 @@
               "item": "voice-d-11",
               "prompt": "transcribe"
             },
-            "choose": []
+            "choose": [],
+            "opens": null
           }
         }
       ]
@@ -838,6 +850,7 @@
     "end_ms": 1933114980000,
     "untimed": null,
     "length_ms": 1380000,
+    "way": null,
     "products": [
       "Podcasts"
     ],
@@ -892,6 +905,7 @@
     "end_ms": 1933115442000,
     "untimed": null,
     "length_ms": 42000,
+    "way": null,
     "products": [
       "Voice Memos"
     ],
@@ -949,7 +963,8 @@
               "item": "voice-VM-21",
               "prompt": "transcribe"
             },
-            "choose": []
+            "choose": [],
+            "opens": null
           }
         }
       ]

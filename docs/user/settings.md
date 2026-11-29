@@ -133,8 +133,8 @@ your Mac that isn't downloaded yet downloads it, and its line under **Local mode
 | **Chat** | The model Chat answers with. | Claude Opus 5.5, else GPT-6.2 Sol, else GPT-6 Luna through OpenRouter, once one is ready |
 | **Thinking** | Under **Chat**: how long Chat's model thinks before it answers. | Medium |
 | **Photos** | The model for **Photo descriptions**, or **Off**. | Off |
-| **Voice notes** | The model for **Voice note transcripts** and Chat's voice notes, or **Off**. | Off |
-| **Text** | The model for **Email summaries**, **Chat summaries** and **Screen summaries**, or **Off**. | The first model that is ready for text |
+| **Voice and calls** | The model for **Voice note transcripts**, **Call transcripts** and Chat's voice notes, or **Off**. | Off |
+| **Text** | The model for **Email summaries**, **Chat summaries**, **Screen summaries** and **Call summaries**, or **Off**. | The first model that is ready for text |
 | **Search by meaning** | The model that finds moments on your screen by meaning, or **Off**. It lists only models that run on a Mac. | Off |
 | **Hiding details** | The hiding model, which finds names Lifestream has never seen, or **Off**. It lists only models that run on a Mac. | Off |
 

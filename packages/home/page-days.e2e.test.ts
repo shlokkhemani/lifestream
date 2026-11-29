@@ -351,7 +351,7 @@ describe("The day page built from a day file and the home's reads", () => {
     const file = JSON.parse(readFileSync(RECORDED, "utf8")) as DayDocument;
     const held = recordingsOf(file);
     const made = (_view: OpenView, asked: readonly { family: string; item: string }[]): MomentMade[] => asked.map(({ family, item }) => ({
-      by: "Model A", at_ms: file.window.start_ms, state: "done", line: "Model A · today", ask: { family, item, prompt: item.startsWith("stretch:") ? "call-summary" : "call-transcript" }, choose: [],
+      by: "Model A", at_ms: file.window.start_ms, state: "done", line: "Model A · today", ask: { family, item, prompt: item.startsWith("stretch:") ? "call-summary" : "call-transcript" }, choose: [], opens: null,
     }));
     const people = buildLabels({ places: [], people: [{
       record: {
@@ -381,6 +381,8 @@ describe("The day page built from a day file and the home's reads", () => {
     const alone = await read(recorded, "e1");
     expect([alone.state, alone.moment.title, alone.moment.view.name, alone.moment.view.recording.summary])
       .toEqual(["found", "Zoom", "Zoom", "You and they went over the lease renewal; you will send the signed copy."]);
+    expect([alone.moment.products, alone.moment.way, alone.moment.view.recording.unplayed], "the app named once, as the title; no call record, no way; a turn that fails to play is a recording's")
+      .toEqual([[], null, "This recording didn't play."]);
     expect(turns(alone).slice(0, 2)).toEqual([["You", "Hello, can you hear me?", "mic-recording", 1_000], ["Them", "Yes, I can hear you.", "sound-recording", 11_000]]);
     expect([alone.moment.view.recording.made.state, alone.moment.view.recording.made.ask]).toEqual(["done", { family: CALLAUDIO_FAMILY, item: file.atoms[0]!.item, prompt: "call-transcript" }]);
     const lines = file.atoms.filter((atom) => atom.unit === file.atoms[0]!.unit && atom !== file.atoms[0]);
@@ -388,6 +390,7 @@ describe("The day page built from a day file and the home's reads", () => {
     pinned("moment.recording", alone, TIMED);
     const joined = await read(recorded, "e8");
     expect([joined.moment.title, joined.moment.view.name, joined.moment.people.map((person: Body) => person.name)]).toEqual(["Person B", "Person B", ["Person B"]]);
+    expect([joined.moment.way, joined.moment.products], "joined, the head line says who called").toEqual(["They called", ["Phone call"]]);
     expect(turns(joined)).toEqual([
       ["You", "Are we still on for Saturday?", "mic-recording", 1_000], ["Person B", "Yes, Saturday works for me.", "sound-recording", 11_000], ["You", "I will book the table.", "mic-recording", 41_000],
     ]);
@@ -421,9 +424,9 @@ describe("The day page built from a day file and the home's reads", () => {
       canned(state, body);
       return body;
     };
-    const madeOf = (state: MomentMade["state"], line: string | null, choose: ReturnType<typeof step>[], by: string | null = null) =>
-      (item: string): MomentMade => ({ by, at_ms: by === null ? null : file.window.start_ms, state, line, ask: { family: CALLAUDIO_FAMILY, item, prompt: "call-transcript" }, choose });
-    const none = { by: null, at_ms: null, line: null } as const;
+    const madeOf = (state: MomentMade["state"], line: string | null, choose: ReturnType<typeof step>[], opens: MomentMade["opens"] = null) =>
+      (item: string): MomentMade => ({ by: null, at_ms: null, state, line, ask: { family: CALLAUDIO_FAMILY, item, prompt: "call-transcript" }, choose, opens });
+    const none = { by: null, at_ms: null, line: null, opens: null } as const;
     canned("done", alone);
     canned("joined", joined);
     const transcribing = await variant("transcribing", "e1", {
@@ -432,7 +435,9 @@ describe("The day page built from a day file and the home's reads", () => {
     expect([transcribing.moment.view.recording.made.line, transcribing.moment.view.recording.turns.length]).toEqual(["Transcribing, 2 of 4 parts", 4]);
     await variant("off", "e1", { parts: madeOf("off", null, [CLOUD]), summary: null, heard: () => false });
     await variant("unset", "e1", { parts: madeOf("needs", chooseWords("Call transcripts"), [LOCAL, CLOUD]), summary: null, heard: () => false });
-    await variant("untimed", "e1", { parts: madeOf("needs", "Needs a model that times its words", []), summary: null, heard: () => false });
+    const untimed = await variant("untimed", "e1", { parts: madeOf("needs", "Needs a model that times its words", [], "providers"), summary: null, heard: () => false });
+    expect([untimed.moment.view.recording.made.line, untimed.moment.view.recording.made.opens], "a need no step meets opens Providers, as the stream's row does")
+      .toEqual(["Needs a model that times its words", "providers"]);
     await variant("audio", "e1", { parts: madeOf("needs", audioLine("parts of calls"), [LOCAL]), summary: null, heard: () => false });
     await variant("older", "e1", { parts: madeOf("off", "Older than this stream's range", [CLOUD]), summary: null, heard: () => false });
     const failed = await variant("failed", "e1", {

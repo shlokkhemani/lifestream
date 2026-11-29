@@ -82,6 +82,8 @@ Lifestream use the words in the docs' word list instead.
 | the clock | The home's days sent as data: one table of day starts with the zone of each, from 1970 to ten years ahead (`packages/home/home-clock.ts`, `GET /v1/clock`). A reader files a moment under a day by looking it up, and works out no day itself. | `{ id, zone, start_hour, runs }` |
 | day file | The files the home writes for one day under `days/`. Its lines are cited by number ([the day file](../user/day-file.md)). | `[2026-10-03 L12]` |
 | atom | One thing a day file prints: a message, a reading or a heading. It names its record or item, when it has one. | `07:12 Person A: message 157` |
+| stretch | As the callaudio family's unit: the parts of both tracks of one Mac's recording chained in time, cut where both tracks are quiet; a call when the two sides take turns, else a short use, kept and never shown (`packages/families/callaudio/callaudio.md`). | a Zoom call, 14:02–14:49 |
+| turn | As a call's or an AI chat's: one side's words in a back and forth. A call's is one track's words with no pause of 2 s, joined up to a minute, one day line, cited as `line`; an AI chat's is one message, cited as `turn`. | `14:00 You: Hello, can you hear me?` |
 
 ## Models
 

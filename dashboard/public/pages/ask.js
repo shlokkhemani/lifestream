@@ -254,6 +254,7 @@ export const mountAsk = (container, context, host = null, feedback = null) => {
 
   const panel = installMomentPanel(aside, {
     go: (view, patch) => context.go(view, patch),
+    dialog: id => context.dialog(id),
     again: sentence => edit(sentence),
     closed: () => {
       if (!cited) return;

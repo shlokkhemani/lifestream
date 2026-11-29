@@ -601,11 +601,12 @@ public struct BarTitleStack: View {
                     .monospacedDigit()
                     .foregroundStyle(Cockpit.Color.textSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .truncationMode(.tail)
             }
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: 232)
+        .frame(maxWidth: 264)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .titleHalo()
         .reading(reading)

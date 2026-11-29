@@ -23,7 +23,7 @@ describe("the uses", () => {
   it("are six, each with its label and the need a model must meet", () => {
     expect(USE_IDS).toEqual(["pictures", "audio", "text", "chat", "search", "hiding"]);
     expect(Object.fromEntries(USE_IDS.map((use) => [use, MODEL_USES[use].label]))).toEqual({
-      pictures: "Photos", audio: "Voice notes", text: "Text", chat: "Chat", search: "Search by meaning", hiding: "Hiding details",
+      pictures: "Photos", audio: "Voice and calls", text: "Text", chat: "Chat", search: "Search by meaning", hiding: "Hiding details",
     });
     expect(workNeed({ kind: "text", text_chars: 500_000 })).toEqual({ input: ["text"], output: "text", context_tokens: 125_000 });
     expect(workNeed({ kind: "audio" })).toEqual(MODEL_USES.audio.need);

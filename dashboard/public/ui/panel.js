@@ -11,12 +11,17 @@ import {
 } from './kit/index.js';
 import { chipsFor, inspectorOf, installInspector, outButton, outRecord } from './days/inspector.js';
 import { fillViewer } from './days/viewers.js';
+import { SETTINGS_PROVIDERS } from './connectors/settings.js';
+
+/** @type {Readonly<Record<string, string>>} */
+const OPENS = { providers: SETTINGS_PROVIDERS };
 
 /** @typedef {{ on: string, focus: string, whole?: boolean, marks?: string[], head?: { icon: string, title: string, meta: string }, facts?: { token: string, asked: string } }} Moment */
 
 /**
  * @typedef {object} MomentParts
  * @property {(view: string, patch: Record<string, string>) => void} go
+ * @property {(id: string) => void} dialog
  * @property {() => void} closed
  * @property {(on: string, focus: string, id: string) => void} [found]
  * @property {(sentence: string) => void} [again]
@@ -39,7 +44,7 @@ export const momentPreview = (place, parts) => momentPanel(place, { ...parts, cl
  * @param {MomentParts} parts
  * @param {boolean} docked
  */
-function momentPanel(panel, { go, closed, found: told = () => undefined, again }, docked) {
+function momentPanel(panel, { go, dialog, closed, found: told = () => undefined, again }, docked) {
   /** @type {Moment[]} */
   let moments = [];
   let at = 0;
@@ -383,6 +388,10 @@ function momentPanel(panel, { go, closed, found: told = () => undefined, again }
       /** @type {HTMLElement | null} */ (panel.querySelector(only === null ? `[data-d-mail]` : '.ck-inspector__back'))?.focus();
     }],
     ['data-ck-more', element => element.closest('.ck-ai__reply')?.classList.add('is-open')],
+    ['data-ck-opens', element => {
+      const opens = OPENS[String(element.dataset.ckOpens)];
+      if (opens) dialog(opens);
+    }],
     ['data-d-person', element => {
       const id = element.dataset.dPerson;
       go(id ? 'people' : 'search', id ? { focus: id } : { q: String(element.dataset.dPersonName) });

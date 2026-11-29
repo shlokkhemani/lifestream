@@ -38,8 +38,8 @@ expect, check these in order:
    what they record meanwhile, and send it later.
 4. **A connector is paused or needs you.** Its line on **Connectors** says why.
 5. **A model has not read it yet.** Photo descriptions and summaries of your time at the screen
-   need an AI model. **Photos** and **Voice notes** are **Off** until you pick a model for them, and
-   a ChatGPT or Claude plan does not write out voice notes. Until a model is ready, those parts stay
+   need an AI model. **Photos** and **Voice and calls** are **Off** until you pick a model for them,
+   and a ChatGPT or Claude plan does not write out voice notes or calls. Until a model is ready, those parts stay
    out. See [Choose which AI models read your data](./ai-models.md#pick-a-model-for-each-use).
 
 A day starts at 4:00 in the morning, so what you did between midnight and 4:00 is on the day

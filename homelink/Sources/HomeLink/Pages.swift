@@ -2001,6 +2001,7 @@ extension HomeLink {
             public let stoppedMs: Int?
             public let stopped: String?
             public let turns: [MomentTurn]
+            public let unplayed: String
             public let made: Made?
             public let summarised: Made?
 
@@ -2009,6 +2010,7 @@ extension HomeLink {
                 case stoppedMs = "stopped_ms"
                 case stopped
                 case turns
+                case unplayed
                 case made
                 case summarised
             }
@@ -2019,6 +2021,7 @@ extension HomeLink {
                 self.stoppedMs = try container.decodeNil(forKey: .stoppedMs) ? nil : container.decode(Int.self, forKey: .stoppedMs)
                 self.stopped = try container.decodeNil(forKey: .stopped) ? nil : container.decode(String.self, forKey: .stopped)
                 self.turns = try container.decode([MomentTurn].self, forKey: .turns)
+                self.unplayed = try container.decode(String.self, forKey: .unplayed)
                 self.made = try container.decodeNil(forKey: .made) ? nil : container.decode(Made.self, forKey: .made)
                 self.summarised = try container.decodeNil(forKey: .summarised) ? nil : container.decode(Made.self, forKey: .summarised)
             }
@@ -2594,6 +2597,7 @@ extension HomeLink {
             public let endMs: Int?
             public let untimed: String?
             public let lengthMs: Int?
+            public let way: String?
             public let products: [String]
             public let people: [MomentPerson]
             public let place: MomentPlace?
@@ -2617,6 +2621,7 @@ extension HomeLink {
                 case endMs = "end_ms"
                 case untimed
                 case lengthMs = "length_ms"
+                case way
                 case products
                 case people
                 case place
@@ -2642,6 +2647,7 @@ extension HomeLink {
                 self.endMs = try container.decodeNil(forKey: .endMs) ? nil : container.decode(Int.self, forKey: .endMs)
                 self.untimed = try container.decodeNil(forKey: .untimed) ? nil : container.decode(String.self, forKey: .untimed)
                 self.lengthMs = try container.decodeNil(forKey: .lengthMs) ? nil : container.decode(Int.self, forKey: .lengthMs)
+                self.way = try container.decodeNil(forKey: .way) ? nil : container.decode(String.self, forKey: .way)
                 self.products = try container.decode([String].self, forKey: .products)
                 self.people = try container.decode([MomentPerson].self, forKey: .people)
                 self.place = try container.decodeNil(forKey: .place) ? nil : container.decode(MomentPlace.self, forKey: .place)
@@ -3512,6 +3518,7 @@ extension HomeLink {
             public let line: String?
             public let ask: MadeAsk?
             public let choose: [MadeStep]
+            public let opens: MadeOpens?
 
             private enum Keys: String, CodingKey {
                 case by
@@ -3520,6 +3527,7 @@ extension HomeLink {
                 case line
                 case ask
                 case choose
+                case opens
             }
 
             public init(from decoder: Decoder) throws {
@@ -3530,6 +3538,7 @@ extension HomeLink {
                 self.line = try container.decodeNil(forKey: .line) ? nil : container.decode(String.self, forKey: .line)
                 self.ask = try container.decodeNil(forKey: .ask) ? nil : container.decode(MadeAsk.self, forKey: .ask)
                 self.choose = try container.decode([MadeStep].self, forKey: .choose)
+                self.opens = try container.decodeNil(forKey: .opens) ? nil : container.decode(MadeOpens.self, forKey: .opens)
             }
         }
 
@@ -3549,6 +3558,15 @@ extension HomeLink {
                 self.family = try container.decode(String.self, forKey: .family)
                 self.item = try container.decode(String.self, forKey: .item)
                 self.prompt = try container.decode(String.self, forKey: .prompt)
+            }
+        }
+
+        public enum MadeOpens: String, Decodable, Sendable, Equatable {
+            case providers
+            case unknown
+
+            public init(from decoder: Decoder) throws {
+                self = try Self(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .unknown
             }
         }
 

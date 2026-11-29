@@ -95,7 +95,7 @@ export const mountSearch = (container, context) => {
   const momentPart = part('moment');
   const thingPart = part('thing');
   const reach = pageReach(readHost(window), root);
-  const moment = momentPreview(momentPart, { go: (view, patch) => context.go(view, patch) });
+  const moment = momentPreview(momentPart, { go: (view, patch) => context.go(view, patch), dialog: id => context.dialog(id) });
   watchPictures(root);
   installWeekFigure(thingPart);
 

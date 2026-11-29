@@ -10,8 +10,8 @@ happens if you do not allow it.
 |---|---|---|---|
 | Screen Recording | What is on your screen, every 2 seconds. | [Screen](./connectors/screen.md) | Screen records nothing. |
 | Accessibility | Which window and page is in front, its text, and your keys and clicks, but never what you type in a password field. | [Keyboard and mouse](./connectors/input.md), and [Screen](./connectors/screen.md) for the text of the window in front | Keyboard and mouse records only which app comes to the front. Screen reads text only from its picture of the screen. |
-| Microphone | The microphone, while another app is using it. | [Audio](./connectors/audio.md) | Audio does not record your side of a call. |
-| System Audio Recording | What your Mac plays while the microphone is in use: the other side of a call. | [Audio](./connectors/audio.md) | Audio records only your side of a call. |
+| Microphone | The microphone, while another app is using it. | [Call recordings](./connectors/audio.md) | Call recordings does not record your side of a call. |
+| System Audio Recording | What your Mac plays while the microphone is in use: the other side of a call. | [Call recordings](./connectors/audio.md) | Call recordings records only your side of a call. |
 | Bluetooth | When Bluetooth devices connect and disconnect. | [Mac events](./connectors/machine.md) | Mac events leaves out Bluetooth devices. Lifestream marks it **Optional**. |
 | Full Disk Access | Your messages, notes, calls and other apps' history on this Mac. | [iMessage](./connectors/imessage.md), [WhatsApp](./connectors/whatsapp.md), [Notes](./connectors/notes.md), [Calendar](./connectors/calendar.md), [Reminders](./connectors/reminders.md), [Calls](./connectors/calls.md), [Safari](./connectors/safari.md), [Screen Time](./connectors/screen-time.md), [Now playing](./connectors/now-playing.md) | These connectors bring in nothing from this Mac. |
 | Photos | Every photo and video in Photos on this Mac. | [Photos](./connectors/photos.md) | Photos brings in nothing from this Mac. |

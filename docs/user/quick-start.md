@@ -65,7 +65,7 @@ Settings asks for your Mac's password, type it. A screen you skip with **Set up 
    Lifestream finds the people in your photos unless you turn off **Recognise people in your
    photos**. Click **Continue**.
 3. On **Your Mac Screen, Clicks, and Audio**, click **Allow** for each thing you want Lifestream
-   to record: **Audio**, **Keyboard and mouse** and **Screen**.
+   to record: **Call recordings**, **Keyboard and mouse** and **Screen**.
 4. To keep an app or a site out from the start, such as your bank, click **Edit** beside **Not
    recorded**. Type an app's name in **Add an app**, or a site in **Add a site, like mybank.com**,
    then click **Done**. Password managers are on the list already.
@@ -73,7 +73,7 @@ Settings asks for your Mac's password, type it. A screen you skip with **Set up 
 
 Each **Allow** on the third screen opens a prompt from macOS:
 
-- **Audio** asks twice, for the microphone and for your Mac's sound. Click **Allow** both times.
+- **Call recordings** asks twice, for the microphone and for your Mac's sound. Click **Allow** both times.
 - **Keyboard and mouse** opens System Settings at **Accessibility**. Turn on Lifestream in the list.
 - **Screen** asks first. Click **Open System Settings**, turn on Lifestream, then click
   **Quit & Reopen**. Lifestream opens again on the same screen, and macOS asks once more. Click
@@ -162,8 +162,9 @@ Lifestream records from now on, and brings in your past at the same time. You ca
 - **Places need your iPhone.** Where you were comes from your iPhone's location. Today's stays fill
   in as your iPhone records where you go.
 - **Some parts wait for a model.** Summaries of your screen time come as the model you connected
-  reads them. Photo descriptions and voice note transcripts come once you pick a model for
-  **Photos** and **Voice notes**: a ChatGPT or Claude plan does not write out voice notes.
+  reads them. Photo descriptions, voice note transcripts and call transcripts come once you
+  pick a model for **Photos** and **Voice and calls**: a ChatGPT or Claude plan does not write out
+  voice notes or calls.
 - **Names come later.** Places asks you to name a place once you have stayed there on 3 days, or for
   an hour in one day. People asks when it is not sure two names are one person.
 

@@ -15,6 +15,7 @@
     "end_ms": 1791196800000,
     "untimed": null,
     "length_ms": null,
+    "way": "They called",
     "products": [
       "Phone call"
     ],
@@ -149,6 +150,7 @@
             }
           }
         ],
+        "unplayed": "This recording didn't play.",
         "made": {
           "by": "Model A",
           "at_ms": 1791153000000,
@@ -159,7 +161,8 @@
             "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T103000.000Z",
             "prompt": "call-transcript"
           },
-          "choose": []
+          "choose": [],
+          "opens": null
         },
         "summarised": {
           "by": "Model A",
@@ -171,7 +174,8 @@
             "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T103000.000Z",
             "prompt": "call-summary"
           },
-          "choose": []
+          "choose": [],
+          "opens": null
         }
       },
       "view": "call"

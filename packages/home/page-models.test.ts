@@ -86,7 +86,7 @@ describe("the default models page", () => {
     PAGES.modelDefaults.shape.parse({ position: "1:1", today: "2026-06-01", ...answer });
     PAGES.modelProviders.shape.parse({ position: "1:1", today: "2026-06-01", ...providers() });
     expect(answer.uses.map((each) => [each.use, each.label])).toEqual([
-      ["chat", "Chat"], ["pictures", "Photos"], ["audio", "Voice notes"], ["text", "Text"], ["search", "Search by meaning"], ["hiding", "Hiding details"],
+      ["chat", "Chat"], ["pictures", "Photos"], ["audio", "Voice and calls"], ["text", "Text"], ["search", "Search by meaning"], ["hiding", "Hiding details"],
     ]);
     for (const [name, route] of [["modelDefaults", "/v1/page/models/defaults"], ["modelProviders", "/v1/page/models/providers"]] as const) {
       expect([PAGES[name].route, PAGES[name].device, PAGES[name].models, PAGES[name].moves], name).toEqual([route, false, false, ["streams"]]);

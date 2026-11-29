@@ -1,4 +1,4 @@
-# Audio recordings: `audio:local:<unit>`
+# Call recordings: `audio:local:<unit>`
 
 **Reads** each sealed recording the Mac app ships: `<stem>.json` beside `<stem>.m4a`, the stem the
 first sample's instant in basic form, the track, then `-2`, `-3`. The audio must be the bytes the
@@ -27,3 +27,19 @@ How the Mac keeps custody of this source: each seal's ledger entry holds the rec
 4. **Late arrivals.** A recording a crash left open is sealed at the next launch and ships then, whatever its stem.
 5. **Edits.** None.
 6. **Lost.** A recording leaves once a seal up to `imported` carried it and it began more than seven days ago. After a restore below, the next bundle states `<n>` `recordings, up to that many: this Mac deleted them after an earlier import`, and the same seal sealed again states it again.
+
+## Its adapter
+
+`adapter.ts`, the callaudio family's (`families/callaudio/callaudio.md`): each `mic-recording` and
+`sound-recording` one part of its track, the sidecar as it states it: span, audio, session (left out
+where the sidecar states none), part, ending, the apps that held the microphone and those that
+played across its room, the camera, the loudness, and each output by its time, with the device's
+`uid` and `transport` where the room names one. A record whose content is no sidecar of its track
+reads as no part.
+
+## Its works
+
+`processing`: `transcripts` (`works.CALL_TRANSCRIPTS`, audio, timed, "parts of calls") and
+`summaries` (`works.CALL_SUMMARIES`, text, 300,000 characters), both the callaudio family's, for
+product `audio`. Transcripts follow the Voice and calls default, summaries the Text default; with
+transcripts off, nothing is summarised.

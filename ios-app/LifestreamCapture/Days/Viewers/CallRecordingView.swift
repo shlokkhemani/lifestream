@@ -100,14 +100,14 @@ struct CallRecordingView: View {
     }
 
     private func look(_ turn: HomeLink.Pages.MomentTurn, at index: Int) -> CallTurn.Look {
-        if let why = unread[index] { return .unplayed(Self.words(why)) }
+        if let why = unread[index] { return .unplayed(Self.words(why, of: recording)) }
         guard let heard = turn.heard, let hash = held[Self.key(heard.record)] else { return .ready }
         switch player.state(of: .held(hash), from: Self.seconds(heard)) {
         case .idle: return .ready
         case .loading: return .loading
         case let .playing(at, _): return .playing(at: at)
         case let .paused(at, _): return .paused(at: at)
-        case .failed(let why): return .unplayed(Self.words(why))
+        case .failed(let why): return .unplayed(Self.words(why, of: recording))
         }
     }
 
@@ -132,11 +132,11 @@ struct CallRecordingView: View {
 
     private static func end(_ heard: HomeLink.Pages.TurnHeard) -> Double { Double(heard.toMs) / 1000 }
 
-    private static func words(_ why: NotePlayer.Unplayed) -> String {
+    static func words(_ why: NotePlayer.Unplayed, of recording: HomeLink.Pages.CallRecording) -> String {
         switch why {
         case .missing: VoicePlayer.notHeld
         case .reach: VoicePlayer.notHere
-        case .unplayable: VoiceWords.recordingUnplayed
+        case .unplayable: recording.unplayed
         }
     }
 }

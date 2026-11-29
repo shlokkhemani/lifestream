@@ -1392,12 +1392,12 @@ describe("the streams report", () => {
       done: made(6), queued: made(1), older: made(3), failed: made(4), needs: made(5), none: made(7),
     } as Record<string, unknown>;
     expect(items).toEqual({
-      done: { by: "Vision One", at_ms: NOW - 5 * MINUTE, state: "done", line: "Vision One · 28 Oct", ask: ask(6), choose: [QWEN_STEP] },
-      queued: { by: null, at_ms: null, state: "waiting", line: "In the queue", ask: ask(1), choose: [VISION_STEP] },
-      older: { by: null, at_ms: null, state: "off", line: "Older than this stream's range", ask: ask(3), choose: [VISION_STEP] },
-      failed: { by: null, at_ms: null, state: "failed", line: "Could not be processed", ask: ask(4), choose: [QWEN_STEP] },
-      needs: { by: null, at_ms: null, state: "needs", line: `Plan Model One · ${PLAN_LINE}`, ask: ask(5, TRANSCRIPT_PROMPT), choose: [] },
-      none: { by: null, at_ms: null, state: "off", line: null, ask: null, choose: [] },
+      done: { by: "Vision One", at_ms: NOW - 5 * MINUTE, state: "done", line: "Vision One · 28 Oct", ask: ask(6), choose: [QWEN_STEP], opens: null },
+      queued: { by: null, at_ms: null, state: "waiting", line: "In the queue", ask: ask(1), choose: [VISION_STEP], opens: null },
+      older: { by: null, at_ms: null, state: "off", line: "Older than this stream's range", ask: ask(3), choose: [VISION_STEP], opens: null },
+      failed: { by: null, at_ms: null, state: "failed", line: "Could not be processed", ask: ask(4), choose: [QWEN_STEP], opens: null },
+      needs: { by: null, at_ms: null, state: "needs", line: `Plan Model One · ${PLAN_LINE}`, ask: ask(5, TRANSCRIPT_PROMPT), choose: [], opens: null },
+      none: { by: null, at_ms: null, state: "off", line: null, ask: null, choose: [], opens: null },
     });
     set({ "llm.photos": PLAN.id });
     expect(rows()[0]).toEqual(["llm.photos", "waiting", `Your Claude plan is used up · resets 14:00 · ${GIVEN_UP}`]);
@@ -1425,7 +1425,7 @@ describe("the streams report", () => {
     };
     expect([choose(5, TRANSCRIPT_PROMPT, VISION), choose(6, CAPTION_PROMPT, PLAN)]).toEqual(["Vision One can't hear audio.", PLAN.id]);
     items.chosen = made(6);
-    expect(items.chosen).toEqual({ by: "Vision One", at_ms: NOW - 5 * MINUTE, state: "waiting", line: PLAN_LINE, ask: ask(6), choose: [QWEN_STEP] });
+    expect(items.chosen).toEqual({ by: "Vision One", at_ms: NOW - 5 * MINUTE, state: "waiting", line: PLAN_LINE, ask: ask(6), choose: [QWEN_STEP], opens: null });
     summary.processing = { rows: rows(), items };
     const fixture = `${JSON.stringify(items, null, 2)}\n`;
     if (WRITE_FIXTURES) writeFileSync(join(FIXTURES, "made.json"), fixture);
@@ -1491,17 +1491,17 @@ describe("the streams report", () => {
     };
     const CHOOSE = "Choose a model for Voice note transcripts";
     const fits = voiceOf("lifestream-report-unset-fits-", [VISION, QWEN, HEARD, NEMOTRON]);
-    expect(fits.made(), "never set, a model that fits connected").toMatchObject({ state: "needs", line: CHOOSE, choose: [{ value: HEARD.id, words: "Parakeet", note: "Stays on MacBook Pro" }] });
+    expect(fits.made(), "never set, a model that fits connected").toMatchObject({ state: "needs", line: CHOOSE, choose: [{ value: HEARD.id, words: "Parakeet", note: "Stays on MacBook Pro" }], opens: null });
     expect([fits.row().shape, fits.row().line, fits.row().opens], "the row says the same, its act the menu beside it").toEqual(["needs", CHOOSE, null]);
     expect(fits.member().words, "its setting, never Off").toBe("No model yet");
     fits.off();
     expect(fits.made(), "switched off: no line").toMatchObject({ state: "off", line: null });
     expect([fits.row().shape, fits.row().line]).toEqual(["off", null]);
     const none = voiceOf("lifestream-report-unset-none-", [VISION, QWEN]);
-    expect(none.made(), "never set, no model that takes audio").toMatchObject({ state: "needs", line: "Connect a model that takes audio", choose: [] });
+    expect(none.made(), "never set, no model that takes audio").toMatchObject({ state: "needs", line: "Connect a model that takes audio", choose: [], opens: "providers" });
     expect([none.row().shape, none.row().line, none.row().opens]).toEqual(["needs", "Connect a model that takes audio", "providers"]);
     const fetching = voiceOf("lifestream-report-unset-fetching-", [VISION, QWEN, PARAKEET], [RUNNER]);
-    expect(fetching.made(), "never set, the one model that fits still downloading").toMatchObject({ state: "needs", line: `Parakeet · ${PARAKEET.line}`, choose: [] });
+    expect(fetching.made(), "never set, the one model that fits still downloading").toMatchObject({ state: "needs", line: `Parakeet · ${PARAKEET.line}`, choose: [], opens: null });
     expect([fetching.row().shape, fetching.row().line, fetching.row().opens]).toEqual(["needs", `Parakeet · ${PARAKEET.line}`, null]);
   });
 

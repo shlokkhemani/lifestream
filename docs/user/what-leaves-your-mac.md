@@ -86,8 +86,8 @@ Until a model is ready, no item goes to a model. Every connector setting starts 
 which follows the use's model in **Settings** › **Default models**. **Text** takes the first model that
 is ready for it. So if you connect your ChatGPT or Claude plan during setup, your emails, long
 AI-chat messages, and the text on your screen with what you typed start going to OpenAI or
-Anthropic as soon as the plan is connected. **Photos** and **Voice notes** stay **Off** until you
-pick a model, as the setup screen **Make your pictures and audio searchable** asks. Each connector
+Anthropic as soon as the plan is connected. **Photos** and **Voice and calls** stay **Off** until
+you pick a model, as the setup screen **Make your pictures and audio searchable** asks. Each connector
 sends its items from 30 days before you added it onwards.
 
 To turn one off, set its use to **Off** in **Settings** › **Default models**, or a connector's job to
@@ -104,10 +104,11 @@ become placeholders such as `[[Person 3]]`, and the model still reads what was s
 faces are covered and text with a personal detail is filled in. A model that runs on your own
 computer gets each item as it is.
 
-Sound can't be hidden, so voice notes are the exception. A connector's voice notes, from Voice
-notes, iMessage or WhatsApp, go to a model off your Mac only when their **Personal details** is
-**Don't hide**. Until then, the work says **Audio cannot be hidden**. To keep voice notes on your
-Mac, choose a speech model that runs on it, such as **Parakeet**.
+Sound can't be hidden, so voice notes and calls are the exception. A connector's voice notes, from
+Voice notes, iMessage or WhatsApp, and the parts of your [calls](./connectors/audio.md), go to a
+model off your Mac only when their **Personal details** is **Don't hide**. Until then, the work
+says **Audio cannot be hidden**. To keep them on your Mac, choose a speech model that runs on it,
+such as **Parakeet**.
 
 Hiding finds most personal details, not all. Codes, account numbers and names Lifestream has never
 seen can still leave. You choose how much is hidden in two places:

@@ -141,6 +141,7 @@ export interface CallRecording {
   stopped_ms: number | null;
   stopped: string | null;
   turns: MomentTurn[];
+  unplayed: string;
   made: Made | null;
   summarised: Made | null;
 }
@@ -296,6 +297,7 @@ export interface DayMoment {
   end_ms: number | null;
   untimed: string | null;
   length_ms: number | null;
+  way: string | null;
   products: string[];
   people: MomentPerson[];
   place: MomentPlace | null;
@@ -602,6 +604,7 @@ export interface Made {
   line: string | null;
   ask: MadeAsk | null;
   choose: MadeStep[];
+  opens: MadeOpens | null;
 }
 
 export interface MadeAsk {
@@ -609,6 +612,8 @@ export interface MadeAsk {
   item: string;
   prompt: string;
 }
+
+export type MadeOpens = "providers";
 
 export type MadeState = "done" | "off" | "needs" | "waiting" | "failed";
 

@@ -15,9 +15,8 @@
     "end_ms": 1791190200000,
     "untimed": null,
     "length_ms": null,
-    "products": [
-      "Zoom"
-    ],
+    "way": null,
+    "products": [],
     "people": [],
     "place": null,
     "out": null,
@@ -197,6 +196,7 @@
             }
           }
         ],
+        "unplayed": "This recording didn't play.",
         "made": {
           "by": "Model A",
           "at_ms": 1791153000000,
@@ -207,7 +207,8 @@
             "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z",
             "prompt": "call-transcript"
           },
-          "choose": []
+          "choose": [],
+          "opens": null
         },
         "summarised": {
           "by": null,
@@ -219,7 +220,8 @@
             "item": "stretch:audio:local:macbook-pro-0001/mic-recording/20261005T083000.000Z",
             "prompt": "call-summary"
           },
-          "choose": []
+          "choose": [],
+          "opens": null
         }
       },
       "view": "call"
