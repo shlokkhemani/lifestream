@@ -221,7 +221,7 @@ export function readSummary(value: Json): { summary: CallSummary; refused: null 
   return { summary: { title, summary }, refused: null };
 }
 
-function callContent(source: string, stretch: Stretch, span: Span, joined: JoinedCall | null, files: BlobReader, read_through_ms: number | null): CallContent {
+export function callContent(source: string, stretch: Stretch, span: Span, joined: JoinedCall | null, files: BlobReader, read_through_ms: number | null): CallContent {
   const partOf = (part: Part): CallPart => {
     const quiet = isQuiet(part);
     return {

@@ -9,11 +9,11 @@ export const TIMED_TRANSCRIPT: JsonObject = {
       items: {
         type: "object",
         properties: {
-          start_s: { type: ["number", "null"] },
-          end_s: { type: ["number", "null"] },
+          start: { type: ["string", "null"] },
+          end: { type: ["string", "null"] },
           text: { type: ["string", "null"] },
         },
-        required: ["start_s", "end_s", "text"],
+        required: ["start", "end", "text"],
         additionalProperties: false,
       },
     },
@@ -23,8 +23,8 @@ export const TIMED_TRANSCRIPT: JsonObject = {
 };
 
 export interface TimedSegment {
-  readonly start_s: number | null;
-  readonly end_s: number | null;
+  readonly start: string | null;
+  readonly end: string | null;
   readonly text: string | null;
 }
 

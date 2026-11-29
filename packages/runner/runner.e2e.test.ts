@@ -9,6 +9,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import {
   ArtifactError, embedAnswerOf, Refused, RUNNER_WIRE_VERSION, TIMED_TRANSCRIPT, type Build, type RunnerAnswer as Answer, type RunnerCall as Call, type RunnerExchange as Exchange, type RunnerHanded as Handed, type RunnerResult as Result,
 } from "@lifestreamprotocol/model";
+import { mmss, mmssSeconds } from "@lifestreamprotocol/core";
 import { canonicalWav, decodeAudio, MOST_SECONDS } from "./audio.js";
 import { detectorLibrary, withFallback, type Classifier } from "./detector.js";
 import { detectorRow, FILES, OLLAMA, ollamaRow, speechRow, type OllamaRow, type Row } from "./files.js";
@@ -17,7 +18,7 @@ import { Failed, NotReady, type Library } from "./library.js";
 import { ollamaLibrary, type OllamaManifest } from "./ollama.js";
 import { openOllama, type OllamaChild, type OllamaOptions } from "./ollama-child.js";
 import { idleOf, powerOf, serve, thermalOf, type RunnerOptions } from "./serve.js";
-import { speechLibrary, type HeardSegment, type Transcriber } from "./speech.js";
+import { SEGMENT_RULE, segmentsOf, speechLibrary, type HeardWord, type Transcriber } from "./speech.js";
 import { syntheticTokenizer, tokenizerOf } from "./test/synthetic-tokenizer.js";
 
 const WAIT_MS = 30_000;
@@ -1109,7 +1110,7 @@ function transcribers() {
     swap: null as string | null,
     holdLoad: false,
     events: [] as string[],
-    segments: [] as HeardSegment[],
+    words: [] as HeardWord[],
     timestamps: [] as (string | undefined)[],
   };
   const gates = new Map<string, () => void>();
@@ -1132,7 +1133,7 @@ function transcribers() {
         state.timestamps.push(options.timestamps);
         if (state.holding.has(name)) await new Promise<void>((resolve) => gates.set(name, resolve));
         state.transcribing.splice(state.transcribing.indexOf(name), 1);
-        return { text: ` ${name} heard ${samples.length} samples `, segments: state.segments };
+        return { text: ` ${name} heard ${samples.length} samples `, words: state.words };
       },
       dispose() {
         if (state.transcribing.includes(name)) state.faults.push(`${name} let go while in use`);
@@ -1143,6 +1144,47 @@ function transcribers() {
   };
   return { state, load, release };
 }
+
+describe("a timed answer's segments", () => {
+  const { PAUSE_MS, SEGMENT_MS } = SEGMENT_RULE;
+  const said = (text: string, t0Ms: number, t1Ms = t0Ms + 80): HeardWord => ({ text, t0Ms, t1Ms });
+
+  it("ends a segment at a sentence's end, at a pause of the rule's length and never at a shorter one, and keeps one under the rule's longest by cutting before the word that would pass it", () => {
+    const am = 780 + PAUSE_MS - 1;
+    const here = am + 80 + PAUSE_MS;
+    const now = here + 80 + PAUSE_MS;
+    const hindi = now + 80 + PAUSE_MS;
+    const wait = hindi + 600 + PAUSE_MS;
+    const words = [
+      said(" Are", 0), said("you", 200), said("there?", 400),
+      said("Yes", 500), said("I", 700), said("am", am),
+      said("here", here), said("now", now),
+      said("हाँ", hindi), said("ठीक", hindi + 200), said("है।", hindi + 400), said("चलो", hindi + 500),
+      said("Wait,", wait, wait + 300), said("he", wait + 400), said(" said ", wait + 600, wait + 900), said("“yes.”", wait + 1_000), said("So", wait + 1_100),
+    ];
+    const at = (ms: number): string => mmss(ms / 1_000);
+    expect(segmentsOf(words).segments).toEqual([
+      { start: "00:00", end: "00:00.48", text: "Are you there?" },
+      { start: "00:00.5", end: at(am + 80), text: "Yes I am" },
+      { start: at(here), end: at(here + 80), text: "here" },
+      { start: at(now), end: at(now + 80), text: "now" },
+      { start: at(hindi), end: at(hindi + 480), text: "हाँ ठीक है।" },
+      { start: at(hindi + 500), end: at(hindi + 580), text: "चलो" },
+      { start: at(wait), end: at(wait + 1_080), text: "Wait, he said “yes.”" },
+      { start: at(wait + 1_100), end: at(wait + 1_180), text: "So" },
+    ]);
+    const long = Array.from({ length: 200 }, (_, index) => said(`w${index}`, index * 400));
+    const cut = segmentsOf(long).segments.map((segment) => ({ ...segment, start_ms: mmssSeconds(segment.start!)! * 1_000, end_ms: mmssSeconds(segment.end!)! * 1_000 }));
+    expect(cut.flatMap((segment) => segment.text!.split(" "))).toEqual(long.map((word) => word.text));
+    expect(cut.every((segment) => segment.end_ms - segment.start_ms <= SEGMENT_MS)).toBe(true);
+    expect(cut.slice(1).every((segment, index) => segment.start_ms - cut[index]!.start_ms + 80 > SEGMENT_MS)).toBe(true);
+  });
+
+  it("states no segment for no words, or for words that are only spaces", () => {
+    expect(segmentsOf([])).toEqual({ segments: [] });
+    expect(segmentsOf([said(" ", 0), said("", 100)])).toEqual({ segments: [] });
+  });
+});
 
 describe("the speech library", () => {
   const signal = new AbortController().signal;
@@ -1177,24 +1219,24 @@ describe("the speech library", () => {
     expect(state.faults).toEqual([]);
   });
 
-  it("answers a call whose schema is the timed transcript with the engine's segments as its JSON, in seconds and unjoined, a call with no schema or another schema plain text as before, and a timed call whose engine heard words but gave no times fails unreadable", async () => {
+  it("answers a call whose schema is the timed transcript with segments cut from the engine's word times as its JSON, each time a clock, a call with no schema or another schema plain text as before, and a timed call whose engine heard words but gave no times fails unreadable", async () => {
     const dir = folder();
     const { a } = await rows();
     const { state, load } = transcribers();
     const library = speechLibrary(dir, load);
     await library.fetch(a, () => undefined, signal);
-    state.segments = [{ text: " Hello there.", t0Ms: 0, t1Ms: 1_250 }, { text: " ", t0Ms: 1_250, t1Ms: 1_400 }, { text: "See you. ", t0Ms: 61_500, t1Ms: 62_040 }];
+    state.words = [{ text: " Hello", t0Ms: 0, t1Ms: 400 }, { text: "there.", t0Ms: 500, t1Ms: 1_250 }, { text: " ", t0Ms: 1_250, t1Ms: 1_400 }, { text: "See", t0Ms: 61_500, t1Ms: 61_700 }, { text: "you. ", t0Ms: 61_800, t1Ms: 62_040 }];
     const described = { ...TIMED_TRANSCRIPT, description: "one side of a call" };
     const timed = await library.run(a, { ...call("r-t1", a.id), attachments: [TONE], schema: described }, signal);
     expect(JSON.parse(timed.text)).toEqual({
-      segments: [{ start_s: 0, end_s: 1.25, text: "Hello there." }, { start_s: 1.25, end_s: 1.4, text: "" }, { start_s: 61.5, end_s: 62.04, text: "See you." }],
+      segments: [{ start: "00:00", end: "00:01.25", text: "Hello there." }, { start: "01:01.5", end: "01:02.04", text: "See you." }],
     });
     const plain = await library.run(a, { ...call("r-t2", a.id), attachments: [TONE] }, signal);
     expect(plain.text).toMatch(/^model a heard \d+ samples$/u);
     const other = await library.run(a, { ...call("r-t3", a.id), attachments: [TONE], schema: { type: "object", properties: {}, required: [], additionalProperties: false } }, signal);
     expect(other.text).toMatch(/^model a heard \d+ samples$/u);
-    expect(state.timestamps).toEqual(["segment", undefined, undefined]);
-    state.segments = [];
+    expect(state.timestamps).toEqual(["word", undefined, undefined]);
+    state.words = [];
     await expect(library.run(a, { ...call("r-t4", a.id), attachments: [TONE], schema: TIMED_TRANSCRIPT }, signal)).rejects.toMatchObject({ reason: "unreadable" });
     expect(state.faults).toEqual([]);
   });

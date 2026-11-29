@@ -65,7 +65,7 @@ describe("the OpenRouter transport", () => {
     folders.push(folder);
     writeFileSync(join(folder, "part.m4a"), "synthetic m4a bytes");
     writeFileSync(join(folder, "schema.json"), JSON.stringify(TIMED_TRANSCRIPT));
-    const answer = JSON.stringify({ segments: [{ start_s: 0.4, end_s: 2.1, text: "A synthetic sentence." }] });
+    const answer = JSON.stringify({ segments: [{ start: "00:00", end: "00:02", text: "A synthetic sentence." }] });
     const posts: Record<string, unknown>[] = [];
     const fetcher = (async (_url: string, init: RequestInit) => {
       posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);

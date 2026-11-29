@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CallAudioPart, CallTrack, Json } from "@lifestreamprotocol/core";
+import { mmss, type CallAudioPart, type CallTrack, type Json } from "@lifestreamprotocol/core";
 import type { CallContent, CallPart } from "./content.js";
 import { callTurns } from "./lines.js";
 import { THRESHOLDS } from "./rule.js";
@@ -8,12 +8,14 @@ import { readTranscript, speakerSpans, turnsOf, whoOf, type Heard, type KeptSegm
 const T0 = Date.UTC(2026, 0, 5, 10, 0, 0);
 const PART_S = 600;
 
-const segment = (start_s: number | null, end_s: number | null, text: string | null): Json => ({ start_s, end_s, text });
+const clock = (seconds: number | null): string | null => (seconds === null ? null : mmss(seconds));
+const segment = (start_s: number | null, end_s: number | null, text: string | null): Json => ({ start: clock(start_s), end: clock(end_s), text });
+const unreadable = (text: string): Json => ({ start: "1:5", end: "00:02", text });
 const kept = (start_s: number, end_s: number, text: string): KeptSegment => ({ start_s, end_s, text });
 const heard = (track: CallTrack, index: number, segments: KeptSegment[]): Heard => ({ key: `${track}-${index}`, track, start_ms: T0 + index * PART_S * 1_000, segments });
 
 describe("readTranscript", () => {
-  it("drops each unreadable segment and keeps the rest in order", () => {
+  it("reads each segment's clock times into seconds, drops each unreadable segment and keeps the rest in order", () => {
     const answer = {
       segments: [
         segment(12, 14.5, "Second."),
@@ -21,7 +23,7 @@ describe("readTranscript", () => {
         segment(null, 4, "No start."),
         segment(5, null, "No end."),
         segment(6, 7, null),
-        segment(-1, 2, "Before the start."),
+        unreadable("An unreadable time."),
         segment(9, 8, "Reversed."),
         segment(PART_S - 1, PART_S + THRESHOLDS.PAST_END_S + 1, "Past the end."),
         segment(PART_S - 1, PART_S + THRESHOLDS.PAST_END_S, "At the end."),
@@ -37,11 +39,21 @@ describe("readTranscript", () => {
     });
   });
 
+  const good = Array.from({ length: 7 }, (_, index) => segment(index * 2, index * 2 + 1, `Line ${index}.`));
+  const bad = [segment(null, 1, "Bad."), segment(5, 4, "Bad."), unreadable("Bad."), segment(PART_S, PART_S + THRESHOLDS.PAST_END_S + 1, "Bad.")];
+
   it("refuses an answer only past the bad share", () => {
-    const good = [segment(0, 1, "One."), segment(2, 3, "Two.")];
-    expect(readTranscript({ segments: [...good, segment(null, 1, "Bad.")] }, PART_S).refused).toBeNull();
-    expect(readTranscript({ segments: [...good, segment(null, 1, "Bad."), segment(5, 4, "Bad.")] }, PART_S).refused).toBeNull();
-    expect(readTranscript({ segments: [...good, segment(null, 1, "Bad."), segment(5, 4, "Bad."), segment(-2, 1, "Bad.")] }, PART_S).refused).toBe("3 of 5 segments are unreadable");
+    expect(THRESHOLDS.BAD_SHARE).toBe(0.3);
+    expect(readTranscript({ segments: [...good, ...bad.slice(0, 1)] }, PART_S).refused).toBeNull();
+    expect(readTranscript({ segments: [...good, ...bad.slice(0, 3)] }, PART_S).refused).toBeNull();
+    expect(readTranscript({ segments: [...good, ...bad] }, PART_S).refused).toBe("4 of 11 segments are unreadable");
+  });
+
+  it("keeps a short answer with one bad segment, and refuses one with more bad than good or nothing left", () => {
+    expect(readTranscript({ segments: [...good.slice(0, 2), ...bad.slice(0, 1)] }, PART_S)).toMatchObject({ dropped: 1, refused: null });
+    expect(readTranscript({ segments: [...good.slice(0, 1), ...bad.slice(0, 1)] }, PART_S).refused).toBeNull();
+    expect(readTranscript({ segments: [...good.slice(0, 1), ...bad.slice(0, 2)] }, PART_S).refused).toBe("2 of 3 segments are unreadable");
+    expect(readTranscript({ segments: bad.slice(0, 1) }, PART_S).refused).toBe("1 of 1 segments are unreadable");
   });
 
   it("takes an empty list for no speech and refuses an answer with no segments", () => {
@@ -88,11 +100,35 @@ describe("turnsOf", () => {
     expect(turnsOf(short, all).map((turn) => turn.text)).toEqual(["I read the lease papers.", "Did you see the lease papers yet?"]);
   });
 
-  it("drops a mic segment that was only echo, and leaves an echo outside its reach", () => {
+  it("drops a mic segment that was only echo, and with too few matches to shift by keeps one past the window around zero", () => {
+    expect(THRESHOLDS.ECHO_WINDOW_S).toBe(2);
     const echo = [heard("mic", 0, [kept(12, 17, "We will send the lease papers tomorrow.")]), heard("sound", 0, [kept(12.2, 17, "We will send the lease papers tomorrow.")])];
     expect(turnsOf(echo, all).map((turn) => turn.track)).toEqual(["sound"]);
-    const far = [heard("mic", 0, [kept(30, 35, "We will send the lease papers tomorrow.")]), heard("sound", 0, [kept(12, 17, "We will send the lease papers tomorrow.")])];
+    const beyond = 12 + THRESHOLDS.ECHO_WINDOW_S + 1;
+    const far = [heard("mic", 0, [kept(beyond, beyond + 5, "We will send the lease papers tomorrow.")]), heard("sound", 0, [kept(12, 17, "We will send the lease papers tomorrow.")])];
     expect(turnsOf(far, all).map((turn) => turn.track)).toEqual(["sound", "mic"]);
+  });
+
+  it("keeps the person's own words on speakers when they say them first or read them back", () => {
+    const first = [heard("mic", 0, [kept(10, 13, "Send it to the north side office.")]), heard("sound", 0, [kept(18, 21, "The north side office, got it.")])];
+    expect(turnsOf(first, all).map((turn) => turn.text)).toEqual(["Send it to the north side office.", "The north side office, got it."]);
+    const back = [heard("sound", 0, [kept(10, 13, "Let us meet Saturday at ten thirty.")]), heard("mic", 0, [kept(16, 19, "Saturday at ten thirty, yes.")])];
+    expect(turnsOf(back, all).map((turn) => turn.text)).toEqual(["Let us meet Saturday at ten thirty.", "Saturday at ten thirty, yes."]);
+  });
+
+  it("removes echo at the tracks' own offset, read from the matches, and keeps a read-back six seconds after the other side", () => {
+    const lines = [
+      "The blue train leaves at noon.", "Bring two copies of every form.", "Our garden needs more water now.",
+      "Let us meet Saturday at ten thirty.", "Seven chairs stood by the door.", "Please call the front desk later.",
+      "Rain kept falling all through March.", "Each window faces the quiet street.",
+    ];
+    for (const offset of [7, -9]) {
+      const sound = lines.map((text, index) => kept(100 + 5 * index, 103 + 5 * index, text));
+      const echo = sound.map((segment) => kept(segment.start_s + offset, segment.end_s + offset, segment.text));
+      const readBack = kept(115 + 6 + offset, 118 + 6 + offset, "Saturday at ten thirty, yes.");
+      const turns = turnsOf([heard("sound", 0, sound), heard("mic", 0, [...echo, readBack].sort((a, b) => a.start_s - b.start_s))], all);
+      expect(turns.filter((turn) => turn.track === "mic").map((turn) => turn.text)).toEqual(["Saturday at ten thirty, yes."]);
+    }
   });
 
   it("joins one track's segments across a part boundary and interleaves the tracks by start", () => {

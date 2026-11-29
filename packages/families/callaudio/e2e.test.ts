@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { audioCallAudio, providers } from "@lifestreamprotocol/connect";
-import type { Ask, CallAudioAdapter, CallAudioPart, CallsAdapter, Call, CallTrack, DaySettings, ExtractRow, Json, ReaderOutput } from "@lifestreamprotocol/core";
+import { mmss, type Ask, type CallAudioAdapter, type CallAudioPart, type CallsAdapter, type Call, type CallTrack, type DaySettings, type ExtractRow, type Json, type ReaderOutput } from "@lifestreamprotocol/core";
 import { tableUnits, type DayDocument } from "../days.js";
 import type { DayLine, Family, Given } from "../family.js";
 import { callsFamily } from "../calls/family.js";
@@ -52,6 +52,7 @@ const talk = {
 const always = () => true;
 
 interface Segment { start_s: number; end_s: number; text: string }
+const timed = (segments: readonly Segment[]): string => JSON.stringify({ segments: segments.map(({ start_s, end_s, text }) => ({ start: mmss(start_s), end: mmss(end_s), text })) });
 interface Recorded { row: ReaderOutput; audio: Buffer; sha256: string; words: Segment[] }
 
 function recorded(track: CallTrack, start_ms: number, minutes: number, loud: (second: number) => boolean, shape: { holder: string; session: string; part: number; words: Segment[] }): Recorded {
@@ -130,7 +131,7 @@ function model(parts: readonly Recorded[], givenUp: ReadonlySet<string> = new Se
   const bySha = new Map(parts.map((each) => [each.sha256, each]));
   return (ask) => {
     if (givenUp.has(ask.item)) return null;
-    if (ask.prompt === CALL_TRANSCRIPT) return JSON.stringify({ segments: bySha.get(ask.item.slice("recording:".length))!.words });
+    if (ask.prompt === CALL_TRANSCRIPT) return timed(bySha.get(ask.item.slice("recording:".length))!.words);
     expect(ask.prompt).toBe(CALL_SUMMARY);
     const text = ask.input.map((piece) => piece.text).join("");
     return Object.entries(SUMMARIES).find(([first]) => text.includes(first))![1];
@@ -382,7 +383,7 @@ describe("the callaudio family: each way it could fail, written before the code"
     home.deliver(SOURCE, stated_ms, rows);
 
     const answer = (ask: Ask): string => (ask.prompt === CALL_TRANSCRIPT
-      ? JSON.stringify({ segments: SPOKEN[ask.item.slice("recording:".length)]!.segments })
+      ? timed(SPOKEN[ask.item.slice("recording:".length)]!.segments)
       : JSON.stringify({ title: "Synthetic call", summary: "Two synthetic voices go over a schedule." }));
     new FakeLedger(ROUTE).settle(home, recorder, answer);
     const extracts = home.extracts(recorder.name);
