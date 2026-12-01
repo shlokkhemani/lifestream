@@ -61,13 +61,13 @@ describe("several settings in one write", () => {
 
   it("W4: search by meaning's one setting: plugged-in-and-idle by default, anything else refused; its model is a default, and the keys that named it are no settings", () => {
     const root = folder();
-    expect(effective(root).settings.search).toEqual({ power: "plugged-idle", retrieval: "v1" });
+    expect(effective(root).settings.search).toEqual({ power: "plugged-idle", retrieval: "v2" });
     const before = personal(root);
     for (const [key, value] of [["search.meaning", RUNNER], ["search.meaning.model", "another-model-1"], ["privacy.detector", RUNNER], ["search.meaning.power", "always"]] as const) {
       expect(() => changeAll(root, { [key]: value })).toThrow(SettingsError);
     }
     expect(personal(root)).toEqual(before);
     changeAll(root, { "search.meaning.power": null });
-    expect(effective(root).settings.search).toEqual({ power: "plugged-idle", retrieval: "v1" });
+    expect(effective(root).settings.search).toEqual({ power: "plugged-idle", retrieval: "v2" });
   });
 });

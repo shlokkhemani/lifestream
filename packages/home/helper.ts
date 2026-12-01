@@ -3,6 +3,7 @@ import { parentPort, receiveMessageOnPort, type MessagePort } from "node:worker_
 import { openHandedFolder, openHome, SecretError, type HandedFolder, type HomeDb, type HomeFolder, type Secrets } from "@lifestreamprotocol/core";
 import { openAsker, openLedger, type Asker, type Ledger } from "@lifestreamprotocol/model";
 import { tagOf } from "@lifestreamprotocol/privacy";
+import { holdChildren } from "./children.js";
 import type { CopyAnswer, CopyAsked } from "./copies.js";
 import { driveHalf, type DriveHalf } from "./detector.js";
 import { jobError, type Driving, type HelperEnv, type JobError, type RunnerDriving, type Task } from "./jobs.js";
@@ -23,6 +24,7 @@ export interface HelperInit {
   machine: string;
   secrets: { port: MessagePort; flag: SharedArrayBuffer };
   reading: SharedArrayBuffer;
+  children: SharedArrayBuffer;
 }
 
 export type ToHelper =
@@ -142,6 +144,7 @@ async function attach(data: HelperInit): Promise<void> {
   runners = data.runners;
   line = data.secrets;
   waited = new BigInt64Array(data.reading);
+  holdChildren(data.children);
   serial = 0n;
   stopping = new AbortController();
   const openedFolder = openHandedFolder(data.handed);

@@ -73,6 +73,7 @@ import { EmbedderError, openEmbedder } from "./embedder.js";
 import { askedOf, ASK_CHARS, type AskedMeaning, type HeldMeaning } from "./screen-reads.js";
 import { VectorScan } from "./screen-vectors.js";
 import { openV2Coordinator, V2_CATALOG_ROUTE, V2_TOOL_ROUTES, type V2ToolRoute } from "./v2/call.js";
+import { servedRetrieval } from "./v2/page-adapters.js";
 import { meaningAsked, meaningModel } from "./search-route.js";
 import { ENGINE_MS, findingsDirOf, forgetFindings, keepMatch, matchesForgotten, openEnginePictures } from "./engine-pictures.js";
 import { facesRun, facesSettings, workIn } from "./registry-home.js";
@@ -803,7 +804,7 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
     settling,
     machine: at.dir,
     day: () => read().day,
-    retrieval: () => read().search.retrieval,
+    retrieval: () => servedRetrieval(read().search.retrieval, handle, at.dir),
     clock,
     existing: () => viewed<EditorAccount[]>({ offered: true }),
     leavesOf: storedLeaves,

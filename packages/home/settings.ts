@@ -156,7 +156,7 @@ const SETTINGS: readonly Setting[] = [
     "is a list of distinct site ids") },
   ...PRIVACY_ROWS.map((row): Setting => ({ key: row.key, ...(row.default === undefined ? {} : { default: row.default }), rule: row.rule })),
   { key: "search.meaning.power", default: "plugged-idle", rule: is((value) => value === "plugged-idle", 'is "plugged-idle"') },
-  { key: "search.retrieval", default: "v1", rule: is((value) => RETRIEVALS.includes(value as Retrieval), 'is "v1" or "v2"') },
+  { key: "search.retrieval", default: "v2", rule: is((value) => RETRIEVALS.includes(value as Retrieval), 'is "v1" or "v2"') },
 ];
 
 export type SettingsFolder = HomeFolder | string;

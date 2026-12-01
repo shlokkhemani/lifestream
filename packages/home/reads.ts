@@ -98,8 +98,9 @@ import {
 import { decodeGroupRowRef } from "./v2/handles.js";
 import { searchV2FileOf } from "./v2/index-db.js";
 import {
-  hasV2RecordIndex,
-  hasV2ScreenIndex,
+  citationOnV2,
+  recordOnV2,
+  screenOnV2,
   v2Building,
   v2CitationRead,
   v2DescribeRefs,
@@ -1553,11 +1554,8 @@ export function openReads(input: {
       return out;
     },
   };
-  const pagesOnV2 = (): boolean => settings().search.retrieval === "v2";
-  const useV2Record = (machine: string): boolean =>
-    (pagesOnV2() && hasV2RecordIndex(root, machine, files(machine).search)) || !existsSync(files(machine).search);
-  const useV2Screen = (machine: string): boolean =>
-    (pagesOnV2() && hasV2ScreenIndex(root, machine, files(machine).search)) || !existsSync(screenFileOf(files(machine).search));
+  const useV2Record = (machine: string): boolean => recordOnV2(settings().search.retrieval, folder, machine);
+  const useV2Screen = (machine: string): boolean => screenOnV2(settings().search.retrieval, folder, machine);
   const searchReads: SearchReads = {
     position: () => v2SessionPosition(thisMachine().dir) ?? viewed((view) => view.position()),
     withSession: (ask, run) => (useV2Record(ask.machine) || useV2Screen(ask.machine))
@@ -1719,7 +1717,7 @@ export function openReads(input: {
     }
   };
   const citationReads: CitationReads = {
-    read: (ask, params) => hasV2RecordIndex(root, ask.machine, files(ask.machine).search) ? v2CitationRead(v2PageDeps, ask, params) : v1CitationFallback(ask, params),
+    read: (ask, params) => citationOnV2(settings().search.retrieval, folder, ask.machine, params.ref) ? v2CitationRead(v2PageDeps, ask, params) : v1CitationFallback(ask, params),
   };
   const settingsReads: SettingsReads = {
     report: (ask) => streamsRead.read(ask, null),

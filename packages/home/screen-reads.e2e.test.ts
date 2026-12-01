@@ -19,6 +19,7 @@ import { controlLabel, frameLines, meaningMatches, meaningStanding, screenGroups
 import { VectorScan } from "./screen-vectors.js";
 import { searchFileOf } from "./search-index.js";
 import { screenV2FileOf } from "./v2/screen-db.js";
+import { searchV2FileOf } from "./v2/index-db.js";
 import type { Settings } from "./settings.js";
 import { screenFamily } from "./test/fakes.js";
 import { askHome } from "./socket.js";
@@ -431,7 +432,8 @@ describe("the screen routes end to end", () => {
         return (count("SELECT count(DISTINCT segment) FROM screen_row") ?? 0) >= 2 && units > 0
           && count("SELECT count(*) FROM screen_vector") === units && count("SELECT count(*) FROM screen_embed_queue") === 0
           && (v2Count("SELECT count(*) FROM screen_segment") ?? 0) >= 2 && v2Units > 0
-          && v2Count("SELECT count(*) FROM screen_v2_vector") === v2Units && v2Count("SELECT count(*) FROM screen_v2_embed_queue") === 0;
+          && v2Count("SELECT count(*) FROM screen_v2_vector") === v2Units && v2Count("SELECT count(*) FROM screen_v2_embed_queue") === 0
+          && countAt(searchV2FileOf(root, process.env.LIFESTREAM_MACHINE_DIR!), "SELECT count(*) FROM meta WHERE name = 'days' AND value = 'filled'") === 1;
       }).catch((error: Error) => {
         const stood = {
           units: count("SELECT count(DISTINCT text_hash) FROM screen_unit"),

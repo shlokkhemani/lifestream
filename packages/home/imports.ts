@@ -196,9 +196,17 @@ export interface Looked {
   refused: string | null;
   contradicted: string | null;
   checked: { source: string; anchor: string | null } | null;
+  answers: readonly string[] | null;
   failed?: string;
   device: declared.ImportDevice | null;
 }
+
+export function answersOf(meta: Meta, kind: string): string[] {
+  return Object.entries(heldImports(meta)).flatMap(([id, each]) => (each.kind === kind && each.answer !== undefined ? [`${id}=${each.answer}`] : [])).sort();
+}
+
+const answeredSince = (meta: Meta, kind: string, looked: Looked): boolean =>
+  looked.answers !== null && answersOf(meta, kind).some((answer) => !looked.answers!.includes(answer));
 
 function answeredFor(meta: Meta, kind: string, delivery: string, stamp: string | null): string | null {
   const held = heldImports(meta);
@@ -222,7 +230,7 @@ export async function lookImport(
     present: (path) => options.present(byPath.get(path) ?? path),
     ...(options.progress === undefined ? {} : { progress: options.progress }),
     look: async (members: readonly Member[]) => {
-      const whole = (refused: string) => ({ refused, named: [] as string[], stamp: null, account: null, time_ms: null, anchor: null, contradicted: null, checked: null, device: null });
+      const whole = (refused: string) => ({ refused, named: [] as string[], stamp: null, account: null, time_ms: null, anchor: null, contradicted: null, checked: null, answers: null, device: null });
       const names = members.map((member) => member.name);
       const elsewhere = declared.handedElsewhere(kind, options.offered, names);
       if (elsewhere !== null) return whole(elsewhere);
@@ -234,6 +242,7 @@ export async function lookImport(
       const named = [...new Set(resolved.products.flatMap((product) => product.named))].sort();
       const stamp = await kind.stamp(file, members);
       const device = await kind.device(members);
+      const answers = answersOf(meta, kind.id);
       const asked = heldImports(meta)[importIdOf(meta, delivery.id) ?? ""]?.answer;
       const account = named.length === 1 ? named[0]! : named.length === 0 ? answeredFor(meta, kind.id, delivery.id, stamp)
         : asked !== undefined && named.includes(asked) ? asked : null;
@@ -243,10 +252,10 @@ export async function lookImport(
       const stated = await kind.states(file, members, anchored);
       if ("refused" in stated) {
         return anchored !== null
-          ? { refused: null, named, stamp, account, time_ms: null, anchor: null, contradicted: stated.refused, checked, device }
-          : { refused: stated.refused, named, stamp, account, time_ms: null, anchor: null, contradicted: null, checked, device };
+          ? { refused: null, named, stamp, account, time_ms: null, anchor: null, contradicted: stated.refused, checked, answers, device }
+          : { refused: stated.refused, named, stamp, account, time_ms: null, anchor: null, contradicted: null, checked, answers, device };
       }
-      return { refused: null, named, stamp, account, time_ms: stated.time_ms, anchor: stated.anchor ?? null, contradicted: null, checked, device };
+      return { refused: null, named, stamp, account, time_ms: stated.time_ms, anchor: stated.anchor ?? null, contradicted: null, checked, answers, device };
     },
   });
   const fresh: KeptListing = { ...listing, hash: declared.listingHash(kind) };
@@ -272,7 +281,7 @@ export function failedLook(kind: ImportKind, delivery: Pick<Delivery, "files">, 
   const bytes = new Map<string, number>();
   for (const file of own) bytes.set(archiveFile(file.path), (bytes.get(archiveFile(file.path)) ?? 0) + file.size);
   return {
-    kind: kind.id, digest: digestOf(own), stamp: null, named: [], account: null, time_ms: null, anchor: null, refused: null, contradicted: null, checked: null, device: null,
+    kind: kind.id, digest: digestOf(own), stamp: null, named: [], account: null, time_ms: null, anchor: null, refused: null, contradicted: null, checked: null, answers: null, device: null,
     listing: { kind: kind.id, files: [...bytes].sort(([left], [right]) => left.localeCompare(right)).map(([path, size]) => ({ path, bytes: size })), products: [], routes: [], hash: declared.listingHash(kind) },
     failed: error instanceof Error ? error.message : String(error),
   };
@@ -338,6 +347,7 @@ export function admitImport(
     meta.set(`${VOID}${delivery.id}`, JSON.stringify({ kind, digest: looked.digest, of: admitted.delivery }));
     return none;
   }
+  if (answeredSince(meta, kind, looked)) return { ...none, again: true };
   if (looked.checked !== null && (meta.get(anchorKey(looked.checked.source)) ?? null) !== looked.checked.anchor) return { ...none, again: true };
   meta.set(`${LISTING}${delivery.id}`, JSON.stringify(looked.listing));
   const leave = (id: string | null) => {

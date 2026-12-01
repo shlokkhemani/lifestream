@@ -62,9 +62,9 @@ export function parkWorker(key: string, worker: Worker): void {
   list.push(entry);
 }
 
-export function detachWorker(key: string, worker: Worker, message: unknown, isDetached: (reply: unknown) => boolean, timeoutMs = 500): Promise<void> {
+export function detachWorker(key: string, worker: Worker, message: unknown, isDetached: (reply: unknown) => boolean, timeoutMs = 500): Promise<boolean> {
   for (const event of ["message", "error", "exit"]) worker.removeAllListeners(event);
-  return new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     let settled = false;
     const done = (park: boolean) => {
       if (settled) return;
@@ -75,9 +75,9 @@ export function detachWorker(key: string, worker: Worker, message: unknown, isDe
       worker.off("error", onError);
       if (park) {
         parkWorker(key, worker);
-        resolve();
+        resolve(true);
       } else {
-        void terminateWorker.call(worker).then(() => resolve(), () => resolve());
+        void terminateWorker.call(worker).then(() => resolve(false), () => resolve(false));
       }
     };
     const onMessage = (reply: unknown) => {
