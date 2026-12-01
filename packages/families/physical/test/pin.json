@@ -3,9 +3,12 @@
   "key": {
     "code": "14:sha256:b72769e7aa6156cade5175f4ab2c53012d6ccfada4f7bfe1a79e8cc4d0840f3a",
     "adapters": {
-      "photos/apple-photos": "1",
+      "photos/apple-photos": "2",
       "photos/camera": "1",
       "photos/google-photos": "1",
+      "photos/instagram": "1",
+      "photos/threads": "1",
+      "photos/x": "1",
       "physical/checkin": "1",
       "physical/google-timeline": "1",
       "physical/location": "1",

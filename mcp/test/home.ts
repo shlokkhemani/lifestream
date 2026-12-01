@@ -234,7 +234,7 @@ async function withSnapLock<T>(lock: string, work: () => Promise<T>): Promise<T>
 function createRoot(): string {
   const dir = makeRoot("mcp-home-", {
     sources: Object.fromEntries([MAC, PHONE, CONTACTS, PEOPLE, MAIL, LOCATION, CHROME, ...(VOICE ? [RECORDINGS] : [])].map((id) => [id, "dashboard-rows"])),
-    settings: { "day.zone": "America/New_York", unit: UNIT, "privacy.chat": "none", "privacy.detector": RUNNER,
+    settings: { "day.zone": "America/New_York", unit: UNIT, "privacy.chat": "none", "privacy.detector": RUNNER, "search.retrieval": "v2",
       "model.transports.fake": fakeTransport("http://127.0.0.1:9/v1/chat/completions"), "model.defaults.chat": CLOUD_CHAT, "model.thinking.chat": "medium",
       [`model.runners.${RUNNER}.files`]: MEDIA ? ["privacy-filter", "parakeet-unified-en-0.6b"] : ["privacy-filter"],
       ...(MEDIA ? { "model.defaults.audio": `runner:${RUNNER}/parakeet-unified-en-0.6b` } : {}) },

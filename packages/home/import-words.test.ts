@@ -77,7 +77,7 @@ describe("what the import road says", () => {
     const entry = (account: string | null, at_ms: number, more: Partial<HeldImport> = {}): HeldImport => ({ kind: "claude", account, stamp: null, time_ms: null, at_ms, deliveries: [], ...more });
     const held: Record<string, HeldImport> = {
       asked: entry(null, NOW - 3 * DAY_MS),
-      refused: entry(null, NOW - DAY_MS, { refused: "This isn't a Claude export", ended: true }),
+      refused: entry(null, NOW - DAY_MS, { refused: "This file isn’t for Claude export", ended: true }),
       opaque: entry(UUID, NOW - 2 * DAY_MS),
       address: { ...entry("person-a@example.com", NOW - 4 * DAY_MS), kind: "google-takeout", stamp: "20261111T120000Z" },
       username: { ...entry("person-a", NOW - 5 * DAY_MS), kind: "spotify" },
@@ -112,7 +112,7 @@ describe("what the import road says", () => {
       listing: { kind: "spotify", hash: "synthetic", files: [{ path: "my_spotify_data.zip", bytes: 4_096 }], products: [], routes: [] }, ...more,
     });
     admit("import/1", looked(admitted));
-    admit("import/2", looked(refused, { refused: "This isn't a Spotify export" }));
+    admit("import/2", looked(refused, { refused: "This file isn’t for Spotify" }));
     admit("import/3", failedLook(kind, file(broken), new Error("a reader's fault")));
     const keys = [unseen, broken, admitted, refused, admitted].map((digest) => `spotify/${digest}`);
     expect(db.commit((tx) => filesLooked(tx.tables.meta, [...keys, `chatgpt/${admitted}`]))).toEqual([

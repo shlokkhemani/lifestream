@@ -11,6 +11,7 @@ const HOME: Values = {
   extracts: { days: '["2026-09-20"]', items: '["item-a"]' },
   extracts_next: { days: "[]", items: "[]" },
   rereads: { family: null, unit: null },
+  arrivals: { family: null, item: null, input: null },
 };
 const LEDGER: Values = { requests: { prompt_hash: "synthetic prompts.hash" } };
 

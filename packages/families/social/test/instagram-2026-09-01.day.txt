@@ -1,0 +1,20 @@
+Day 2026-09-01 (Tuesday) in America/New_York, 04:00 to 2026-09-02 04:00 (24 h)
+8 atoms: photos 4, social 4
+
+09:14 Photos (3)
+  09:14 Photo
+  Photo
+  Photo
+09:14–11:02 Instagram (2)
+  09:14 Posted: "Sunday market haul" (3 photos)
+  11:02 Commented on Person B's post: "So good"
+11:40 Photo
+11:40 Instagram · Posted a story (photo)
+
+No time stated
+Instagram
+  Liked 4 posts and 2 stories
+
+Coverage
+photos: instagram:person.a:export read into the day
+social: instagram:person.a:export read into the day

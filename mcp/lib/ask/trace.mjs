@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 /**
  * @typedef {{ n: number, tool: string, via?: string, args: unknown, restored?: unknown, answer?: string, images?: number, chars?: number, start_ms: number, end_ms?: number, ms?: number, error?: string }} TracedCall
  * @typedef {{ ms: number, type: string, call?: number, name?: string, words?: string, said?: string, error?: string, message?: string }} TracedEvent
- * @typedef {{ chat: string, n: number, connection: string, model: string, answered_model?: string, thinking: string, question: string, question_hidden?: string, prompt?: string, prompt_sha256?: string, first_step_ms: number | null, first_text_ms: number | null, first_answer_ms: number | null, total_ms: number, end: string, error?: string, failed?: string, text: string, written?: string, tokens?: { input: number, output: number, cache_read: number }, calls: TracedCall[], events: TracedEvent[] }} TurnTrace
+ * @typedef {{ chat: string, n: number, connection: string, model: string, answered_model?: string, thinking: string, question: string, question_hidden?: string, prompt?: string, prompt_sha256?: string, first_step_ms: number | null, first_text_ms: number | null, first_answer_ms: number | null, total_ms: number, end: string, error?: string, failed?: string, text: string, written?: string, tokens?: { input: number, output: number, cache_read: number, peak_context: number, last_context: number }, calls: TracedCall[], events: TracedEvent[] }} TurnTrace
  */
 
 /** @param {string} text */

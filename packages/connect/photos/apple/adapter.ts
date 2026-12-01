@@ -19,7 +19,7 @@ type PhotoPosition = NonNullable<NonNullable<ReturnType<PhotosAdapter["position"
 type Resource = Copy["resources"][number];
 
 export const applePhotosAdapter: PhotosAdapter = {
-  version: "1",
+  version: "2",
   kinds: KINDS,
   library: true,
   rank: (source: AdapterSource) => (source.connector === PHOTOS_CONNECTOR ? 0 : 1),
@@ -83,15 +83,17 @@ function libraryCopy(view: PhotoView, source: string, id: string): Copy | null {
     if (payload === null) continue;
     if (cloud === null && typeof payload.cloud_identifier === "string") cloud = payload.cloud_identifier;
     const ofCurrent = head.key === current.head.key || head.key.startsWith(`${current.head.key}:`);
+    const answeredAfter = head.kind === PHOTO_FILE_KIND && (head.start_ms ?? Number.MIN_SAFE_INTEGER) >= current.modified_ms;
     for (const resource of resourcesOf(payload)) {
       const file = fileOf(resource);
-      if (ofCurrent) {
+      const type = resource.type as string;
+      const immutable = ORIGINALS.has(type) || type === MOTION;
+      if (ofCurrent || (answeredAfter && file !== null && immutable)) {
         const said = stated.get(resourceId(resource)) ?? { files: [], reason: false };
-        if (file !== null) said.files.push(file.sha256);
-        if (FINAL.has(resource.not_local_reason as string)) said.reason = true;
+        if (file !== null && !said.files.includes(file.sha256)) said.files.push(file.sha256);
+        if (ofCurrent && FINAL.has(resource.not_local_reason as string)) said.reason = true;
         stated.set(resourceId(resource), said);
       }
-      const type = resource.type as string;
       if (file === null || !FILES.has(type)) continue;
       if (ORIGINALS.has(type)) add(originals, file);
       if (type === MOTION) add(motion, file);

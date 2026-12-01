@@ -88,29 +88,29 @@ const refusalOf = (answer: { error: Error } | { value: unknown }) => "error" in 
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("a short read that never returns", () => {
-  it("is answered the one 503 at its bound and its thread cut; three stuck take every thread, a later read is answered at its bound, and the cut threads are kept until gone", async () => {
+  it("is answered the one 503 at its bound and its thread cut; four stuck take every thread, a later read is answered at its bound, and the cut threads are kept until gone", async () => {
     const at = bench();
     writeFileSync(join(at.root, "hold"), "");
     expect(spawnSync("mkfifo", [join(at.root, "stuck.fifo")]).status).toBe(0);
-    const stuck = [read(at.readers), read(at.readers), read(at.readers)];
-    await until("three reads stuck on their threads", () => at.started() === 3);
-    const fourth = read(at.readers);
-    await until("the fourth read queued", () => at.readers.depth() === 1);
-    expect(at.bounds.map((bound) => bound.name)).toEqual(["served", "served", "served", "served"]);
-    for (const bound of at.bounds.slice(0, 3)) bound.reach();
+    const stuck = [read(at.readers), read(at.readers), read(at.readers), read(at.readers)];
+    await until("four reads stuck on their threads", () => at.started() === 4);
+    const fifth = read(at.readers);
+    await until("the fifth read queued", () => at.readers.depth() === 1);
+    expect(at.bounds.map((bound) => bound.name)).toEqual(["served", "served", "served", "served", "served"]);
+    for (const bound of at.bounds.slice(0, 4)) bound.reach();
     for (const answer of await Promise.all(stuck)) {
       expect(refusalOf(answer)).toEqual([503, "Lifestream took too long to read this: try again in a few minutes.", 300]);
     }
     expect(at.readers.depth()).toBe(1);
-    expect(at.started()).toBe(3);
-    at.bounds[3]!.reach();
-    expect(refusalOf(await fourth)).toEqual([503, BUSY_WORDS, 60]);
-    expect(at.started()).toBe(3);
+    expect(at.started()).toBe(4);
+    at.bounds[4]!.reach();
+    expect(refusalOf(await fifth)).toEqual([503, BUSY_WORDS, 60]);
+    expect(at.started()).toBe(4);
     rmSync(join(at.root, "hold"));
     await until("the stuck steps let go", () => letGo(at.root));
     rmSync(join(at.root, "stuck.fifo"));
-    await until("the three cut threads gone", () => at.logs.filter((line) => line.reader === "ended").length === 3);
-    expect(at.logs.filter((line) => line.reader === "ended")).toEqual(Array(3).fill({ reader: "ended", why: "served read past its bound" }));
+    await until("the four cut threads gone", () => at.logs.filter((line) => line.reader === "ended").length === 4);
+    expect(at.logs.filter((line) => line.reader === "ended")).toEqual(Array(4).fill({ reader: "ended", why: "served read past its bound" }));
     expect(await read(at.readers)).toEqual({ value: null });
   });
 
@@ -349,10 +349,10 @@ describe("the pool's close and its queue", () => {
   it("rejects every ask it holds or queues with the reason it is given, and an ask after it too", async () => {
     const at = bench();
     writeFileSync(join(at.root, "hold"), "");
-    const held = [read(at.readers), read(at.readers), read(at.readers)];
-    await until("three reads held", () => at.started() === 3);
+    const held = [read(at.readers), read(at.readers), read(at.readers), read(at.readers)];
+    await until("four reads held", () => at.started() === 4);
     const queued = read(at.readers);
-    await until("the fourth queued", () => at.readers.depth() === 1);
+    await until("the fifth queued", () => at.readers.depth() === 1);
     const closing = new Refusal(503, "NOT_NOW", "The door is closing: try again in a moment.", 5);
     const closed = at.readers.close(closing);
     for (const answer of await Promise.all([...held, queued])) expect(answer).toEqual({ error: closing });
@@ -364,8 +364,8 @@ describe("the pool's close and its queue", () => {
   it("keeps the queue's high-water where it grows, read and begun again by peak", async () => {
     const at = bench();
     writeFileSync(join(at.root, "hold"), "");
-    const held = [read(at.readers), read(at.readers), read(at.readers)];
-    await until("three reads held", () => at.started() === 3);
+    const held = [read(at.readers), read(at.readers), read(at.readers), read(at.readers)];
+    await until("four reads held", () => at.started() === 4);
     const gone = new AbortController();
     const left = [read(at.readers, { signal: gone.signal }), read(at.readers, { signal: gone.signal })];
     await until("two queued", () => at.readers.depth() === 2);

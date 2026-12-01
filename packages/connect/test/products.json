@@ -299,6 +299,10 @@
     "name": "Stations",
     "vendor": "lifestream"
   },
+  "threads": {
+    "name": "Threads",
+    "vendor": "meta"
+  },
   "upload": {
     "name": "Files you hand in",
     "vendor": "lifestream"

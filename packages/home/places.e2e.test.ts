@@ -7,6 +7,7 @@ import Database from "better-sqlite3";
 import { addDays, civilDay, dayBounds, openHomeFolder, type DaySettings } from "@lifestreamprotocol/core";
 import { areaOf, rhythm } from "@lifestreamprotocol/families";
 import { afterAll, describe, expect, it } from "vitest";
+import { readEntitiesById, searchEntityDir } from "./directory.js";
 import { startHome, type Home } from "./home.js";
 import { DASHBOARD_UNIT } from "./lifecycle.js";
 import { machine } from "./machine.js";
@@ -524,11 +525,28 @@ describe("the owner's places through the door", () => {
         drive: read.db.prepare("SELECT slug FROM photo WHERE image = ?").pluck().all(photo("drive").hex),
         plan: (read.db.prepare("EXPLAIN QUERY PLAN SELECT slug FROM photo WHERE image = ?").all("") as { detail: string }[]).map((row) => row.detail).join(" "),
         head: read.value("head", "cafe-0c0c0c"),
+        cafeDir: searchEntityDir(read.db, "Synthetic Cafe", { types: ["place"] }),
+        homeDir: searchEntityDir(read.db, "Home", { types: ["place"] }),
+        byId: readEntitiesById(read.db, ["place:cafe-0c0c0c", "place:home"]),
       }))!.value;
-      expect(indexed).toEqual({
+      expect({ cafe: indexed.cafe, drive: indexed.drive, plan: indexed.plan, head: indexed.head }).toEqual({
         cafe: ["cafe-0c0c0c"], drive: [], plan: expect.stringContaining("photo_image"),
         head: { name: "Synthetic Cafe", latitude: CAFE.latitude, longitude: CAFE.longitude, radius_m: 60, area: cafeArea },
       });
+      const expectedCafeSubtitle = [cafeArea.city, cafeArea.country].filter((each): each is string => each !== null && each !== "").join(", ") || cafeArea.region;
+      expect(indexed.cafeDir.map((hit) => hit.entity.entity_id)).toEqual(["place:cafe-0c0c0c"]);
+      expect(indexed.cafeDir[0]!.entity).toMatchObject({
+        entity_id: "place:cafe-0c0c0c",
+        type: "place",
+        is_self: false,
+        name: "Synthetic Cafe",
+        subtitle: expectedCafeSubtitle,
+      });
+      expect(indexed.cafeDir[0]!.entity.reach.stays?.[0]).toBeGreaterThan(0);
+      expect(indexed.cafeDir[0]!.entity.last_ms).toBeGreaterThan(0);
+      expect(indexed.cafeDir[0]!.entity.score).toBeGreaterThan(0);
+      expect(indexed.homeDir.map((hit) => hit.entity.entity_id)).toContain("place:home");
+      expect([...indexed.byId.keys()].sort()).toEqual(["place:cafe-0c0c0c", "place:home"]);
       const cafePlace = { slug: "cafe-0c0c0c", name: "Synthetic Cafe", latitude: CAFE.latitude, longitude: CAFE.longitude, radius_m: 60, area: cafeArea };
       const personB = { id: "person:person-b", name: "Person B", me: false, box: BOX, photo: { crop: CROP } };
       const photoRead = async (name: string) => {

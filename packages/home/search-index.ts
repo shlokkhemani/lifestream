@@ -13,7 +13,7 @@ import {
 import { forEachVocabularyWord, phrase, says, skeletonOf, STRUCTURE_KEYS, vocabularyOf } from "./search-words.js";
 import { refused } from "./refusal.js";
 import { READ_TOO_BROAD, Work } from "./work.js";
-import { comboKeys, FACTS_FORMAT, FACTS_SCHEMA, factsBuild, FactsLayer, rebuildFacts, type Cite, type Claim } from "./index-layers.js";
+import { comboKeys, factAccounts, FACTS_FORMAT, FACTS_SCHEMA, factsBuild, FactsLayer, rebuildFacts, type Cite, type Claim } from "./index-layers.js";
 
 export type { Reached, SearchCursor } from "./search-scan.js";
 export { comboKeys } from "./index-layers.js";
@@ -28,7 +28,7 @@ const META = "SELECT value FROM meta WHERE key = ?";
 const WHOLE = Number.MAX_SAFE_INTEGER - 1;
 const MARK_WAIT_MS = 100;
 const STATES_BATCH = 1_000;
-const STATED_SQL = "f.fid, f.id, f.of, f.day, f.record, f.start_ms, f.end_ms, f.date_only, c.keys, w.handles AS who";
+const STATED_SQL = "f.fid, f.id, f.of, f.day, f.record, f.accounts, f.start_ms, f.end_ms, f.date_only, c.keys, w.handles AS who";
 const STATED_FROM = "fact f JOIN combos c ON c.id = f.combo LEFT JOIN crews w ON w.id = f.crew";
 const BY_REF = "account = ? AND kind = ? AND key = ? AND source = ?";
 const byRef = (ref: RecordRef): [string, string, string, string] => [accountOf(ref.source), ref.kind, ref.key, ref.source];
@@ -382,6 +382,7 @@ interface Stated {
   of: string;
   day: string;
   record: string | null;
+  accounts: string | null;
   start_ms: number;
   end_ms: number;
   date_only: number;
@@ -1526,7 +1527,7 @@ export class SearchIndex {
       const lines = atoms.length === 0 ? "" : [...new Set(atoms.map((atom) => atom.line).filter((line) => line !== ""))].join("\n");
       const dates = first.dated === 1 && first.start_ms !== null ? [utcDate(first.start_ms), utcDate(Math.max(first.start_ms, (first.end_ms ?? first.start_ms) - 1))] as const : null;
       const title = atoms.length === 0 ? first.title : [...new Set([first.title, ...atoms.map((atom) => atom.title)].filter((each) => each !== ""))].join(" · ");
-      const who = copies.length === 1 ? first.who : [...new Set(copies.flatMap((copy) => copy.who === "" ? [] : copy.who.split(" ")))].join(" ");
+      const who = searchedWho(copies.flatMap((copy) => copy.who === "" ? [] : copy.who.split(" ")), facts);
       const slot = this.#insert(this.#placed(first.start_ms, dates), touched, {
         shown: first.title !== "" ? first.title : atoms[0]?.title ?? "", head: first.id, dated: first.dated === 1, family: first.family, kind: first.kind,
         products: copies.length === 1 ? [productOf(first.source)] : copies.map((copy) => productOf(copy.source)),
@@ -1539,7 +1540,7 @@ export class SearchIndex {
     }
     for (const atom of lone) {
       const facts = hasFacts ? this.#statedBy([], [atom]) : [];
-      const who = facts.length === 0 ? "" : [...new Set(facts.flatMap((fact) => (fact.who?.split("\x1e") ?? []).map((handle) => handleOfId(handle)?.value ?? handle)))].join(" ");
+      const who = searchedWho([], facts);
       const slot = this.#insert(this.#placed(atom.start_ms, atom.dated === 1 ? [atom.day, atom.day] : null), touched, {
         shown: atom.title, head: -atom.id, dated: atom.dated === 1, family: atom.family, kind: atom.kind, products: atom.source === null ? [] : [productOf(atom.source)], sources: atom.source === null ? [] : [atom.source],
         layer: 1, title: atom.title, line: atom.line, text: "", who, facts, states: this.#statesOf([], [atom], facts),
@@ -1587,9 +1588,12 @@ export class SearchIndex {
       if (own === null) return null;
       for (const account of own) accounts.add(account);
     }
+    const restsOn = (fact: Stated) => factAccounts(fact.accounts, fact.record).split("\x1e").filter((account) => account !== "");
+    const told = facts.filter((fact) => fact.who !== null);
+    for (const fact of told) for (const account of restsOn(fact)) accounts.add(account);
     const who = new Set([
       ...copies.flatMap((copy) => (copy.who === "" ? [] : copy.who.split(" "))),
-      ...facts.flatMap((fact) => (fact.who === null ? [] : fact.who.split("\x1e"))),
+      ...told.flatMap((fact) => fact.who!.split("\x1e")),
       ...atoms.flatMap((atom) => [...namedIn(atom.names), ...namedIn(atom.title_names)]),
     ].map(whoIdOf));
     const chats = new Set([...atoms.map((atom) => atom.chat), ...facts.map((fact) => fact.chat)].filter((chat) => chat !== null));
@@ -2042,6 +2046,10 @@ function stateRow(get: (sql: string) => Database.Statement, touched: Touched, sl
   if (states === null) return;
   (insertStates ?? get("INSERT INTO entry_states (slot, accounts, who, chat) VALUES (?, ?, ?, ?)")).run(slot, states.accounts, states.who, states.chat);
   touched.unstated -= 1;
+}
+
+function searchedWho(own: readonly string[], facts: readonly Stated[]): string {
+  return [...new Set([...own, ...facts.flatMap((fact) => (fact.who?.split("\x1e") ?? []).map((handle) => handleOfId(handle)?.value ?? handle))])].join(" ");
 }
 
 function whoIdOf(value: string): string {

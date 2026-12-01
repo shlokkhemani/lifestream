@@ -7,8 +7,8 @@ import {
   alsoCalled, birthdayValue, detailsOf, noReply, OFTEN, organise, serviceOf, QUICK_MS, resolve, statedPerson, whoseDetails, type Card, type Counts, type Details, type DetailsGroup, type Member, type Organised,
   type OwnHandle, type People, type Person, type RecordState, type Seen, type LinkedBy, type Service, type Suggestion,
 } from "../shared/people.js";
-import { shownChatDay, type ChatDay } from "./family.js";
-import { chatMembers, isGroupChat, partyHandle, providerUnit, resolveChat, type Networks } from "./networks.js";
+import { namedFacts, shownChatDay, type ChatDay } from "./family.js";
+import { chatMembers, isGroupChat, partyHandle, providerUnit, resolveChat, spelledChat, type Networks } from "./networks.js";
 import { spans, quiet, why, type GroupRule, type Span, type Why } from "./groups.js";
 
 export const PEOPLE_CODE = "9";
@@ -281,12 +281,13 @@ type CountedPart = Pick<PersonEntry, CountedKey> & Pick<PersonDetail, "days">;
 type OwnPart = Omit<PersonDetail, CountedKey | "days" | "suggestions" | "names_seen"> & { readonly said: Entity | null };
 
 export const FOUND = 50;
-const NOT_PEOPLE = new Set(["me", "system", "raw"]);
+const NOT_PEOPLE = new Set(["me", "system", "raw", "name"]);
 const WINDOW_DAYS = 30;
 const RECENT_PHOTO_DAYS = 730;
 
-export function chatDayPart(content: Json, day: DaySettings, networks: Networks): ChatDayPart {
-  return partOf(content as unknown as ChatDay, day, networks);
+export function chatDayPart(content: Json, day: DaySettings, networks: Networks, labels: Labels): ChatDayPart {
+  const chatDay = content as unknown as ChatDay;
+  return partOf({ ...chatDay, chat: spelledChat(networks, chatDay.network, chatDay.chat, labels), messages: namedFacts(chatDay, labels, networks) }, day, networks);
 }
 
 export function shownPart(extracts: readonly ExtractRow[], labels: Labels, day: DaySettings, networks: Networks): ChatDayPart {

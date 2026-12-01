@@ -173,6 +173,6 @@ export const facebookFixture: Fixture = (folder) => {
     `${A}/messages/stickers_used/10000000000000013_n.png`, `${THREAD_B}/videos/10000000000000012_n.mp4`, `${THREAD_B}/gifs/10000000000000011_n.gif`, `${THREAD_B}/photos/10000000000000010_n.png`,
   ];
   return metaFixture(folder, SOURCE, Object.fromEntries(kept.map((path) => [path, all[path]!])), PROFILE, {
-    [`${A}/posts/posts_on_other_pages_and_profiles.json`]: (item) => `post ${item.fbid as string}`,
+    [`${A}/posts/posts_on_other_pages_and_profiles.json`]: (item) => [`post ${item.fbid as string}`],
   });
 };

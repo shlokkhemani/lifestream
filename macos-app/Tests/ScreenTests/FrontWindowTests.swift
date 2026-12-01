@@ -12,6 +12,7 @@ final class FrontWindowTests: XCTestCase {
     static let palette = CaptureApplication(bundleID: "com.example.palette", name: "Example Palette", pid: 4343)
     static let display = CaptureRect(x: 0, y: 0, width: 1440, height: 900)
     static let second = CaptureRect(x: 1440, y: 0, width: 1280, height: 800)
+    static let displays = [DisplaySelection.Display(id: 1, bounds: display), DisplaySelection.Display(id: 2, bounds: second)]
     static let document = CGRect(x: 100, y: 80, width: 900, height: 700)
     static let at = Date(timeIntervalSince1970: 1_790_848_157.303_890_9)
 
@@ -66,8 +67,13 @@ final class FrontWindowTests: XCTestCase {
         XCTAssertEqual(scope.observation.windows.first?.windowID, 301, "the palette is listed first")
         XCTAssertEqual(scope.observation.frontWindow, CaptureFrontWindow(windowID: 101))
         XCTAssertEqual(Self.resolve(scope, [(101, Self.document)]), .identified(windowIndex: 0, accessibilityIndex: 0))
-        let stray = FrontWindowReading.window(302).stated(in: scope.observation.windows, application: Self.editor.pid)
-        XCTAssertEqual(stray, CaptureFrontWindow(cause: .notListed))
+        let stray = FrontWindowReading.window(302).stated(in: scope.observation.windows, application: Self.editor.pid) {
+            inventory.unlisted($0, owner: Self.editor.pid, privacy: WindowPrivacy(), displays: Self.displays, captured: 1,
+                               application: Self.lookup)
+        }
+        XCTAssertEqual(stray, CaptureFrontWindow(unlisted: CaptureUnlistedWindow(windowID: 302, inInventory: true,
+            bounds: CaptureRect(Self.document), layer: 0, alpha: 1, owner: Self.palette, midpointDisplayID: 1,
+            onCapturedDisplay: true)))
     }
 
 
@@ -77,7 +83,9 @@ final class FrontWindowTests: XCTestCase {
         let facts = FakeSystemFacts(front: Self.editor, focused: [4242: .window(102)])
         let inventory = Self.inventory([Self.row(101, Self.editor, Self.document), Self.row(102, Self.editor, elsewhere)])
         let first = try await Self.frame(inventory, facts: facts)
-        XCTAssertEqual(first.observation.frontWindow, CaptureFrontWindow(cause: .notListed), "it is on the other display")
+        XCTAssertEqual(first.observation.frontWindow, CaptureFrontWindow(unlisted: CaptureUnlistedWindow(windowID: 102,
+            inInventory: true, bounds: CaptureRect(elsewhere), layer: 0, alpha: 1, midpointDisplayID: 2,
+            onCapturedDisplay: false)), "it is on the other display")
         XCTAssertNil(first.front)
         XCTAssertEqual(Self.resolve(first, [(101, Self.document), (102, elsewhere)]), .matched(windowIndex: 0, accessibilityIndex: 0))
         let other = try await Self.frame(inventory, facts: facts, display: Self.second, displayID: 2)
@@ -95,7 +103,43 @@ final class FrontWindowTests: XCTestCase {
         let withheld = FakeSystemFacts(front: browser, focused: [4444: .window(402)])
         let scope = try await Self.frame(Self.inventory(rows), facts: withheld, plan: plan)
         XCTAssertEqual(scope.observation.windows.map(\.windowID), [401])
-        XCTAssertEqual(scope.observation.frontWindow, CaptureFrontWindow(cause: .notListed))
+        XCTAssertEqual(scope.observation.frontWindow, CaptureFrontWindow(unlisted: CaptureUnlistedWindow(windowID: 402,
+            inInventory: true, bounds: CaptureRect(hidden), layer: 0, alpha: 1, midpointDisplayID: 1,
+            onCapturedDisplay: true, omittedBy: .excludedPage)), "a private window is withheld by its page")
+    }
+
+
+    @MainActor
+    func testANotListedFrontWindowStatesWhereTheRecorderSawIt() async throws {
+        let inventory = Self.inventory([Self.row(101, Self.editor, Self.document, title: "Synthetic one"),
+                                        Self.row(102, Self.editor, CGRect(x: 1600, y: 80, width: 900, height: 600)),
+                                        Self.row(301, Self.palette, CGRect(x: 200, y: 200, width: 300, height: 200), layer: 3)])
+        func stated(_ reading: FrontWindowReading, privacy: WindowPrivacy = WindowPrivacy()) -> CaptureFrontWindow {
+            let windows = inventory.visible(in: Self.display, privacy: privacy, application: Self.lookup)
+            return reading.stated(in: windows, application: Self.editor.pid) {
+                inventory.unlisted($0, owner: Self.editor.pid, privacy: privacy, displays: Self.displays, captured: 1,
+                                   application: Self.lookup)
+            }
+        }
+
+        XCTAssertEqual(stated(.window(101)), CaptureFrontWindow(windowID: 101), "listed")
+        XCTAssertEqual(stated(.window(102)), CaptureFrontWindow(unlisted: CaptureUnlistedWindow(windowID: 102,
+            inInventory: true, bounds: CaptureRect(x: 1600, y: 80, width: 900, height: 600), layer: 0, alpha: 1,
+            midpointDisplayID: 2, onCapturedDisplay: false)), "on another display")
+        XCTAssertEqual(stated(.window(909)), CaptureFrontWindow(unlisted: CaptureUnlistedWindow(windowID: 909,
+            inInventory: false)), "missing from the inventory")
+        XCTAssertEqual(stated(.window(301), privacy: WindowPrivacy(excludedPIDs: [Self.palette.pid])),
+            CaptureFrontWindow(unlisted: CaptureUnlistedWindow(windowID: 301, inInventory: true,
+                bounds: CaptureRect(x: 200, y: 200, width: 300, height: 200), layer: 3, alpha: 1, midpointDisplayID: 1,
+                onCapturedDisplay: true, omittedBy: .excludedApp)), "removed by privacy, its app unnamed")
+        XCTAssertEqual(stated(.unstated(.noFocusedWindow)), CaptureFrontWindow(cause: .noFocusedWindow))
+
+        var observation = CaptureObservation(capturedAt: Self.at, displayID: 0, width: 0, height: 0,
+            application: Self.editor, status: ObservationStatus.activityOnly.rawValue)
+        observation.frontWindow = stated(.window(102))
+        let json = try Self.published(observation, image: nil)
+        XCTAssertEqual(ObservationBytes.member("frontWindow", of: Data(json.utf8)), Data(
+            #"{"cause":"not-listed","unlisted":{"alpha":1,"bounds":{"height":600,"width":900,"x":1600,"y":80},"inInventory":true,"layer":0,"midpointDisplayID":2,"onCapturedDisplay":false,"windowID":102}}"#.utf8))
     }
 
 
@@ -212,7 +256,7 @@ final class FrontWindowTests: XCTestCase {
         let privacy = ScreenCaptureKitAdapter.privacy(admission, modes: modes, plan: plan) { facts.runningPIDs(bundleIDs: $0) }
         return ScreenCaptureKitAdapter.frameScope(inventory: inventory, bounds: display, displayID: displayID,
             application: application, privacy: privacy, plan: plan, modes: modes,
-            front: await facts.frontWindowOffMain(pid: application.pid),
+            front: await facts.frontWindowOffMain(pid: application.pid), displays: displays,
             selection: CaptureDisplaySelection(policy: "relevant-display", reason: "foreground-window-midpoint", availableCount: 2),
             at: at, lookup: lookup)
     }
@@ -300,3 +344,4 @@ final class FakeSystemFacts: SystemFacts {
 struct NoBrowserPages: BrowserPageFacts {
     func windows(pid: Int32, bundleID: String) async -> [BrowserWindow] { [] }
 }
+

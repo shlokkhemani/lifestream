@@ -100,7 +100,7 @@ import XCTest
 
         XCTAssertEqual(seals(built), [Self.input: 2, Self.whatsapp: 1, Self.photos: 1, Self.machine: 1, Self.firefox: 1],
                        "no other source was opened")
-        XCTAssertEqual(built.door.exchanges, exchanged + 1, "one exchange for the wake")
+        XCTAssertEqual(built.door.exchanges, exchanged, "no redundant exchange while fresh answer is recent")
         XCTAssertEqual(built.settled.count, 1, "a recorder's wake runs no photo pass")
         await built.coordinator.stop()
     }

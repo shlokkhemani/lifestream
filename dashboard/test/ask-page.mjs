@@ -285,7 +285,7 @@ async function chatHome(home) {
     if (url.pathname === `/v1/ask/chats/${WIDE}`) return send(WIDE_CONVERSATION);
     if (url.pathname === `/v1/ask/chats/${SEEN_CHAT}`) return send(SEEN_CONVERSATION);
     if (url.pathname === `/v1/ask/chats/${NAMES}`) return send(namesConversation(namedIds));
-    if (url.pathname === '/v1/read' || url.pathname === '/v1/describe') {
+    if (url.pathname === '/v1/read' || url.pathname === '/v1/describe' || url.pathname === '/v1/page/citation') {
       const named = Object.values(NAMED).map(each => each.ref);
       readsAsked.push(...url.searchParams.getAll('ref').filter(ref => named.includes(ref)));
     }

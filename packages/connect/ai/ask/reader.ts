@@ -54,7 +54,7 @@ const msg: Guard = (content) => {
     out.push(`voice must be {audio, ms}: audio a blob, sha256:<64 hex>, ms 1 to ${VOICE_MS_MAX}`);
   }
   if (has("refs") && !(isObject(content.refs) && Object.entries(content.refs).every(([handle, cited]) => HANDLE(handle) && isCited(cited)))) {
-    out.push("refs must map each handle r<n> to the door's citation of its ref (packages/home/search-contract.ts `citation`), as the door made it, or to {ref} alone");
+    out.push("refs must map each handle (p0, g0, [pcliwg][1-9]\\d*, or legacy r<n>) to the door's citation of its ref (packages/home/search-contract.ts `citation`), as the door made it, or to {ref} alone");
   }
   if (has("seen") && !(isSeen(content.seen, content.text) && SEEN_ENDS.includes(content.end as string))) {
     out.push(`seen must be {asked, answered, spoken?, photos?} on a done or stopped answer: asked and answered sorted lists of spans with whole-number offsets, each {start, end, placeholder} or a zero-width {start, end, added} (answered: placeholders only, within the answer's text), spoken a string, photos 1 to ${PHOTOS_MAX} entries each a blob, sha256:<64 hex>, or null`);
@@ -100,7 +100,7 @@ const text = (pattern?: RegExp): Rule => (value) => typeof value === "string" &&
 const oneOf = (...values: string[]): Rule => (value) => typeof value === "string" && values.includes(value);
 const WORDS = text();
 const REF = text(/^\S/u);
-const HANDLE = text(/^r\d+$/u);
+const HANDLE = text(/^(?:p0|g0|[pcliwg][1-9]\d*|r\d+)$/u);
 const DAY = text(/^\d{4}-\d{2}-\d{2}$/u);
 const INSTANT = text(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u);
 const FOCUS = text(/^(?:rec:\S+ \S+ \S.*|u:\S.*)$/su);
@@ -113,7 +113,7 @@ const OPENS: Rule = (value) => fits(value, [{ page: oneOf("days"), day: DAY }, {
 const THING = { ref: REF, opens: OPENS };
 const PLACED = { day: DAY, at: INSTANT, title: WORDS, chat: REF, chat_title: WORDS };
 const NAMED = { ref: REF, name: WORDS, opens: OPENS };
-const VOICE: Rule = (value) => fits(value, [{ audio: WORDS, record: REF }, { seconds: COUNT, from: WORDS, mine: (mine) => mine === true }]);
+const VOICE: Rule = (value) => fits(value, [{ audio: WORDS, record: REF }, { seconds: COUNT, from_s: COUNT, from: WORDS, mine: (mine) => mine === true }]);
 const VOICED = { ...PLACED, voice: VOICE };
 const CITATION: Readonly<Record<string, Members>> = {
   record: [THING, VOICED],

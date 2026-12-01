@@ -3,9 +3,12 @@
   "key": {
     "code": "13",
     "adapters": {
-      "photos/apple-photos": "1",
+      "photos/apple-photos": "2",
       "photos/camera": "1",
-      "photos/google-photos": "1"
+      "photos/google-photos": "1",
+      "photos/instagram": "1",
+      "photos/threads": "1",
+      "photos/x": "1"
     }
   },
   "rows": 10,

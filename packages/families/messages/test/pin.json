@@ -4,7 +4,9 @@
     "code": "4",
     "adapters": {
       "messages/imessage": "1",
-      "messages/whatsapp": "2"
+      "messages/instagram": "1",
+      "messages/whatsapp": "2",
+      "messages/x": "1"
     }
   },
   "rows": 7,

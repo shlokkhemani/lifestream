@@ -166,7 +166,7 @@ describe("the ledger's version", () => {
     expect(after.version).toBe(LATEST);
     const rows = after.rows as Record<string, JsonObject[]>;
     expect(rows.placeholder_levels).toEqual([]);
-    expect(Object.fromEntries(Object.entries(rows).filter(([table]) => !["placeholder_levels", "unlisted", "reader_reads", "reader_kinds", "call_came", "call_code", "call_opened", "call_items"].includes(table)))).toEqual(before.rows);
+    expect(Object.fromEntries(Object.entries(rows).filter(([table]) => !["placeholder_levels", "unlisted", "reader_reads", "reader_kinds", "call_came", "call_code", "call_opened", "call_items", "v2_handle_scopes", "v2_handle_entries"].includes(table)))).toEqual(before.rows);
     found.levels = (after.schema as JsonObject[]).filter((object) => String(object.name).startsWith("placeholder_levels"));
 
     const ledger = openLedger(openHomeFolder(dirname(dirname(path))), { mode: "write" });

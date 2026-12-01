@@ -142,15 +142,25 @@ struct SessionLogShipper {
                 continue
             }
             var from = next[name] ?? .start
+            if from.bytes > 0, log.bytes == from.bytes, let keptAt = from.modifiedAt, keptAt == log.modifiedAt {
+                continue
+            }
             guard let file = try StoreFiles.unlessRefused({ try opener.file(log.url) }) else { continue }
-            if from.bytes > 0, (try? Self.onlyAppended(log, file, since: from)) != true { from = .start }
+            if from.bytes > 0, (try? Self.onlyAppended(log, file, since: from)) != true {
+                from = .start
+            } else if from.bytes > 0, log.bytes == from.bytes {
+                next[name] = Shipped(bytes: from.bytes, lines: from.lines, hash: from.hash, modifiedAt: log.modifiedAt)
+                continue
+            }
             guard log.bytes > from.bytes else { continue }
             let target = scratch.appendingPathComponent(String(parts.count + carried.count))
             guard let copied = try? Self.copyLines(of: log, file, from: from.bytes, room: room, alone: parts.isEmpty && carried.isEmpty, into: target),
                   let tail = copied.lines == 0 ? "" : try? Self.tail(of: file, through: from.bytes + copied.bytes) else { continue }
             if copied.lines > 0 {
                 parts.append((Part(file: name, fromByte: from.bytes, fromLine: from.lines + 1, lines: copied.lines), target))
-                next[name] = Shipped(bytes: from.bytes + copied.bytes, lines: from.lines + copied.lines, hash: tail)
+                let throughBytes = from.bytes + copied.bytes
+                next[name] = Shipped(bytes: throughBytes, lines: from.lines + copied.lines, hash: tail,
+                                     modifiedAt: throughBytes == log.bytes ? log.modifiedAt : nil)
                 room -= copied.bytes
             }
             if copied.full {
@@ -244,6 +254,7 @@ struct SessionLogShipper {
         var bytes: Int
         var lines: Int
         var hash: String
+        var modifiedAt: Int? = nil
 
         static let start = Shipped(bytes: 0, lines: 0, hash: "")
     }
@@ -375,6 +386,10 @@ struct SessionLogShipper {
 
     static func log(named name: String, at url: URL) -> SessionLog? {
         guard let status = FileFacts.of(url.path), status.st_mode & S_IFMT == S_IFREG else { return nil }
+        return log(named: name, at: url, status: status)
+    }
+
+    static func log(named name: String, at url: URL, status: stat) -> SessionLog {
         let modified = Int(status.st_mtimespec.tv_sec) * 1_000_000_000 + Int(status.st_mtimespec.tv_nsec)
         return SessionLog(name: name, url: url, bytes: Int(status.st_size), modifiedAt: modified)
     }

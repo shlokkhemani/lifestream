@@ -478,9 +478,9 @@ Each folder's page says what it reads, its kinds and its keys: the release's, as
   [notes/apple](notes/apple/apple.md), [notes/granola](notes/granola/granola.md), [people](people/people.md),
   [photos/apple](photos/apple/apple.md), [photos/google](photos/google/google.md), [places](places/places.md),
   [screen/coast](screen/coast/coast.md), [social/facebook](social/facebook/facebook.md),
-  [social/instagram](social/instagram/instagram.md), [social/x](social/x/x.md), [stations](stations/stations.md),
-  [upload](upload/upload.md), [voice/aqua-voice](voice/aqua-voice/aqua-voice.md),
-  [voice/wispr-flow](voice/wispr-flow/wispr-flow.md).
+  [social/instagram](social/instagram/instagram.md), [social/threads](social/threads/threads.md),
+  [social/x](social/x/x.md), [stations](stations/stations.md), [upload](upload/upload.md),
+  [voice/aqua-voice](voice/aqua-voice/aqua-voice.md), [voice/wispr-flow](voice/wispr-flow/wispr-flow.md).
 <!-- /The connectors' pages -->
 
 ## The kinds
@@ -495,6 +495,7 @@ Every kind a reader states, with the connectors that state it. A family selects 
 | `answer` | google-places |
 | `app-focus` | screen-time |
 | `ax` | coast |
+| `bookmark` | instagram |
 | `business` | whatsapp |
 | `call` | apple-calls, whatsapp |
 | `camera` | cameras, devices |
@@ -526,11 +527,11 @@ Every kind a reader states, with the connectors that state it. A family selects 
 | `group` | people |
 | `hidden` | places |
 | `image` | faces |
-| `img` | apple-photos, camera, google-photos |
-| `img-file` | apple-photos |
+| `img` | apple-photos, camera, google-photos, instagram, threads, x |
+| `img-file` | apple-photos, instagram, threads, x |
 | `input` | input |
 | `issue` | github |
-| `like` | facebook, google, instagram, x |
+| `like` | facebook, google, instagram, threads, x |
 | `machine-event` | machine |
 | `mailmsg` | gmail |
 | `maybe` | faces |
@@ -552,14 +553,16 @@ Every kind a reader states, with the connectors that state it. A family selects 
 | `place-view` | google |
 | `place-visit` | google-timeline |
 | `play` | spotify |
-| `post` | facebook, instagram, x |
+| `post` | facebook, instagram, threads, x |
 | `pr` | github |
+| `profile` | instagram |
 | `prompt` | checkin |
 | `pushname` | whatsapp |
 | `recorder` | apple-health, apple-photos, location, motion, screen, screen-time |
 | `recovery` | whoop |
 | `reminder` | apple-calendar, apple-reminders |
 | `report` | checkin |
+| `repost` | instagram |
 | `review` | github |
 | `sample` | apple-health, motion, whoop |
 | `sample-uuid` | apple-health |

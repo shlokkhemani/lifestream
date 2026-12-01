@@ -57,23 +57,57 @@ struct WindowInventory {
     func visible(in display: CaptureRect?, privacy: WindowPrivacy,
         application: (Int32) -> CaptureApplication) -> [CaptureWindow] {
         var applications: [Int32: CaptureApplication] = [:]
-        return entries.compactMap { entry in
-            guard let id = entry.id, !privacy.excludedPIDs.contains(entry.pid),
-                  display.map({ AccessibilityWindowCorrelation.intersects(entry.bounds, $0) }) ?? true
-            else { return nil }
-            let app = applications[entry.pid] ?? application(entry.pid)
-            applications[entry.pid] = app
-            guard !privacy.omits(app) else { return nil }
-            var title = privacy.untitles(app) ? nil : entry.title
-            var site: String?
-            if privacy.browserPIDs.contains(entry.pid) {
-                let page = privacy.pages[id] ?? WindowPage(mode: privacy.unreadBrowserMode, site: nil)
-                guard page.mode != .exclude else { return nil }
-                if page.mode != .record { title = nil }
-                site = page.site
-            }
-            return CaptureWindow(windowID: id, title: title, application: app, bounds: entry.bounds, site: site)
+        func owner(_ pid: Int32) -> CaptureApplication {
+            if let known = applications[pid] { return known }
+            let found = application(pid)
+            applications[pid] = found
+            return found
         }
+        return entries.compactMap { entry in
+            guard let id = entry.id,
+                  display.map({ AccessibilityWindowCorrelation.intersects(entry.bounds, $0) }) ?? true,
+                  case .listed(let window) = listing(entry, id: id, privacy: privacy, application: owner)
+            else { return nil }
+            return window
+        }
+    }
+
+    func unlisted(_ id: UInt32, owner pid: Int32, privacy: WindowPrivacy, displays: [DisplaySelection.Display],
+                  captured: UInt32?, application: (Int32) -> CaptureApplication) -> CaptureUnlistedWindow {
+        guard let entry = entries.first(where: { $0.id == id }) else {
+            return CaptureUnlistedWindow(windowID: id, inInventory: false)
+        }
+        let holding = DisplaySelection.holding(midpointOf: entry.bounds, in: displays)
+        let midpoint = (holding.first { $0.id == captured } ?? holding.first)?.id
+        var omission: WindowOmission?
+        if case .omitted(let reason) = listing(entry, id: id, privacy: privacy, application: application) {
+            omission = reason
+        }
+        return CaptureUnlistedWindow(windowID: id, inInventory: true, bounds: entry.bounds, layer: entry.layer,
+            alpha: entry.alpha, owner: entry.pid == pid || omission == .excludedApp ? nil : application(entry.pid),
+            midpointDisplayID: midpoint,
+            onCapturedDisplay: captured.map { midpoint == $0 }, omittedBy: omission)
+    }
+
+    private enum Listing {
+        case listed(CaptureWindow)
+        case omitted(WindowOmission)
+    }
+
+    private func listing(_ entry: Entry, id: UInt32, privacy: WindowPrivacy,
+                         application: (Int32) -> CaptureApplication) -> Listing {
+        guard !privacy.excludedPIDs.contains(entry.pid) else { return .omitted(.excludedApp) }
+        let app = application(entry.pid)
+        guard !privacy.omits(app) else { return .omitted(.excludedApp) }
+        var title = privacy.untitles(app) ? nil : entry.title
+        var site: String?
+        if privacy.browserPIDs.contains(entry.pid) {
+            let page = privacy.pages[id] ?? WindowPage(mode: privacy.unreadBrowserMode, site: nil)
+            guard page.mode != .exclude else { return .omitted(.excludedPage) }
+            if page.mode != .record { title = nil }
+            site = page.site
+        }
+        return .listed(CaptureWindow(windowID: id, title: title, application: app, bounds: entry.bounds, site: site))
     }
 }
 

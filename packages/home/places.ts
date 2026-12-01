@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
-import { addDays, canonical, civilDay, dayBounds, digest, openMemo, sourceName, type DaySettings, type HomeFolder, type Json, type JsonObject, type Memo, type OpenView, type SourceRow, type SourceSelector } from "@lifestreamprotocol/core";
+import { addDays, canonical, civilDay, dayBounds, digest, foldName, openMemo, sourceName, type DaySettings, type HomeFolder, type Json, type JsonObject, type Memo, type OpenView, type SourceRow, type SourceSelector } from "@lifestreamprotocol/core";
 import { googlePlaces } from "@lifestreamprotocol/connect";
 import {
   areaOf, askOrder, asksHome, BURST_UNIT, CAMERA_UNIT, cameraSources, circlesOf, dayPieces, finishPieces, GEOGRAPHY_VERSION, hiddenAt, hiddenRows, labelsFrom, nightsIn, partOf, photographsOf, PHOTOS_FAMILY,
@@ -9,6 +9,7 @@ import {
   unitFocus, visitsOf, WHERE_VERSION, witnessSourcesOf, type DayLay, type Family, type HiddenSpot, type LabelRow, type LaidStay, type Piece, type Place, type PlaceTable, type PresenceArea,
   type HomeAsk, type PresencePiece, type Stayed, type StayPoint, type Summary, type TakenPhoto, type Visits,
 } from "@lifestreamprotocol/families";
+import { clampScore, placeEntityId, threadRankScore, writeEntityDirectory, type EntityDirInput, type EntityReach } from "./directory.js";
 import { jobPaused, type Kind } from "./jobs.js";
 import { damaged, discardPrepared, JOB_WAIT_MS, PEOPLE, PLACES, preparedDirOf, preparedFileOf, readPrepared, writePrepared, type PreparedRead } from "./prepared.js";
 import { PRESENCE_META, type PresenceTables as PresenceRead } from "./presence.js";
@@ -304,12 +305,19 @@ function prepare(folder: HomeFolder, view: OpenView, memo: Memo, dirs: { places:
   const headRows = rows.get("head")!;
   const photoRows: [string, number, string][] = [];
   const photoLists = new Map<string, string>();
+  const rawPlaceDir: { place: Place; area: Area; stays: number; first_ms: number | null; last_ms: number | null }[] = [];
   for (const place of table.places) {
     const at = visits.get(place.slug) ?? [];
     const taken = photosOf(place.slug);
     for (const photo of taken) photoRows.push([place.slug, photo.at_ms, photo.image]);
     photoLists.set(place.slug, `"${digest(taken.map(({ image, at_ms }) => [image, at_ms])).slice("sha256:".length)}"`);
     const { days: onDays, hours, first_ms, last_ms } = visitsOf(at, day).visits;
+    const foundPlace = found.places.get(place.slug)!;
+    const placeArea = area(place);
+    const stayCount = foundPlace.stays > 0 ? foundPlace.stays : at.length;
+    const stayFirstMs = foundPlace.stays > 0 ? foundPlace.first_ms : first_ms;
+    const stayLastMs = foundPlace.stays > 0 ? foundPlace.last_ms : last_ms;
+    rawPlaceDir.push({ place, area: placeArea, stays: stayCount, first_ms: stayFirstMs, last_ms: stayLastMs });
     const nights = nightsIn(at, day);
     const people = new Map<string, { id: string; name: string; photo: NamedPerson["photo"]; days: Set<string> }>();
     let next = taken.length - 1;
@@ -332,14 +340,39 @@ function prepare(folder: HomeFolder, view: OpenView, memo: Memo, dirs: { places:
         people: [...ids].sort(compare),
       };
     }).reverse();
-    headRows.set(place.slug, json({ name: place.name, latitude: place.latitude, longitude: place.longitude, radius_m: place.radius_m, area: area(place) }));
+    headRows.set(place.slug, json({ name: place.name, latitude: place.latitude, longitude: place.longitude, radius_m: place.radius_m, area: placeArea }));
     placeRows.set(place.slug, json({ place: placeEntry(place, table, {
       days: onDays, hours, first_ms, last_ms, visits_count: at.length, nights: nights.length, here: here?.slug === place.slug, ask_home: asksHome(place, at, now, day),
       rhythm: rhythm(at, nights, place.home, day), visits: answered, photos: taken.slice(0, PLACE_PHOTOS), photos_count: taken.length,
       people: [...people.values()].map(({ id, name, photo, days: on }) => ({ id, name, days: on.size, ...(photo === null ? {} : { photo }) }))
         .sort((left, right) => right.days - left.days || compare(left.name, right.name) || compare(left.id, right.id)),
-    }), counts: { stays: found.places.get(place.slug)!.stays, held: held.get(place.slug) ?? 0, home_ask: homeAsk(place, at, now, day) } satisfies PageCounts }));
+    }), counts: { stays: foundPlace.stays, held: held.get(place.slug) ?? 0, home_ask: homeAsk(place, at, now, day) } satisfies PageCounts }));
   }
+
+  let maxPlaceLastMs = 0;
+  for (const item of rawPlaceDir) if (item.last_ms !== null && item.last_ms > maxPlaceLastMs) maxPlaceLastMs = item.last_ms;
+  const placeDirEntries: EntityDirInput[] = rawPlaceDir.map(({ place, area: placeArea, stays: stayCount, first_ms, last_ms }) => {
+    const subtitleParts = [placeArea.city, placeArea.country].filter((each): each is string => each !== null && each !== "");
+    const subtitle = subtitleParts.length > 0 ? subtitleParts.join(", ") : placeArea.region;
+    const reach: EntityReach = stayCount > 0 && first_ms !== null && last_ms !== null
+      ? { stays: [stayCount, civilDay(first_ms, day), civilDay(last_ms, day)] }
+      : {};
+    const aliases = place.home === true && !foldName(place.name).split(/\s+/u).includes("home") ? ["Home"] : [];
+    const lastMs = last_ms ?? 0;
+    return {
+      entity_id: placeEntityId(place.slug),
+      type: "place",
+      is_self: false,
+      name: place.name,
+      subtitle,
+      handles: [],
+      reach,
+      thread_count: 0,
+      last_ms: lastMs,
+      score: clampScore(threadRankScore(lastMs, stayCount, maxPlaceLastMs) + (place.home === true ? 0.5 : 0)),
+      aliases,
+    };
+  });
 
   const yearKeys = new Map<string, { year: string; span: { start_ms: number; end_ms: number }; days: string[]; window: { start_ms: number; end_ms: number } }>();
   for (let year = Number((days[0] ?? today).slice(0, 4)); year <= Number(today.slice(0, 4)); year++) {
@@ -381,10 +414,18 @@ function prepare(folder: HomeFolder, view: OpenView, memo: Memo, dirs: { places:
     ids: [...ids].sort(([left], [right]) => compare(left, right)).map(([id, account]) => ({ id, account })),
   }));
 
-  counts.rows = [...rows.values()].reduce((sum, table) => sum + table.size, 0) + photoRows.length + spotted.length + presenceTables.pieces.length;
+  counts.rows = [...rows.values()].reduce((sum, table) => sum + table.size, 0) + photoRows.length + spotted.length + presenceTables.pieces.length + placeDirEntries.length;
   const own = (db: Database.Database) => {
-    const [photosMoved, spottedMoved, presenceMoved] = [writePhotos(db, photoRows, photoLists), writeSpotted(db, spotted), writePresence(db, presenceTables)];
-    return { written: photosMoved.written + spottedMoved.written + presenceMoved.written, removed: photosMoved.removed + spottedMoved.removed + presenceMoved.removed };
+    const [photosMoved, spottedMoved, presenceMoved, dirMoved] = [
+      writePhotos(db, photoRows, photoLists),
+      writeSpotted(db, spotted),
+      writePresence(db, presenceTables),
+      writeEntityDirectory(db, placeDirEntries, []),
+    ];
+    return {
+      written: photosMoved.written + spottedMoved.written + presenceMoved.written + dirMoved.written,
+      removed: photosMoved.removed + spottedMoved.removed + presenceMoved.removed + dirMoved.removed,
+    };
   };
   phases.to("write");
   const { written, removed, bytes, changed } = writePrepared(folder, file, PLACES, { rows, position, own, meta: { inputs: gate, [CIRCLES]: circlesKey(table), [PRESENCE_META]: presenceTables.version } });

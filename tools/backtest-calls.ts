@@ -3,7 +3,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { holderName } from "../packages/families/callaudio/lines.js";
-import { callRule, holderOf, isQuiet, joins, loudSeconds, silentShare, stretchesOf, THRESHOLDS, type Part, type Stretch, type Verdict } from "../packages/families/callaudio/rule.js";
+import { joins } from "../packages/families/calls/join.js";
+import { callRule, holderOf, isQuiet, loudSeconds, silentShare, stretchesOf, THRESHOLDS, type Part, type Stretch, type Verdict } from "../packages/families/callaudio/rule.js";
 import { readLive, type Live, type LiveCall, type LivePart } from "../packages/families/callaudio/test/live.js";
 import { transcripts, type ModelName } from "./backtest-call-transcripts.js";
 

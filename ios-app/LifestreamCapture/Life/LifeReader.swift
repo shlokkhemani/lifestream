@@ -99,8 +99,8 @@ final class LifeReader: ObservableObject {
         try await ask { try await $0.searchKind(key) }
     }
 
-    func countTable(_ query: HomeLink.CountTableQuery) async throws -> HomeLink.CountTable {
-        try await ask { try await $0.countTable(query) }
+    func trackPage(track: String, artist: String? = nil, cursor: String? = nil) async throws -> HomeLink.Pages.Track {
+        try await ask { try await $0.trackPage(track: track, artist: artist, cursor: cursor) }
     }
 
     func count(_ query: HomeLink.CountQuery) async throws -> HomeLink.Counted {
@@ -111,18 +111,8 @@ final class LifeReader: ObservableObject {
         try await ask { try await $0.describe(refs) }
     }
 
-    func rowFacts(_ ref: String, cursor: String? = nil) async throws -> RowOpened {
-        try await ask { link in
-            switch try await link.read(ref: ref, cursor: cursor) {
-            case .row(let row): .facts(row)
-            default: .gone
-            }
-        }
-    }
-
-    enum RowOpened: Equatable {
-        case facts(HomeLink.Read.Row)
-        case gone
+    func rowFacts(_ ref: String, cursor: String? = nil) async throws -> HomeLink.Pages.OpenedCitation {
+        try await ask { try await $0.citationPage(ref: ref, cursor: cursor).opened }
     }
 
 

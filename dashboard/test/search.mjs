@@ -10,9 +10,7 @@ import {
 import {
   chipChoices, countSpoken, countWords, kindsParams, pageParams, searchChips, seeParams, timeChoices, timeRange, trackParams,
 } from '../public/ui/search/filter-pills.js';
-import {
-  monthsOf, ownRows, playsOf, previewFailed, sittingPage, trackCount, trackFacts, trackPage, wholeCount,
-} from '../public/ui/search/preview.js';
+import { previewFailed, sittingPage, trackFacts, trackPage } from '../public/ui/search/preview.js';
 import { matched } from '../public/ui/kit/index.js';
 import { remembered } from '../public/ui/search/recent-searches.js';
 import { clockFor } from './stand-ins/clock.mjs';
@@ -172,78 +170,42 @@ test('W1: a See all page draws the home\'s rows in its order, its unread above t
 });
 
 test('W2: a track opens its page: plays, a bar a month for twelve months, every play newest first with its day, time and app; exact to the track', () => {
-  assert.deepEqual([...trackParams(RIVERSIDE)], [['of', 'plays'], ['match.track', '=Riverside'], ['match.artist', '=The Quiet Hours'],
-    ['measure', 'times'], ['op', 'sum'], ['by', 'month']]);
-  assert.deepEqual([...trackParams(RIVERSIDE, { month: '2026-11' })].slice(-4),
-    [['by', 'item'], ['order', 'time'], ['from', '2026-11-01'], ['to', '2026-11-30']]);
-  assert.equal(trackParams({ title: 'Home', artist: null }).get('match.artist'), null);
-  assert.deepEqual(trackParams({ title: 'Home', artist: null }).getAll('by'), ['month', 'artist'], 'a track with no artist reads its months by artist too');
-  const months = contract('count-plays-by-month');
-  const november = contract('count-plays-by-item');
-  assert.deepEqual(monthsOf(months).map(each => each.month), ['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06']);
-  const plays = playsOf(november);
-  assert.equal(plays.length, november.rows.length);
-  assert.ok(plays.every((play, at) => at === 0 || play.at <= plays[at - 1].at), 'newest first');
-  const facts = trackFacts({ track: RIVERSIDE, months, pages: [november], oldest: november }, PLAYS_DAY);
+  assert.deepEqual([...trackParams(RIVERSIDE)], [['track', 'Riverside'], ['artist', 'The Quiet Hours']]);
+  assert.deepEqual([...trackParams(RIVERSIDE, 'v2t.next')], [['track', 'Riverside'], ['artist', 'The Quiet Hours'], ['cursor', 'v2t.next']]);
+  assert.deepEqual([...trackParams({ title: 'Home', artist: null })], [['track', 'Home']]);
+  const bars = ['2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']
+    .map(month => ({ month, plays: month === '2026-11' ? 20 : month >= '2026-06' ? 38 : 0 }));
+  const plays = [
+    { id: 'p1', day: '2026-11-14', clock: '20:05', at_ms: Date.parse('2026-11-14T20:05:00Z'), app: 'Music', times: 1 },
+    { id: 'p2', day: '2026-11-10', clock: '09:30', at_ms: Date.parse('2026-11-10T09:30:00Z'), app: null, times: 1 },
+  ];
+  const answer = {
+    position: '1:100',
+    today: PLAYS_DAY,
+    track: RIVERSIDE.title,
+    artist: RIVERSIDE.artist,
+    album: 'Low Tide',
+    total: 212,
+    first_day: '2026-06-03',
+    last_day: '2026-11-14',
+    bars,
+    plays,
+    next: 'v2t.next',
+  };
+  const facts = trackFacts({ track: RIVERSIDE, page: answer, plays: answer.plays, next: answer.next }, PLAYS_DAY);
   assert.equal(facts.plays, 212);
   assert.equal(facts.album, 'Low Tide');
   assert.equal(facts.bars.length, 12);
   assert.equal(facts.bars.at(-1)?.month, '2026-11');
   assert.equal(facts.bars.at(-1)?.n, 20);
-  assert.deepEqual(facts.older, ['2026-10', '2026-09', '2026-08', '2026-07', '2026-06']);
-  const page = trackPage({ track: RIVERSIDE, months, pages: [november], oldest: november }, PLAYS_DAY);
+  assert.equal(facts.more, true);
+  const page = trackPage({ track: RIVERSIDE, page: answer, plays: answer.plays, next: answer.next }, PLAYS_DAY);
   assert.deepEqual(values(page, 'data-search-play'), plays.map(play => play.day));
   assert.equal(values(page, 'data-week-bar').length, 12);
   assert.equal(values(page, 'data-search-earlier').length, 1);
-  assert.equal(values(trackPage({ track: RIVERSIDE, months, pages: [november, november, november, november, november, november],
-    oldest: november }, PLAYS_DAY), 'data-search-earlier').length, 0);
-  assert.equal(values(trackPage({ track: RIVERSIDE, months: null, pages: [], oldest: null }, PLAYS_DAY), 'data-search-play').length, 0);
-});
-
-test('W2: a track with no artist counts only its own plays, as its row groups them, never another artist\'s track of that name', async () => {
-  const months = contract('count-plays-by-month');
-  const november = contract('count-plays-by-item');
-  const home = { title: 'Riverside', artist: null };
-  const byArtist = { ...months, columns: ['month', 'artist', 'n', 'sum', 'missing', 'ref'],
-    rows: months.rows.flatMap((/** @type {any[]} */ row) => [[row[0], null, 5, 5, 0, `${row[4]}a`], [row[0], 'The Quiet Hours', row[1], row[2], 0, row[4]]]) };
-  const own = ownRows(byArtist, home);
-  assert.equal(own.rows.length, months.rows.length);
-  assert.equal(trackFacts({ track: home, months: own, pages: [], oldest: null }, PLAYS_DAY).plays, 5 * months.rows.length);
-  assert.equal(ownRows(byArtist, RIVERSIDE), byArtist, 'a named artist is the home\'s exact match');
-  const artistAt = november.columns.indexOf('artist');
-  const mixed = { ...november, rows: november.rows.map((/** @type {any[]} */ row, /** @type {number} */ at) => at % 2 ? row
-    : row.map((value, column) => column === artistAt ? null : value)) };
-  /** @type {string[]} */
-  const asked = [];
-  const read = async (/** @type {URLSearchParams} */ params) => {
-    asked.push(params.getAll('by').join(','));
-    return mixed;
-  };
-  const plays = await trackCount(read, home, { month: '2026-11' });
-  assert.deepEqual(asked, ['item']);
-  assert.equal(plays.rows.length, Math.ceil(november.rows.length / 2));
-  assert.ok(plays.rows.every((/** @type {any[]} */ row) => row[artistAt] === null));
-  assert.equal((await trackCount(read, home)).rows.length, Math.ceil(november.rows.length / 2));
-  assert.deepEqual(asked.slice(1), ['month,artist']);
-});
-
-test('W2: a track\'s month follows the count\'s next until it is null before it is drawn, so last is the newest play', async () => {
-  const november = contract('count-plays-by-item');
-  const half = Math.ceil(november.rows.length / 2);
-  /** @type {string[]} */
-  const asked = [];
-  const read = async (/** @type {URLSearchParams} */ params) => {
-    asked.push(String(params));
-    if (!params.has('cursor')) return { ...november, rows: november.rows.slice(0, half), next: 'cursor:count:2' };
-    return { ...november, rows: november.rows.slice(half), next: null };
-  };
-  const whole = await wholeCount(read, trackParams({ title: 'Riverside', artist: null }, { month: '2026-11' }));
-  assert.deepEqual(asked.slice(1), ['cursor=cursor%3Acount%3A2']);
-  assert.deepEqual([whole.rows, whole.next], [november.rows, null]);
-  const months = contract('count-plays-by-month');
-  const facts = trackFacts({ track: RIVERSIDE, months, pages: [whole], oldest: whole }, PLAYS_DAY);
-  assert.equal(facts.list.length, november.rows.length);
-  assert.equal(facts.list[0].at, playsOf(november)[0].at, 'the newest play of the whole month');
+  assert.equal(values(trackPage({ track: RIVERSIDE, page: { ...answer, next: null }, plays: answer.plays, next: null }, PLAYS_DAY),
+    'data-search-earlier').length, 0);
+  assert.equal(values(trackPage({ track: RIVERSIDE, page: null, plays: [], next: null }, PLAYS_DAY), 'data-search-play').length, 0);
 });
 
 test('W2: a sitting opens the home\'s summary, its said words and its windows, each window opening the focus the home gave it', () => {

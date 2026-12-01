@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   askAnswer, askFound, askLevel, askPick, askQuestion, askStarters, askSteps, askTurn, composer, composerAttach, closed, findRow, icon, setIcons, thoughtFor,
 } from '../public/ui/kit/index.js';
+import { citedIn } from '../public/ui/kit/ask.js';
 import { Marked } from 'marked';
 
 setIcons(JSON.parse(readFileSync(new URL('../../design/icons.json', import.meta.url), 'utf8')));
@@ -290,4 +291,81 @@ test('P10: a voice note cited is its own bar under its paragraph, after the para
   assert.match(question, /This voice note didn’t play\./u);
   assert.doesNotMatch(askQuestion('', { voice: { seconds: 7, levels: [0.4], words: null } }), /\sdata-voice=|didn’t play/u,
     'a note not yet sent drawn as a bar that plays');
+});
+
+test('P11: v2 typed handles and legacy r handles render mixed pills, ignore code spans, hold back incomplete tails, strip Sources, and preserve seen spans', () => {
+  const marked = new Marked({ gfm: true, breaks: true });
+  const draw = {
+    markdown: (/** @type {string} */ text) => /** @type {string} */ (marked.parse(text)), year: '2026',
+    cite: (/** @type {string} */ handle, /** @type {number} */ n) => ({ 'data-cite': `${handle} ${n}` }),
+  };
+  const refs = {
+    p0: { title: 'You' },
+    p1: { title: 'Person A' },
+    c4: { title: 'Example Group' },
+    l2: { title: 'Example Cafe' },
+    i12: { day: '2026-11-18', title: 'Flight confirmation' },
+    w5: { day: '2026-11-18', title: 'Example Browser' },
+    g0: { title: 'Total payments' },
+    g2: { title: 'Example Air' },
+    r1: { day: '2026-11-10', title: 'Legacy note' },
+    r2: { day: '2026-11-10', title: 'Legacy photo', image: 'photo-2' },
+  };
+  const mixed = 'Booked [i12, w5] for [p0], [g0, g2], [p1, c4, g0], [l2], and [r1, r2].';
+  assert.deepEqual(citedIn(mixed), ['i12', 'w5', 'p0', 'g0', 'g2', 'p1', 'c4', 'g0', 'l2', 'r1', 'r2']);
+  const html = askAnswer({ text: mixed, refs }, draw);
+  assert.deepEqual([...html.matchAll(/data-cite="([^"]*)"/gu)].map(([, pair]) => pair), [
+    'i12 1', 'w5 2', 'p0 3', 'g0 4', 'g2 5', 'p1 6', 'c4 7', 'g0 4', 'l2 8', 'r1 9', 'r2 10', 'r2 10',
+  ]);
+  assert.match(html, /class="ck-pics is-one"/u);
+
+  const invalid = 'Ignore [i0], [w0], [x5], and [p01].';
+  assert.deepEqual(citedIn(invalid), []);
+  assert.doesNotMatch(askAnswer({ text: invalid, refs: null }, draw), /ck-cite/u);
+
+  const code = 'Use `[i12]` inline.\n\n```\n[i12, w5]\n```';
+  assert.deepEqual(citedIn(code), []);
+  const codeHtml = askAnswer({ text: code, refs }, draw);
+  assert.doesNotMatch(codeHtml, /ck-cite/u);
+  assert.match(codeHtml, /<code><span class="ck-answer__w">\[i12\]<\/span><\/code>/u);
+  assert.match(codeHtml, /<pre><code><span class="ck-answer__w">\[i12,<\/span> <span class="ck-answer__w">w5\]<\/span>/u);
+
+  for (const tail of ['See [i12, w', 'See [p0, g', 'See [i12,', 'See [r', 'See [']) {
+    assert.deepEqual(citedIn(tail), [], tail);
+    const held = askAnswer({ text: tail, refs: null, paced: true }, draw);
+    assert.doesNotMatch(held, /\[i12|\[p0|\[r|\[</u, tail);
+  }
+  for (const literal of ['See [info', 'See [i0', 'See [p01']) {
+    const kept = askAnswer({ text: literal, refs: null, paced: true }, draw);
+    assert.match(kept, new RegExp(literal.slice(4).replace('[', '\\['), 'u'), literal);
+  }
+
+  const withSources = 'Booked it [i12, w5].\n\nSources: [i12, w5]';
+  const stripped = askAnswer({ text: withSources, refs }, draw);
+  assert.doesNotMatch(stripped, /Sources:/u);
+  assert.match(stripped, /data-ck-answer-copy="Booked it\."/u);
+  assert.deepEqual([...stripped.matchAll(/data-cite="([^"]*)"/gu)].map(([, pair]) => pair), ['i12 1', 'w5 2']);
+
+  const uncitedSources = 'Booked it.\n\nSources: [i12, w5]';
+  const keptSources = askAnswer({ text: uncitedSources, refs }, draw);
+  assert.doesNotMatch(keptSources, /Sources:/u);
+  assert.deepEqual([...keptSources.matchAll(/data-cite="([^"]*)"/gu)].map(([, pair]) => pair), ['i12 1', 'w5 2']);
+
+  const seenText = 'Person A booked [i12, w5] with Person B [p0] and [g0, g2] or [r1, r2].\n\nSources: [i12, w5]';
+  let from = 0;
+  const spans = [['Person A', '[[Person 1]]'], ['Person B', '[[Person 2]]']].map(([label, placeholder]) => {
+    const start = seenText.indexOf(label, from);
+    from = start + label.length;
+    return { start, end: from, placeholder };
+  });
+  const plain = askAnswer({ text: seenText, refs }, draw);
+  const shown = askAnswer({ text: seenText, refs, seen: spans }, draw);
+  /** @param {string} markup */
+  const words = markup => markup.replace(/<div class="ck-copy[\s\S]*$/u, '').replace(/<span class="ck-seen__said[\s\S]*?(?=<span class="ck-seen__run")/gu, '')
+    .replace(/<[^>]*>/gu, '');
+  assert.equal(words(shown), words(plain));
+  assert.match(shown, /class="ck-seen-eye"/u);
+  const said = [...shown.matchAll(/class="ck-seen ck-seen--(\w+)[^"]*" data-said="([^"]*)"/gu)].map(([, kind, each]) => `${kind} ${each}`);
+  assert.deepEqual(said, ['held [[Person 1]]', 'cite [i12, w5]', 'held [[Person 2]]', 'cite [p0]', 'cite [g0, g2]', 'cite [r1, r2]']);
+  assert.match(shown, /data-ck-answer-copy="Person A booked with Person B and or\."/u);
 });

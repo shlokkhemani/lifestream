@@ -32,6 +32,12 @@ export interface Change {
   after?: Version;
 }
 
+export interface Replicas {
+  records: RecordRef[];
+  items: string[];
+  also?: { family: string; thing: string }[];
+}
+
 export interface Touched {
   unit: string;
   previous?: string;
@@ -64,6 +70,13 @@ export interface Labels {
   provider?(id: string, network?: string): ProviderLabel | undefined;
   mine(camera: string, at_ms: number): boolean;
   quiet(network: string, chat: string, day: string): boolean;
+  owner?(network: string): readonly string[];
+  chat?(network: string, chat: string): ChatLabel | undefined;
+}
+
+export interface ChatLabel {
+  shown?: string;
+  spelled?: string[];
 }
 
 export interface PlaceLabel { slug: string; name: string; latitude: number; longitude: number; radius_m: number }
@@ -298,7 +311,7 @@ export function made(makers: Makers, fed: Fed): Family[] {
 export function fedNone(): Fed {
   return {
     messages: [], mail: [], ai: [], calls: [], callaudio: [], calendar: [], notes: [], listening: [], health: [], money: [], photos: [], physical: [],
-    web: [], voice: [], phone: [], screen: [], labels: [], line: [],
+    web: [], voice: [], phone: [], screen: [], social: [], labels: [], line: [],
   };
 }
 
@@ -312,13 +325,14 @@ export interface Family {
   days(extract: ExtractRow, settings: DaySettings): string[];
   plan?(extract: ExtractRow, answered: ReadonlyMap<string, Reply>, given_up?: ReadonlySet<string>): Plan;
   prompts?: Readonly<Record<string, Prompt>>;
+  told?: readonly string[];
   readers?: Readonly<Record<string, (value: Json) => string | null>>;
   works?: Readonly<Record<string, SourceSelector>>;
   readThrough?(move: ReadThroughMove, view: View): string[];
   items?(extract: ExtractRow): { item: string; prompt: string }[];
   day(input: DayInput): DayProjection;
   collections?: Readonly<Record<string, Collection>>;
-  replicas?(thing: string, view: View, labels: Labels): { records: RecordRef[]; items: string[] };
+  replicas?(thing: string, view: View, labels: Labels): Replicas;
   adapters?: readonly Given[];
   borrowed?: Partial<Fed>;
   text?: FamilyText;

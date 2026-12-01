@@ -1,4 +1,5 @@
 import type { CallAudioPart } from "@lifestreamprotocol/core";
+import { joins, overlapOf, type Span } from "../calls/join.js";
 
 export const THRESHOLDS = {
   LOUD_DBFS: -45,
@@ -23,11 +24,6 @@ export const THRESHOLDS = {
 export interface Part extends CallAudioPart {
   readonly kind: string;
   readonly key: string;
-}
-
-export interface Span {
-  readonly start_ms: number;
-  readonly end_ms: number;
 }
 
 export interface Stretch extends Span {
@@ -169,8 +165,6 @@ function cut(chain: readonly Part[]): Piece[] {
   return pieces.map((piece) => pieceOf(piece.parts));
 }
 
-const overlapOf = (left: Span, right: Span): number => Math.min(left.end_ms, right.end_ms) - Math.max(left.start_ms, right.start_ms);
-
 function talksOf(piece: Piece): Stretch[] {
   const windows = new Grid(piece).twoWayWindows();
   const anchors = [...windows, ...piece.parts.filter((part) => part.loudness === null)].sort((a, b) => a.start_ms - b.start_ms);
@@ -219,11 +213,6 @@ export function closesAt(end_ms: number, stopped: boolean): number {
 
 export function isOpen(stretch: Stretch, read_through_ms: number | null): boolean {
   return read_through_ms === null || read_through_ms <= closesAt(stretch.end_ms, stoppedAt(stretch) !== null);
-}
-
-export function joins(stretch: Span, call: Span): boolean {
-  const overlap = overlapOf(stretch, call);
-  return overlap > 0 && overlap * 2 >= stretch.end_ms - stretch.start_ms && overlap * 2 >= call.end_ms - call.start_ms;
 }
 
 export interface Recording {

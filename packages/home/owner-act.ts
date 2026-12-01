@@ -80,7 +80,7 @@ export function single(kind: string, statement: Statement | null, id: string): D
   return { kind, statements: statement === null ? [] : [statement], blobs: new Map(), id, undoable: false };
 }
 
-function writerFailed(error: unknown): never {
+export function writerFailed(error: unknown): never {
   if (error instanceof Refusal || storageError(error)) throw error;
   if (outOfRoom(error)) refuse(503, "DISK_LOW", "Lifestream's disk is full: free some space, then try again.", RETRY_FULL_S);
   return refuse(500, "WRITER_FAILED", `Lifestream could not save this: ${errorText(error)}`);
@@ -409,7 +409,7 @@ function readerOf(host: WriterHost, source: SourceRow | undefined, of: OwnerProd
   return reader !== undefined && "statements" in reader ? reader as OwnerReader : READERS[of];
 }
 
-function rowsOf(delivery: Delivery, bytes: (file: DeliveryFile) => Buffer, kinds: Readonly<Record<string, StatementKind>>): ReaderOutput[] {
+export function rowsOf(delivery: Delivery, bytes: (file: DeliveryFile) => Buffer, kinds: Readonly<Record<string, StatementKind>>): ReaderOutput[] {
   let rows: ReaderOutput[];
   try {
     rows = readStatements(delivery, bytes, kinds);
@@ -426,7 +426,7 @@ function gone(path: string): never {
   throw new Error(`${path} is not in the inbox`);
 }
 
-function unseal(folder: HomeFolder, directory: string): void {
+export function unseal(folder: HomeFolder, directory: string): void {
   manifestOf(folder, directory).remove();
   removeDelivery(folder, directory);
 }

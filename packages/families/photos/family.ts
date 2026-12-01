@@ -252,11 +252,11 @@ function photosOver(options: PhotosOptions, routes: PhotoRoutes, given: readonly
       const files = new Set<string>();
       for (const photo of joined) {
         for (const { copy } of photo.copies) {
-          for (const record of copy.records) records.set(`${record.source}\0${record.key}`, record);
+          for (const record of copy.records) records.set(`${record.source}\0${record.kind}\0${record.key}`, record);
           for (const sha256 of copy.files) files.add(sha256);
         }
       }
-      for (const sha256 of files) for (const record of photoRecords(view, routes, sha256)) records.set(`${record.source}\0${record.key}`, record);
+      for (const sha256 of files) for (const record of photoRecords(view, routes, sha256)) records.set(`${record.source}\0${record.kind}\0${record.key}`, record);
       const taken = [...records.values()];
       if (taken.length === 0) return { records: [], items: [] };
       const labelers = [...files].flatMap((sha256) => labelerRecordsOf(view, sha256, taken));
@@ -376,6 +376,10 @@ function itemOf(joined: Joined, shown: File | null): string {
   if (shown !== null) return `photo:${shown.sha256}`;
   const cloud = joined.copies.find(({ copy, rung }) => rung <= 2 && copy.cloud !== null)?.copy.cloud;
   return cloud === undefined || cloud === null ? `photo:${photoId(joined.placer)}` : `photo:apple:${cloud}`;
+}
+
+export function photoThing(record: Pick<RecordRef, "source" | "key">): string {
+  return `photo:${record.source}/${record.key}`;
 }
 
 function copiesOfItem(view: View, routes: PhotoRoutes, thing: string): Copy[] {

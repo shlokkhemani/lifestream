@@ -10,11 +10,13 @@ export { HANDLE };
 /**
  * @typedef {import('./door.mjs').Door} Door
  * @typedef {{ from: string, to: string }} Span
- * @typedef {{ json: Record<string, unknown>, images?: { data: string, mimeType: string }[], links?: string[], found?: number | string, span?: Span }} Routed
- * @typedef {{ name: string, description: string, inputSchema: any, annotations?: any, run: (args: any, context: any) => Promise<any>, route?: string, wrapped?: (args: any) => boolean, keepsUnknown?: boolean, writes?: boolean | ((args: any) => boolean), fixed?: boolean, asWritten?: boolean }} Tool
+ * @typedef {{ json: Record<string, unknown>, images?: { data: string, mimeType: string }[], links?: string[], found?: number | string, span?: Span, pending?: boolean }} Routed
+ * @typedef {{ text: string, images?: { data: string, mimeType: string }[], links?: string[], found?: number | string, span?: Span, pending?: boolean, cited?: Cited[], cacheable?: boolean }} RoutedText
+ * @typedef {Routed | RoutedText} RoutedAnswer
+ * @typedef {{ name: string, description: string, inputSchema?: any, jsonSchema?: Record<string, unknown>, annotations?: any, run: (args: any, context: any) => Promise<any>, route?: string, wrapped?: (args: any) => boolean, keepsUnknown?: boolean, writes?: boolean | ((args: any) => boolean), fixed?: boolean, asWritten?: boolean }} Tool
  * @typedef {{ table: string, to?: string, agent: boolean, shown?: () => string[], showed?: (words: string) => void, epoch?: number | null, ready?: (line: string, door: Door) => Promise<void> }} Under
  * @typedef {{ handle: string, title?: string }} Cited
- * @typedef {{ text: string, images: { data: string, mimeType: string }[], links: string[], found?: number | string, span?: Span, cited: Cited[] }} Run
+ * @typedef {{ text: string, images: { data: string, mimeType: string }[], links: string[], found?: number | string, span?: Span, pending?: boolean, cited: Cited[], cacheable?: boolean }} Run
  * @typedef {import('./pieces.mjs').Mark & { placeholder: string }} Placing
  * @typedef {{ text: string, marks: Placing[], unknown: string[], refs: { handle: string, ref: unknown }[], citations?: Record<string, import('./ask/conversations.mjs').Citation> }} Restored
  * @typedef {{ start: number, end: number, placeholder: string }} Placed
@@ -30,35 +32,85 @@ const TRIES = 3;
 export const AGENT = 'agent';
 
 const PLACEHOLDERS = /\[\[[^[\]\n]*\]\]/gu;
+const WORD = /[\p{L}\p{N}\p{Co}]+/gu;
+const DATA_URL = /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[^,\s]+)*;base64,/iu;
+const INLINE_DATA_URL = /data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[^,\s]+)*;base64,[A-Za-z0-9+/=]+/giu;
+const HAS_DATA_URL = /data:[a-z0-9.+-]+\//iu;
 
-/** @type {Record<string, string[]>} */
-const ECHOES = JSON.parse(readFileSync(new URL('../../packages/home/contract/echoes.json', import.meta.url), 'utf8'));
+/** @type {Record<string, string[][]>} */
+const ECHOES = Object.fromEntries(
+  Object.entries(/** @type {Record<string, string[]>} */ (JSON.parse(readFileSync(new URL('../../packages/home/contract/echoes.json', import.meta.url), 'utf8'))))
+    .map(([path, paths]) => [path, paths.map(each => each.split('.').map(part => part.replace(/\[\]$/u, '')))])
+);
+const V2_ECHOES = /** @type {const} */ ([
+  ['query'],
+  ['not_searched'],
+  ['scope_label'],
+  ['next_cursor'],
+  ['prev_cursor'],
+  ['images_next_cursor'],
+  ['cursor'],
+  ['op_spec'],
+  ['window_label'],
+  ['sections', 'label'],
+  ['blocks', 'scope_label'],
+  ['blocks', 'next_cursor'],
+  ['blocks', 'prev_cursor'],
+  ['records', 'next_cursor'],
+  ['records', 'images_next_cursor'],
+]);
 
-/** @param {string} text */
-const wordsOf = text => [...text.matchAll(/[\p{L}\p{N}\p{Co}]+/gu)].map(([word]) => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+/**
+ * @param {string} text
+ * @param {Set<string>} words
+ */
+function addWords(text, words) {
+  if (DATA_URL.test(text)) return;
+  const cleaned = HAS_DATA_URL.test(text) ? text.replace(INLINE_DATA_URL, ' ') : text;
+  for (const [word] of cleaned.replace(PLACEHOLDERS, ' ').matchAll(WORD)) {
+    words.add(word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+  }
+}
 
-/** @param {unknown} value @param {boolean} [keys] @returns {string[]} */
-const stringsIn = (value, keys = false) => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(each => stringsIn(each, keys))
-  : value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([key, each]) => [...(keys ? [key] : []), ...stringsIn(each, keys)]) : []);
+/**
+ * @param {unknown} value
+ * @param {Set<string>} words
+ * @param {readonly (readonly string[])[]} [echoes]
+ * @param {boolean} [includeKeys]
+ */
+function collectWords(value, words, echoes = [], includeKeys = true) {
+  if (typeof value === 'string') {
+    addWords(value, words);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const each of value) collectWords(each, words, echoes, includeKeys);
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const [key, inner] of Object.entries(value)) {
+    if (echoes.some(path => path.length === 1 && path[0] === key)) continue;
+    if (includeKeys) addWords(key, words);
+    const next = echoes.length === 0 ? echoes : echoes.filter(path => path[0] === key && path.length > 1).map(path => path.slice(1));
+    collectWords(inner, words, next, includeKeys);
+  }
+}
 
-/** @param {unknown} value */
-const wordsShown = value => [...new Set(stringsIn(value, true).flatMap(text => wordsOf(text.replace(PLACEHOLDERS, ' '))))];
-
-/** @param {unknown} value @param {string} path */
-const unsaid = (value, path) => {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
-  const [head = '', ...rest] = path.split('.');
-  const name = head.replace(/\[\]$/u, '');
-  if (rest.length === 0) return void delete /** @type {Record<string, unknown>} */ (value)[name];
-  const inner = /** @type {Record<string, unknown>} */ (value)[name];
-  for (const each of Array.isArray(inner) ? inner : [inner]) unsaid(each, rest.join('.'));
-};
+/**
+ * @param {string} path
+ * @param {unknown} answer
+ * @param {Set<string>} words
+ */
+function collectShownBy(path, answer, words) {
+  collectWords(answer, words, ECHOES[path] ?? []);
+}
 
 /** @param {string} path @param {unknown} answer @returns {string[]} */
 export function shownBy(path, answer) {
-  const said = structuredClone(answer);
-  for (const echo of ECHOES[path]) unsaid(said, echo);
-  return wordsShown(said);
+  /** @type {Set<string>} */
+  const words = new Set();
+  collectShownBy(path, answer, words);
+  return [...words];
 }
 
 /** @param {string} text */
@@ -142,9 +194,12 @@ export function openWrapper(under) {
    * @returns {Promise<any>}
    */
   const route = async (door, path, args) => {
+    const body = path.startsWith('/v2/')
+      ? (under.agent ? args : { args, to: under.to, shown: under.shown?.() ?? [] })
+      : { args, to: under.to ?? AGENT, shown: under.shown?.() ?? [] };
     for (;;) {
       try {
-        return await (under.agent ? door : door.forModel(under.table.slice('chat:'.length))).post(path, { args, to: under.to ?? AGENT, shown: under.shown?.() ?? [] });
+        return await (under.agent ? door : door.forModel(under.table.slice('chat:'.length))).post(path, body);
       } catch (error) {
         if (error instanceof ToolError && !(error instanceof DoorRefusal) && error.message === GONE) throw new HidingFailed(NOT_ANSWERING);
         if (!(error instanceof DoorRefusal) || error.status !== 503 || error.code !== 'HIDE_NOT_READY') throw error;
@@ -216,7 +271,7 @@ export function openWrapper(under) {
     const back = tool.asWritten === true ? { args, epoch: null } : await restore(tool, args, context.door);
     context.restored?.(back.args);
     try {
-      return { answer: await tool.run(back.args, { ...context, written: args }), failed: null, epoch: back.epoch };
+      return { answer: await tool.run(back.args, { ...context, written: args, scope: under.table, epoch: back.epoch ?? epoch, currentEpoch: () => epoch }), failed: null, epoch: back.epoch };
     } catch (error) {
       if (!(error instanceof ToolError) || error instanceof HidingFailed) throw error;
       return { answer: error.message, failed: error, epoch: back.epoch };
@@ -227,24 +282,48 @@ export function openWrapper(under) {
    * @param {Tool} tool
    * @param {Record<string, unknown>} args
    * @param {Record<string, unknown> & { door: Door }} context
-   * @returns {Promise<{ run: Run, shown: string[] }>}
+   * @returns {Promise<{ run: Run, shown: Set<string> }>}
    */
   const routed = async (tool, args, context) => {
     const { door } = context;
-    /** @type {string[]} */
-    const shown = [];
+    /** @type {Set<string>} */
+    const shown = new Set();
     let outside = false;
-    /** @type {Routed} */
+    /** @type {RoutedAnswer} */
     const answer = await tool.run(args, { ...context, read: async (/** @type {string} */ path, /** @type {Record<string, unknown>} */ given) => {
       const read = await route(door, path, given);
-      if (read?.outside === true) outside = true;
-      if (under.showed !== undefined) shown.push(...shownBy(path, read));
+      if (!path.startsWith('/v2/') && read?.outside === true) outside = true;
+      if (under.showed !== undefined) {
+        if (path.startsWith('/v2/')) {
+          if (read?.data !== undefined && read.data !== null) collectWords(read.data, shown, V2_ECHOES, false);
+          else if (typeof read?.text === 'string') {
+            const newline = read.text.indexOf('\n');
+            if (newline >= 0) addWords(read.text.slice(newline + 1), shown);
+          }
+        } else collectShownBy(path, read, shown);
+      }
       return read;
     } });
+    if ('text' in answer) {
+      return {
+        run: {
+          text: answer.text,
+          images: answer.images ?? [],
+          links: answer.links ?? [],
+          ...(answer.found === undefined ? {} : { found: answer.found }),
+          ...(answer.span === undefined ? {} : { span: answer.span }),
+          ...(answer.pending === true ? { pending: true } : {}),
+          ...(answer.cacheable === true ? { cacheable: true } : {}),
+          cited: answer.cited ?? [],
+        },
+        shown,
+      };
+    }
     return {
       run: {
         text: noticed(JSON.stringify(answer.json), outside), images: answer.images ?? [], links: answer.links ?? [],
-        ...(answer.found === undefined ? {} : { found: answer.found }), ...(answer.span === undefined ? {} : { span: answer.span }), cited: citedIn(answer.json),
+        ...(answer.found === undefined ? {} : { found: answer.found }), ...(answer.span === undefined ? {} : { span: answer.span }),
+        ...(answer.pending === true ? { pending: true } : {}), cited: citedIn(answer.json),
       },
       shown,
     };
@@ -269,7 +348,7 @@ export function openWrapper(under) {
      */
     async run(tool, args, context) {
       const { run, shown } = tool.route !== undefined && tool.wrapped?.(args) !== true ? await routed(tool, args, context) : await wrappedRun(tool, args, context);
-      if (under.showed !== undefined && shown.length > 0) under.showed([...new Set(shown)].join(' '));
+      if (under.showed !== undefined && shown.size > 0) under.showed([...shown].join(' '));
       return run;
     },
 
@@ -329,7 +408,7 @@ export function openWrapper(under) {
    * @param {Tool} tool
    * @param {Record<string, unknown>} args
    * @param {{ door: Door, seen?: (url: string) => boolean, outbound?: (link: string) => Promise<void>, restored?: (args: Record<string, unknown>) => void }} context
-   * @returns {Promise<{ run: Run, shown: string[] }>}
+   * @returns {Promise<{ run: Run, shown: Set<string> }>}
    */
   async function wrappedRun(tool, args, context) {
     const { door } = context;
@@ -341,7 +420,10 @@ export function openWrapper(under) {
         if (ran === null || !writes) ran = await answered(tool, args, context);
         const out = tool.fixed === true ? { text: String(ran.answer), images: [], links: [], cited: [] } : await hideAnswer(ran.answer, door, { what: 'read', tool: tool.name }, ran.epoch);
         if (ran.failed !== null) throw Object.assign(new ToolError(out.text), { noted: ran.failed });
-        return { run: out, shown: under.showed === undefined ? [] : wordsShown(parsed(out.text)) };
+        /** @type {Set<string>} */
+        const shown = new Set();
+        if (under.showed !== undefined) collectWords(parsed(out.text), shown);
+        return { run: out, shown };
       } catch (error) {
         if (!(error instanceof Erased)) throw error;
         if (tries === TRIES) throw new HidingFailed(HIDE_FAILED);

@@ -99,7 +99,7 @@ export const STORE_ROLES: readonly Row[] = [
   { tree: "folder", pattern: /^home\.db$/u, reason: "the record" },
   { tree: "folder", pattern: /^replies\/replies\.db$/u, reason: "the model ledger" },
   { tree: "folder", pattern: /^door\/(stated|custody)\.db$/u, reason: "the door's caches" },
-  { tree: "machine", pattern: /^search\/[^/]+\/(index|screen|screen\.building)\.db$/u, reason: "the search and screen indexes" },
+  { tree: "machine", pattern: /^search\/[^/]+\/(index|index-v2|screen|screen-v2|(index-v2|screen|screen-v2)\.building)\.db$/u, reason: "the search and screen indexes" },
   { tree: "machine", pattern: /^privacy\/[^/]+\/marks\.db$/u, reason: "hiding's marks" },
   { tree: "machine", pattern: /^(places|people)\/[^/]+\/(places|people|memo)\.db$/u, reason: "the prepared places and people" },
   { tree: "machine", pattern: /^faces\/[^/]+\/memo\.db$/u, reason: "the faces memo" },

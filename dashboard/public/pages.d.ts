@@ -1036,6 +1036,19 @@ export interface Need {
   about: string | null;
 }
 
+export type OpenedCitation =
+  | {
+    kind: "facts";
+    n: number;
+    now: number | null;
+    columns: string[];
+    rows: string[][];
+    next: string | null;
+  }
+  | {
+    kind: "gone";
+  };
+
 export type Opens =
   | {
     page: "days";
@@ -1504,6 +1517,20 @@ export interface Tile {
   live: boolean;
 }
 
+export interface TrackBar {
+  month: string;
+  plays: number;
+}
+
+export interface TrackPlay {
+  id: string;
+  day: string;
+  clock: string;
+  at_ms: number;
+  app: string | null;
+  times: number;
+}
+
 export interface TripDay {
   day: string;
   line: string;
@@ -1855,6 +1882,26 @@ export interface SearchKind {
   nothing: string | null;
 }
 
+export interface Track {
+  position: string;
+  today: string;
+  track: string;
+  artist: string | null;
+  album: string | null;
+  total: number;
+  first_day: string | null;
+  last_day: string | null;
+  bars: TrackBar[];
+  plays: TrackPlay[];
+  next: string | null;
+}
+
+export interface Citation {
+  position: string;
+  today: string;
+  opened: OpenedCitation;
+}
+
 export interface Places {
   position: string;
   today: string;
@@ -2105,6 +2152,8 @@ export interface Pages {
   agentGuides: AgentGuides;
   search: Search;
   searchKind: SearchKind;
+  track: Track;
+  citation: Citation;
   places: Places;
   place: Place;
   placeEdit: PlaceEdit;

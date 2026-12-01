@@ -12,6 +12,12 @@ export const CHAT_PHOTOS: Work = {
   about: "A model describes the photos in your chats, so they read as text in your days and in search.",
 };
 
+/** A model describes the person's photos on a social network, so they read as text in the days and in search. */
+export const SOCIAL_PHOTOS: Work = {
+  label: "Photo descriptions", kind: "pictures", noun: ["photo", "photos"],
+  about: "A model describes your photos here, so they read as text in your days and in search.",
+};
+
 /** A model transcribes the voice notes sent in chats. */
 export const CHAT_VOICE: Work = {
   label: "Voice note transcripts", kind: "audio", noun: ["voice note", "voice notes"],

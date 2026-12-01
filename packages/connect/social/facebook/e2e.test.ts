@@ -1,16 +1,20 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse, type Json, type JsonObject } from "@lifestreamprotocol/core";
 import { artifact, collect, counts, deliver, openTestHome, type Head, type TestHome } from "../../test/drive.js";
+import { accountsNamed } from "../../shared/import-account.js";
+import { listed } from "../../shared/members.js";
 import { Refused } from "../../shared/refused.js";
 import { extracted, metaJson, zipOf } from "../meta/test/fixtures.js";
 import { facebook } from "./reader.js";
 import { EXPORTED_AT, exportMembers, LATER_AT, MEDIA, PROFILE, profile, SOURCE, THREAD_B } from "./test/fixtures.js";
 
-const GOLDEN = parse(readFileSync(new URL("./test/golden.json", import.meta.url), "utf8")) as unknown as Summary[];
-
 type Summary = [kind: string, key: string, start_ms: number | null, precision: string | null];
+
+const GOLDEN_FILE = new URL("./test/golden.json", import.meta.url);
+const readGolden = (): Summary[] => parse(readFileSync(GOLDEN_FILE, "utf8")) as unknown as Summary[];
+let GOLDEN = readGolden();
 
 const summary = (heads: Head[]): Summary[] => heads.map((head) => [head.kind, head.key, head.start_ms, head.time?.precision ?? null]);
 const sha = (bytes: Buffer): string => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -30,6 +34,10 @@ describe("facebook export: each of these is impossible", () => {
     const files = { "facebook-person.a.zip": zipOf(home.dir, exportMembers(), "facebook-person.a.zip") };
     const landed = await home.land(facebook, deliver(home, SOURCE, files, facts));
     const heads = home.heads(SOURCE);
+    if (process.env.LIFESTREAM_UPDATE_GOLDEN === "1") {
+      writeFileSync(GOLDEN_FILE, `[\n${summary(heads).map((row) => `  ${JSON.stringify(row)}`).join(",\n")}\n]\n`);
+      GOLDEN = readGolden();
+    }
     expect(summary(heads)).toEqual(GOLDEN);
     expect(landed).toMatchObject({ new: GOLDEN.length, refused: 0, gone: 0 });
 
@@ -86,12 +94,27 @@ describe("facebook export: each of these is impossible", () => {
     const land = (source: string, files: Record<string, Buffer>) => home.land(facebook, deliver(home, source, files, facts)).then(() => undefined, (thrown: unknown) => thrown as Error);
     const error = await land("facebook:person.b:export", members);
     expect(error).toBeInstanceOf(Refused);
-    expect(error!.message).toMatch(/the export is person\.a's, and the source is person\.b's/u);
+    expect(error!.message).toBe("This Facebook export is person.a's, not person.b's, so none of it is filed under person.b.");
     expect(home.heads("facebook:person.b:export")).toEqual([]);
     const numbered = { ...members, [PROFILE]: profile(undefined, "https://www.facebook.com/profile.php?id=100000000000009") };
     expect(await land("facebook:100000000000009:export", numbered)).toBeUndefined();
-    expect((await land(SOURCE, numbered))!.message).toMatch(/the export is 100000000000009's, and the source is person\.a's/u);
+    expect((await land(SOURCE, numbered))!.message).toMatch(/^This Facebook export is 100000000000009's, not person\.a's/u);
     expect((await land(SOURCE, { ...members, [PROFILE]: metaJson({ profile_v2: {} }) }))!.message).toMatch(/names no account/u);
+  });
+
+  it("the import's account rule names another profile than the reader checks, or a part of a split export without the profile lands under another account than its import's, or outside an import", async () => {
+    const home = openTestHome();
+    const zip = zipOf(home.dir, exportMembers(), "facebook-person.a-2026-12-01-AbCd.zip");
+    const { found } = await listed(deliver(home, "upload:local:test", { "facebook-person.a-2026-12-01-AbCd.zip": zip }, {}, 0), home.blobs, (members) => accountsNamed(members, facebook.account!));
+    expect(found).toEqual({ named: ["person.a"] });
+    const { [PROFILE]: _profile, ...part } = exportMembers();
+    const files = { "part-2.zip": zipOf(home.dir, part, "part-2.zip") };
+    const alone = await home.land(facebook, deliver(home, SOURCE, files, facts)).then(() => undefined, (thrown: unknown) => thrown as Error);
+    expect(alone!.message).toBe("This Facebook export has no personal_information/profile_information/profile_information.json, so whose it is can't be checked.");
+    const landed = await home.land(facebook, deliver(home, SOURCE, files, { ...facts, import: { kind: "facebook", id: "import-0001" }, account: "person.a" }));
+    expect(landed).toMatchObject({ new: GOLDEN.length, refused: 0 });
+    expect(summary(home.heads(SOURCE))).toEqual(GOLDEN);
+    artifact(home.dir, "parts.json", { landed: counts(landed), alone: alone!.message });
   });
 
   it("a malformed file or message refuses more than itself", async () => {

@@ -37,7 +37,7 @@ async function tracedOn(machine, more = {}) {
   const traces = [];
   const ask = { ...askOn(machine, { door: doorway.url, now: homeClock, log: () => undefined }), conversations: openMemoryConversations(), titles: false,
     trace: (/** @type {unknown} */ each) => void traces.push(each), ...more };
-  const handler = createHandler({ door: doorway.url, ask, log: () => undefined });
+  const handler = createHandler({ door: doorway.url, ask, log: () => undefined, version: 'v1' });
   const server = createServer(handler);
   await new Promise(done => server.listen(0, '127.0.0.1', () => done(undefined)));
   closing.push(() => doorway.close(), () => closeOf(handler, server));
@@ -119,7 +119,7 @@ test('2, 3: a turn through Codex: its own call and each call its `exec` cell mak
   assert.deepEqual(trace.calls.map((/** @type {any} */ call) => [call.via, call.tool]).sort(), [['call_3', 'search_people'], ['exec-1', 'search'], ['exec-2', 'search']]);
   const received = new Map((await codex.seen()).filter(line => line.answered !== undefined).map(line => [line.answered, line.result.contentItems[0].text]));
   for (const call of trace.calls) assert.equal(call.answer, received.get(call.via), `${call.via}'s answer as Codex received it`);
-  assert.deepEqual([trace.connection, trace.model, trace.tokens], ['codex', 'codex:gpt-6.2-sol', { input: 1000, output: 200, cache_read: 800 }]);
+  assert.deepEqual([trace.connection, trace.model, trace.tokens], ['codex', 'codex:gpt-6.2-sol', { input: 1000, output: 200, cache_read: 800, peak_context: 1000, last_context: 1000 }]);
   assert.match(trace.prompt, /^How to work\. Four tools/mu);
 });
 
@@ -136,7 +136,7 @@ test('4: with no trace asked for, nothing is traced, and the turn is the same, b
   const turnOn = async traced => {
     const ask = { ...askOn(machine, { door: home.url, now: homeClock, log: () => undefined }), conversations: openMemoryConversations(), titles: false,
       ...(traced ? { trace: (/** @type {unknown} */ each) => void traces.push(each) } : {}) };
-    const handler = createHandler({ door: home.url, ask, log: () => undefined });
+    const handler = createHandler({ door: home.url, ask, log: () => undefined, version: 'v1' });
     const server = createServer(handler);
     await new Promise(done => server.listen(0, '127.0.0.1', () => done(undefined)));
     try {

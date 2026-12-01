@@ -18,6 +18,7 @@ import { readScreen, ScreenIndex, screenFileOf, type ScreenFrame, type ScreenSeg
 import { controlLabel, frameLines, meaningMatches, meaningStanding, screenGroups, screenReads, SEARCH_STATE_ROUTE, windowsIn } from "./screen-reads.js";
 import { VectorScan } from "./screen-vectors.js";
 import { searchFileOf } from "./search-index.js";
+import { screenV2FileOf } from "./v2/screen-db.js";
 import type { Settings } from "./settings.js";
 import { screenFamily } from "./test/fakes.js";
 import { askHome } from "./socket.js";
@@ -255,7 +256,7 @@ describe("a screen file a publication holds", () => {
   const stateOf = (file: string) => {
     const routes = screenReads({
       folder: openHomeFolder(dirname(file)),
-      settings: () => ({ defaults: { search: null }, search: { power: "plugged-idle" } }) as unknown as Settings, blobs: undefined as never,
+      settings: () => ({ defaults: { search: null }, search: { power: "plugged-idle", retrieval: "v2" } }) as unknown as Settings, blobs: undefined as never,
       families: [screenFamily({ index: true })], viewed: (work) => work({ position: () => ({ seq: 1 }), through: 1 } as unknown as OpenView), file: () => file, record: () => join(dirname(file), "index.db"), waitMs: 50,
     });
     return () => routes.get(SEARCH_STATE_ROUTE)!({
@@ -365,7 +366,7 @@ describe("the screen routes end to end", () => {
     const SOURCE = "screen:local:mac-0001";
     const TOKEN = "synthetic-token-screen-reader".padEnd(43, "r");
     const DRIVE = "synthetic-token-screen-drive".padEnd(43, "x");
-    const root = makeRoot("lifestream-screen-reads-", { sources: { [SOURCE]: "fake-rows" }, settings: { "families.screen": { index: true }, "model.defaults.search": `runner:${RUNNER}/${MODEL}` } });
+    const root = makeRoot("lifestream-screen-reads-", { sources: { [SOURCE]: "fake-rows" }, settings: { "families.screen": { index: true }, "model.defaults.search": `runner:${RUNNER}/${MODEL}`, "search.retrieval": "v2" } });
     homes.push(root);
     mintPrincipal(openHomeFolder(root), { unit: "reader", scopes: ["read"], sources: [], token: TOKEN, now_ms: 0 });
     mintPrincipal(openHomeFolder(root), { unit: "test-drive", scopes: ["drive"], token: DRIVE, now_ms: 0 });
@@ -383,9 +384,10 @@ describe("the screen routes end to end", () => {
     program.stderr!.on("data", (chunk: Buffer) => said.push(chunk.toString("utf8")));
     const exited = new Promise<void>((resolve) => program.once("exit", () => resolve()));
     const file = screenFileOf(searchFileOf(root, process.env.LIFESTREAM_MACHINE_DIR!));
-    const count = (sql: string): number | undefined => {
-      if (!existsSync(file)) return undefined;
-      const db = new Database(file, { readonly: true, timeout: 10_000 });
+    const v2File = screenV2FileOf(root, process.env.LIFESTREAM_MACHINE_DIR!);
+    const countAt = (target: string, sql: string): number | undefined => {
+      if (!existsSync(target)) return undefined;
+      const db = new Database(target, { readonly: true, timeout: 10_000 });
       try {
         return db.prepare(sql).pluck().get() as number;
       } catch {
@@ -394,6 +396,8 @@ describe("the screen routes end to end", () => {
         db.close();
       }
     };
+    const count = (sql: string): number | undefined => countAt(file, sql);
+    const v2Count = (sql: string): number | undefined => countAt(v2File, sql);
     const get = async (path: string, token = TOKEN) => {
       const response = await fetch(`${door.url}${path}`, { headers: { authorization: `Bearer ${token}` } });
       return { status: response.status, body: await response.json() as Record<string, any> };
@@ -423,21 +427,31 @@ describe("the screen routes end to end", () => {
       ] as never });
       await until("both segments indexed and every text embedded", () => {
         const units = count("SELECT count(DISTINCT text_hash) FROM screen_unit") ?? 0;
+        const v2Units = v2Count("SELECT count(DISTINCT text_hash) FROM screen_episode WHERE closed = 1 AND text_hash <> ''") ?? 0;
         return (count("SELECT count(DISTINCT segment) FROM screen_row") ?? 0) >= 2 && units > 0
-          && count("SELECT count(*) FROM screen_vector") === units && count("SELECT count(*) FROM screen_embed_queue") === 0;
+          && count("SELECT count(*) FROM screen_vector") === units && count("SELECT count(*) FROM screen_embed_queue") === 0
+          && (v2Count("SELECT count(*) FROM screen_segment") ?? 0) >= 2 && v2Units > 0
+          && v2Count("SELECT count(*) FROM screen_v2_vector") === v2Units && v2Count("SELECT count(*) FROM screen_v2_embed_queue") === 0;
       }).catch((error: Error) => {
-        const stood = { units: count("SELECT count(DISTINCT text_hash) FROM screen_unit"), vectors: count("SELECT count(*) FROM screen_vector"), queued: count("SELECT count(*) FROM screen_embed_queue") };
-        const runs = readHome(root, (db) => db.prepare("SELECT counts FROM runs WHERE kind = 'index' AND subject = 'screen' ORDER BY id DESC LIMIT 3").all());
+        const stood = {
+          units: count("SELECT count(DISTINCT text_hash) FROM screen_unit"),
+          vectors: count("SELECT count(*) FROM screen_vector"),
+          queued: count("SELECT count(*) FROM screen_embed_queue"),
+          v2Units: v2Count("SELECT count(DISTINCT text_hash) FROM screen_episode WHERE closed = 1 AND text_hash <> ''"),
+          v2Vectors: v2Count("SELECT count(*) FROM screen_v2_vector"),
+          v2Queued: v2Count("SELECT count(*) FROM screen_v2_embed_queue"),
+        };
+        const runs = readHome(root, (db) => db.prepare("SELECT subject, counts FROM runs WHERE kind = 'index' AND subject IN ('screen', 'screen-v2') ORDER BY id DESC LIMIT 6").all());
         throw new Error(`${error.message}; the file ${JSON.stringify(stood)}; runs ${JSON.stringify(runs)}; the runner said ${said.join("")}`);
       });
 
       const reached = await get("/v1/search/state");
       answers.state = reached.body;
       const minute = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
-      const units = count("SELECT count(DISTINCT text_hash) FROM screen_unit")!;
+      const v2Units = v2Count("SELECT count(DISTINCT text_hash) FROM screen_episode WHERE closed = 1 AND text_hash <> ''")!;
       expect(reached.body.screen).toEqual({
-        ...STATED, as_of: expect.any(String), building: null, words_indexed_through: minute(count("SELECT max(end_ms) FROM screen_row")!),
-        bytes: expect.any(Number), vectors_bytes: expect.any(Number), queued: 0, waits: null, waits_line: null, embedded: units, named: units, skipped: 0,
+        ...STATED, as_of: expect.any(String), building: null, words_indexed_through: minute(v2Count("SELECT max(end_ms) FROM screen_episode")!),
+        bytes: expect.any(Number), vectors_bytes: expect.any(Number), queued: 0, waits: null, waits_line: null, embedded: v2Units, named: v2Units, skipped: 0,
       });
       expect(reached.body.screen.bytes).toBeGreaterThan(0);
       expect(reached.body.screen.vectors_bytes).toBeGreaterThan(0);
@@ -456,7 +470,9 @@ describe("the screen routes end to end", () => {
       for (const hit of meaning.hits) expect(hit).toMatchObject({ app: "Example Editor" });
 
       await askHome(testSocket(root), "models", ["default", "search", "none"]);
-      await until("the meaning dropped from the file", () => count("SELECT count(*) FROM meta WHERE name = 'meaning' AND value = 'false'") === 1);
+      await until("the meaning dropped from the file", () =>
+        count("SELECT count(*) FROM meta WHERE name = 'meaning' AND value = 'false'") === 1
+        && v2Count("SELECT count(*) FROM meta WHERE name = 'meaning' AND value = 'false'") === 1);
       const off = await listed("a lighthouse keeper");
       answers.off = off;
       expect(off.meaning).toBe("off");

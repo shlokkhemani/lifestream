@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai';
-import { createHandler } from '../server.mjs';
+import { createHandler as openHandler } from '../server.mjs';
+/** @param {Parameters<typeof openHandler>[0]} options */
+const createHandler = options => openHandler({ version: 'v1', ...options });
 import { HIDE_NOT_READY_WORDS } from '../lib/hiding.mjs';
 import { UNREAD_ACCESS } from '../lib/tools.mjs';
 import { PEOPLE_YOU, minted, rowReady, youDoor } from './asking.mjs';
@@ -410,10 +412,34 @@ test('hiding as main has it: a turn\'s hide sends its question\'s pieces with no
       body: JSON.stringify({ submission: minted(), question: 'And then?', chat }) });
     const later = (await second.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line));
     assert.ok(later.some(event => event.type === 'done'), JSON.stringify(later));
-    const followed = hides.slice(before).find(hide => hide.texts?.length > 1);
-    assert.ok(followed !== undefined, JSON.stringify(hides.slice(before)));
-    assert.deepEqual(followed.texts.slice(0, 1), [[{ text: 'And then?', free: true }]]);
-    assert.ok(followed.texts.slice(1).every((/** @type {any} */ text) => !Array.isArray(text) || text.every(piece => piece.known === undefined)), JSON.stringify(followed.texts));
+    const followed = hides.slice(before).filter(hide => Array.isArray(hide.texts) && hide.texts.length > 0);
+    const current = followed.find(hide => hide.texts.some((/** @type {any} */ text) => Array.isArray(text) && text.some(piece => piece.text === 'And then?')));
+    assert.ok(current !== undefined, JSON.stringify(followed));
+    assert.deepEqual(current.texts, [[{ text: 'And then?', free: true }]], 'the current turn hides alone, never batched with earlier messages');
+    const earlierHides = followed.filter(hide => hide !== current);
+    assert.ok(earlierHides.length >= 2, JSON.stringify(followed));
+    assert.ok(earlierHides.every(hide => hide.texts.every((/** @type {any} */ text) => !Array.isArray(text) || text.every(piece => piece.known === undefined))), JSON.stringify(followed));
+
+    const resetBefore = hides.length;
+    const resetting = await listen(createHandler({ door, ask: { reach: () => ({ models: fauxModels, model: fauxModel }), machine: home.ask.machine, now: homeClock, resetTokens: -1 }, log: () => undefined }));
+    faux.setResponses([() => fauxAssistantMessage(fauxText('[[Person 1]] is around.')), () => fauxAssistantMessage('Around')]);
+    const resetFirst = await fetch(`${resetting}/ask`, { method: 'POST', headers: { authorization: `Bearer ${home.tokens.reader}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ submission: minted(), question: 'Is Person B around?' }) });
+    const resetFirstEvents = (await resetFirst.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line));
+    const resetChat = resetFirstEvents.find(event => event.type === 'done')?.message.chat;
+    assert.ok(typeof resetChat === 'string', JSON.stringify(resetFirstEvents));
+
+    const resetFollowBefore = hides.length;
+    faux.setResponses([() => fauxAssistantMessage(fauxText('Yes.'))]);
+    const resetSecond = await fetch(`${resetting}/ask`, { method: 'POST', headers: { authorization: `Bearer ${home.tokens.reader}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ submission: minted(), question: 'Anyone else?', chat: resetChat }) });
+    const resetSecondEvents = (await resetSecond.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line));
+    assert.ok(resetSecondEvents.some(event => event.type === 'done'), JSON.stringify(resetSecondEvents));
+    const resetFollow = hides.slice(resetFollowBefore).filter(hide => Array.isArray(hide.texts) && hide.texts.length > 0);
+    assert.ok(resetFollow.some(hide => hide.texts.some((/** @type {any} */ text) => Array.isArray(text) && text.some(piece => Array.isArray(piece.known) && piece.known.length > 0))), JSON.stringify(resetFollow));
+    const resetCurrent = resetFollow.find(hide => hide.texts.some((/** @type {any} */ text) => Array.isArray(text) && text.some(piece => piece.text === 'Anyone else?')));
+    assert.deepEqual(resetCurrent?.texts, [[{ text: 'Anyone else?', free: true }]], 'a rebuilt turn with earlier known marks still hides the new question alone');
+    assert.ok(hides.slice(resetBefore).every(hide => !JSON.stringify(hide).includes('"keep"')));
 
     const sent = JSON.stringify(hides);
     assert.equal(sent.includes('"keep"'), false, 'no hide asks a picture kept');
@@ -989,8 +1015,11 @@ test('the catalog in Ask\'s prompt is built once a conversation and a level: a f
     request.on('data', chunk => chunks.push(chunk));
     request.on('end', () => {
       const body = Buffer.concat(chunks);
-      if (request.method === 'POST' && request.url === '/v1/count' && Object.keys(JSON.parse(body.toString('utf8')).args ?? {}).length === 0) built.push(String(request.headers.authorization));
       const passed = httpRequest(`${home.url}${request.url}`, { method: request.method, headers: { ...request.headers, host: new URL(home.url).host } }, answer => {
+        if ((request.method === 'GET' && request.url?.startsWith('/v2/catalog') && answer.statusCode === 200)
+          || (request.method === 'POST' && request.url === '/v1/count' && Object.keys(JSON.parse(body.toString('utf8')).args ?? {}).length === 0)) {
+          built.push(String(request.headers.authorization));
+        }
         response.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(response);
       });
@@ -999,7 +1028,7 @@ test('the catalog in Ask\'s prompt is built once a conversation and a level: a f
     });
   });
   const was = main;
-  main = createHandler({ door, ask: { reach: () => ({ models: fauxModels, model: fauxModel }), machine: home.ask.machine, now: homeClock }, log: () => undefined });
+  main = openHandler({ door, ask: { reach: () => ({ models: fauxModels, model: fauxModel }), machine: home.ask.machine, now: homeClock }, log: () => undefined });
   const through = (/** @type {Record<string, unknown>} */ body) => fetch(`${home.url}/v1/ask`, {
     method: 'POST', headers: { authorization: `Bearer ${home.tokens.reader}`, 'content-type': 'application/json' }, body: JSON.stringify({ submission: minted(), ...body }),
   }).then(async response => (await response.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line)));

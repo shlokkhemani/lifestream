@@ -19,7 +19,7 @@ import { createPublicHandler, PUBLIC_PORT } from './lib/agents/public.mjs';
 import { DEFAULT_DOOR, openDoor, passOf, serverPass } from './lib/door.mjs';
 import { DoorRefusal, ToolError } from './lib/errors.mjs';
 import { openMemory } from './lib/memory.mjs';
-import { serverOf, SKILL_FILE, SKILL_ROUTE } from './lib/tools.mjs';
+import { openCapabilityCache, probeV2Catalog, serverOf, SKILL_FILE, SKILL_ROUTE, V1_SKILL } from './lib/tools.mjs';
 
 
 export const DEFAULT_PORT = 4681;
@@ -37,12 +37,13 @@ const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/iu;
 const LOG = line => void process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`);
 
 /**
- * @param {{ door: string, ask?: (Omit<Parameters<typeof openAsk>[0], 'memory' | 'door' | 'log'> & { signIn?: ReturnType<typeof openSignIn> }) | null, machine?: string, log?: (line: Record<string, unknown>) => void }} options
+ * @param {{ door: string, ask?: (Omit<Parameters<typeof openAsk>[0], 'memory' | 'door' | 'log'> & { signIn?: ReturnType<typeof openSignIn> }) | null, machine?: string, log?: (line: Record<string, unknown>) => void, version?: import('./lib/tools.mjs').RetrievalVersion }} options
  * @returns {import('node:http').RequestListener & { close: (ms: number) => Promise<boolean>, public: (options: { machine: string, now?: () => number, clientDocument?: import('./lib/agents/clients.mjs').ClientDocument }) => import('node:http').RequestListener }}
  */
-export function createHandler({ door, ask = null, machine = ask?.machine, log = LOG }) {
+export function createHandler({ door, ask = null, machine = ask?.machine, log = LOG, version }) {
   const server = machine === undefined ? undefined : serverPass(machine);
-  const asking = ask === null ? null : openAsk({ ...ask, memory: openMemory(), door, log });
+  const capability = openCapabilityCache();
+  const asking = ask === null ? null : openAsk({ ...ask, ...(version === undefined || ask.version !== undefined ? {} : { version }), memory: openMemory(), door, log });
   const signIn = ask?.signIn ?? null;
   /**
    * @param {import('node:http').IncomingMessage} request
@@ -52,7 +53,7 @@ export function createHandler({ door, ask = null, machine = ask?.machine, log = 
    * @param {Seen} seen
    */
   const mcpServe = (request, response, reader, pass, seen) => {
-    const server = serverOf({ door: reader }, log);
+    const server = serverOf({ door: reader }, log, { ...(version === undefined ? {} : { version }), capability });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     response.on('finish', () => {
       if (response.statusCode === 200 && server.server.getClientVersion() !== undefined) log({ mcp: 'session', principal: pass.id, ...seen });
@@ -72,7 +73,7 @@ export function createHandler({ door, ask = null, machine = ask?.machine, log = 
   const handler = Object.assign((/** @type {import('node:http').IncomingMessage} */ request, /** @type {import('node:http').ServerResponse} */ response) => {
     const path = URL.parse(request.url ?? '/', 'http://mcp')?.pathname;
     if (path === undefined) return refuse(response, 400, 'The request names no path.');
-    if (path === SKILL_ROUTE) return skillRequest(request, response);
+    if (path === SKILL_ROUTE) return void skillRequest(request, response, { door, log, server, version, capability }).catch(error => failed(response, error));
     if (asking !== null && path === TOOLS_ROUTE) return void toolsRequest(asking, request, response, log).catch(error => failed(response, error));
     const login = signIn !== null && path === LOGIN_ROUTE;
     const route = asking === null || login ? null : ASK_ROUTES.exec(path);
@@ -150,14 +151,30 @@ export function createHandler({ door, ask = null, machine = ask?.machine, log = 
 /**
  * @param {import('node:http').IncomingMessage} request
  * @param {import('node:http').ServerResponse} response
+ * @param {{ door: string, log: (line: Record<string, unknown>) => void, server: (() => string | null) | undefined, version: import('./lib/tools.mjs').RetrievalVersion | undefined, capability: import('./lib/tools.mjs').CapabilityCache }} options
  */
-function skillRequest(request, response) {
+async function skillRequest(request, response, { door, log, server, version, capability }) {
   if (request.method !== 'GET') {
     response.setHeader('allow', 'GET');
     return refuse(response, 405, `${SKILL_ROUTE} takes GET.`);
   }
+  const reader = readerOf(request, door, log, undefined, server);
+  let text = SKILL_FILE;
+  if (reader !== null) {
+    let mode = version === 'v1' || version === 'v2' ? version : capability.get(reader.pass);
+    if (mode === undefined) {
+      try {
+        const probed = await probeV2Catalog(reader, { ...(version === undefined ? {} : { version }) });
+        if (!probed.transient) capability.set(reader.pass, probed.mode, { force: probed.downgraded === true });
+        mode = probed.mode;
+      } catch {
+        mode = 'v2';
+      }
+    }
+    if (mode === 'v1') text = V1_SKILL;
+  }
   response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
-  response.end(SKILL_FILE);
+  response.end(text);
 }
 
 const LOCAL_CHALLENGE = 'Bearer realm="lifestream"';
@@ -234,9 +251,9 @@ async function admitted(reader, response, { log, challenge, resource, seen }) {
   return null;
 }
 
-/** @param {{ door: string, pass: string, machine?: string, log?: (line: Record<string, unknown>) => void }} options */
-export async function serveStdio({ door, pass, machine = machineDir(), log = line => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) }) {
-  const server = serverOf({ door: openDoor({ url: door, authorization: `Bearer ${pass}`, server: serverPass(machine), log }) }, log);
+/** @param {{ door: string, pass: string, machine?: string, log?: (line: Record<string, unknown>) => void, version?: import('./lib/tools.mjs').RetrievalVersion }} options */
+export async function serveStdio({ door, pass, machine = machineDir(), log = line => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`), version }) {
+  const server = serverOf({ door: openDoor({ url: door, authorization: `Bearer ${pass}`, server: serverPass(machine), log }) }, log, { ...(version === undefined ? {} : { version }) });
   await server.connect(new StdioServerTransport());
   return server;
 }

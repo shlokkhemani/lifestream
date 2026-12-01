@@ -444,6 +444,49 @@ describe("home.db's version", () => {
     });
   });
 
+  it("39 makes Chat's turns and submissions empty and small, changes no `meta` row, and holds one turn a conversation and one turn a submission", () => {
+    const at38 = new Schema({ ...specOf(homeSchema), migrations: homeSchema.migrations.slice(0, 38 - BASE) });
+    const path = fresh();
+    openWith(path, at38, "migrate");
+    const meta = () => raw(path, (db) => db.prepare("SELECT key, value FROM meta WHERE key <> 'floor' ORDER BY key").all());
+    const before = meta();
+    openWith(path, homeSchema, "migrate");
+    expect(meta()).toEqual(before);
+    expect([homeSchema.small.has("chat_turns"), homeSchema.small.has("chat_submissions")]).toEqual([true, true]);
+    raw(path, (db) => {
+      expect(db.pragma("user_version", { simple: true })).toBe(LATEST);
+      expect(db.prepare("SELECT (SELECT count(*) FROM chat_turns) + (SELECT count(*) FROM chat_submissions)").pluck().get()).toBe(0);
+      const turn = db.prepare("INSERT INTO chat_turns (chat, submission, question_n, answer_n, model, thinking, level, started_ms, owner_run, lease_until_ms) VALUES (?, ?, 1, 2, 'synthetic-model', 'low', ?, 1, 'door-run-a', 2)");
+      turn.run("1795168800000-0a1b2c", "submission-a", "all");
+      expect(() => turn.run("1795168800000-0a1b2c", "submission-b", "names")).toThrow(/UNIQUE|PRIMARY KEY/u);
+      expect(() => turn.run("1795168800001-0d0e0f", "submission-a", "none")).toThrow(/UNIQUE/u);
+      expect(() => turn.run("1795168800002-0a0b0c", "submission-c", "some")).toThrow(/CHECK/u);
+    });
+  });
+
+  it("40 makes arrivals and prints empty, changes no `meta` row, holds the arrival shape and answer uniqueness", () => {
+    const at39 = new Schema({ ...specOf(homeSchema), migrations: homeSchema.migrations.slice(0, 39 - BASE) });
+    const path = fresh();
+    openWith(path, at39, "migrate");
+    const meta = () => raw(path, (db) => db.prepare("SELECT key, value FROM meta WHERE key <> 'floor' ORDER BY key").all());
+    const before = meta();
+    openWith(path, homeSchema, "migrate");
+    expect(meta()).toEqual(before);
+    expect([homeSchema.small.has("arrivals"), homeSchema.small.has("prints"), homeSchema.indexed.has(40)]).toEqual([false, true, true]);
+    raw(path, (db) => {
+      expect(db.pragma("user_version", { simple: true })).toBe(LATEST);
+      expect(db.prepare("SELECT (SELECT count(*) FROM arrivals) + (SELECT count(*) FROM prints)").pluck().get()).toBe(0);
+      const arrival = db.prepare("INSERT INTO arrivals (at_ms, seq, family, item, input) VALUES (?, ?, ?, ?, ?)");
+      arrival.run(1, 10, null, null, null);
+      arrival.run(2, 11, null, null, null);
+      arrival.run(3, null, "voice", "item-1", "sha256:a");
+      expect(() => arrival.run(4, null, "voice", "item-1", "sha256:a")).toThrow(/UNIQUE/u);
+      expect(() => arrival.run(5, 12, "voice", "item-2", "sha256:b")).toThrow(/CHECK/u);
+      expect(() => arrival.run(6, null, null, null, null)).toThrow(/CHECK/u);
+      expect(() => arrival.run(7, null, "voice", "item-2", null)).toThrow(/CHECK/u);
+    });
+  });
+
   it("a failed migration leaves its version, its schema, a row or meta changed, and says nothing", () => {
     const path = oldScheme();
     const before = everything(path);

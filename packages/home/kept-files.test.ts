@@ -102,7 +102,7 @@ type Rendered = Parameters<NonNullable<typeof renderKind.chunk>>[2];
 
 function rendered(folder: HomeFolder, day: string): { settle(): void } {
   const staged = (["lines", "txt", "json"] as const).map((file) => dayFile(folder, day, file).stage(Buffer.from(dayText(file, day))));
-  const outcome = { day, marks: 1, head: { inputs: INPUTS, counts: { total: 0, per_family: {} } }, units: [], devices: [], staged: structuredClone(staged) } as Rendered;
+  const outcome = { day, marks: 1, head: { inputs: INPUTS, counts: { total: 0, per_family: {} } }, print: { seqs: {}, n: 0 }, units: [], devices: [], staged: structuredClone(staged) } as Rendered;
   const running = { job: { id: 1 }, state: { written: 0, current: 0, set_aside: 0 } } as unknown as Running<never>;
   const [slice] = renderKind.chunk!({ folder } as Main, running, outcome);
   return { settle: () => slice!.settle!() };

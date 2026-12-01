@@ -172,6 +172,31 @@ describe("screen recorder: each of these is impossible", () => {
     }
   });
 
+  it("a front window the frame did not list loses where the recorder saw it, or a malformed statement of it lands", async () => {
+    const home = openTestHome();
+    try {
+      const at = 1_790_848_159_403.25;
+      const unlisted = '{"alpha":1,"bounds":{"height":600,"width":900,"x":1600,"y":80},"inInventory":true,"layer":0,"midpointDisplayID":2,"onCapturedDisplay":false,"windowID":102}';
+      const fronts = [
+        `"frontWindow":{"cause":"not-listed","unlisted":${unlisted}},`,
+        '"frontWindow":{"cause":"not-listed","unlisted":{"inInventory":false,"windowID":909}},',
+        '"frontWindow":{"cause":"not-listed","unlisted":{"omittedBy":"excluded-page","windowID":402}},',
+        '"frontWindow":{"cause":"no-focused-window","unlisted":{"inInventory":false,"windowID":909}},',
+        '"frontWindow":{"windowID":101},',
+      ];
+      const lines = fronts.map((front, index) => frameLine(folderAt(at + index * 2000, index + 1), observation(at + index * 2000, front)));
+      const bytes = Buffer.from(lines.map((line) => `${line}\n`).join(""));
+      const rows = await collect(screenRecorder.read(shipped(home.blobs, inlineDelivery(), bytes), home.blobs));
+      const landed = await home.land(screenRecorder, shipped(home.blobs, inlineDelivery(), bytes));
+      expect(landed).toMatchObject({ new: 3, refused: 2 });
+      expect((rows[0]!.content as JsonObject).frontWindow).toEqual({ cause: "not-listed", unlisted: JSON.parse(unlisted) });
+      expect((rows[1]!.content as JsonObject).frontWindow).toEqual({ cause: "not-listed", unlisted: { inInventory: false, windowID: 909 } });
+      expect((rows[4]!.content as JsonObject).frontWindow).toEqual({ windowID: 101 });
+    } finally {
+      home.close();
+    }
+  });
+
   it("a frame an earlier Mac wrote with its image `pending` is refused, or loses where its pixels went", async () => {
     const home = openTestHome();
     try {

@@ -1,9 +1,10 @@
 import type { ExtractRow, Json, RecordRef } from "@lifestreamprotocol/core";
-import { CALLAUDIO_FAMILY, MESSAGES_FAMILY, VOICE_FAMILY, type CallContent, type CallPart, type ChatDay } from "@lifestreamprotocol/families";
+import { buildLabels, CALLAUDIO_FAMILY, MESSAGES_FAMILY, networksOf, VOICE_FAMILY, type CallContent, type CallPart, type ChatDay } from "@lifestreamprotocol/families";
 import { describe, expect, it } from "vitest";
 import { makeRef } from "./refs.js";
 import { citation } from "./search-contract.js";
-import { voiced, voiceOf } from "./voice-cite.js";
+import { RELEASE_FED } from "./test/fed.js";
+import { voiced, voiceOf, type Naming } from "./voice-cite.js";
 
 const WHATSAPP = "whatsapp:15550000009:iphone-aa01";
 const IMESSAGE = "imessage:local:macbook-pro-0001";
@@ -12,6 +13,11 @@ const NOTE = `sha256:${"a".repeat(64)}`;
 const OTHER = `sha256:${"b".repeat(64)}`;
 const HEX = "c".repeat(64);
 const AT = Date.parse("2026-10-04T20:40:00Z");
+const NETWORKS = networksOf(RELEASE_FED.messages);
+const NAMING: Naming = {
+  labels: () => buildLabels({ places: [], networks: NETWORKS, owners: [["instagram", ["Person A"]]], chats: [["instagram", new Map([["1000000000000002", "g1000000000000002"]])]] }),
+  networks: NETWORKS,
+};
 
 type Message = ChatDay["messages"][number];
 
@@ -59,7 +65,7 @@ describe("voiceOf: a cited message's or recording's voice note, from its unit ex
   ];
   for (const [name, extract, record, from, expected] of held) {
     it(name, () => {
-      const found = voiceOf(extract, { record, item: null, at_ms: AT }, () => from);
+      const found = voiceOf(extract, { record, item: null, at_ms: AT }, () => from, NAMING);
       expect(found).toEqual(expected);
       const line = { ref: makeRef("line", { day: "2026-10-04", same: "0a0b0c0d0e0f1011", m: 0, unit: extract.unit, item: null }), kind: "line", day: "2026-10-04", opens: { page: "read" }, voice: found };
       expect(citation.parse(line)).toEqual(line);
@@ -78,8 +84,21 @@ describe("voiceOf: a cited message's or recording's voice note, from its unit ex
     ["a unit of another family", { ...day, family: "calls" }, msg(WHATSAPP, "w1")],
   ];
   for (const [name, extract, record] of none) {
-    it(`none for ${name}`, () => expect(voiceOf(extract, { record, item: null, at_ms: AT }, () => "Person A")).toBeUndefined());
+    it(`none for ${name}`, () => expect(voiceOf(extract, { record, item: null, at_ms: AT }, () => "Person A", NAMING)).toBeUndefined());
   }
+
+  it("the owner's Instagram voice note, its sender a display name among the owner's names, is mine in a one-to-one thread and in a group", () => {
+    const INSTAGRAM = "instagram:person-a:export";
+    const note = { what: "voice note", blob: NOTE, media_type: "audio/mp4", ask: "transcript" as const, format: "m4a" };
+    for (const chat of ["1000000000000001", "1000000000000002"]) {
+      const extract: ExtractRow = { ...day, unit: `2026-10-04:instagram:${chat}`, content: { network: "instagram", chat, day: "2026-10-04", messages: [
+        message(INSTAGRAM, "o1", { from: { id: "Person A", kind: "name" }, parts: [note] }),
+        message(INSTAGRAM, "p1", { from: { id: "Person B", kind: "name" }, parts: [note] }),
+      ] } as unknown as Json };
+      expect(voiceOf(extract, { record: msg(INSTAGRAM, "o1"), item: null, at_ms: AT }, () => "Person A", NAMING)).toEqual({ audio: NOTE, record: ref(msg(INSTAGRAM, "o1")), mine: true });
+      expect(voiceOf(extract, { record: msg(INSTAGRAM, "p1"), item: null, at_ms: AT }, () => "Person B", NAMING)).toEqual({ audio: NOTE, record: ref(msg(INSTAGRAM, "p1")), from: "Person B" });
+    }
+  });
 
   it("names the families whose units hold a voice note, and no other", () => {
     expect([MESSAGES_FAMILY, VOICE_FAMILY, CALLAUDIO_FAMILY, "calls", "photos", "constructor"].map(voiced)).toEqual([true, true, true, false, false, false]);
@@ -105,26 +124,26 @@ describe("voiceOf: a cited call turn plays its own part from the turn's time", (
   const turn = (record: RecordRef, sha256: string, at_ms: number) => ({ record, item: `recording:${sha256}`, at_ms });
 
   it("two turns of one part play from two places, the person's own as mine", () => {
-    expect(voiceOf(call, turn(mic, MIC, AT + 1_000), () => "You")).toEqual({ audio: `sha256:${MIC}`, record: ref(mic), seconds: 600, from_s: 1, mine: true });
-    expect(voiceOf(call, turn(mic, MIC, AT + 600_500), () => "You")).toEqual({ audio: `sha256:${MIC}`, record: ref(mic), seconds: 600, from_s: 600, mine: true });
-    expect(voiceOf(call, turn(mic, MIC, AT + 254_900), () => "You")).toEqual({ audio: `sha256:${MIC}`, record: ref(mic), seconds: 600, from_s: 254, mine: true });
+    expect(voiceOf(call, turn(mic, MIC, AT + 1_000), () => "You", NAMING)).toEqual({ audio: `sha256:${MIC}`, record: ref(mic), seconds: 600, from_s: 1, mine: true });
+    expect(voiceOf(call, turn(mic, MIC, AT + 600_500), () => "You", NAMING)).toEqual({ audio: `sha256:${MIC}`, record: ref(mic), seconds: 600, from_s: 600, mine: true });
+    expect(voiceOf(call, turn(mic, MIC, AT + 254_900), () => "You", NAMING)).toEqual({ audio: `sha256:${MIC}`, record: ref(mic), seconds: 600, from_s: 254, mine: true });
   });
 
   it("the other side's turn is named by its line, and the call's first second states no from_s", () => {
-    expect(voiceOf(call, turn(sound, SOUND, AT + 11_000), () => "Person B")).toEqual({ audio: `sha256:${SOUND}`, record: ref(sound), seconds: 600, from_s: 11, from: "Person B" });
-    expect(voiceOf(call, turn(sound, SOUND, AT), () => "Them")).toEqual({ audio: `sha256:${SOUND}`, record: ref(sound), seconds: 600, from: "Them" });
-    const cited = voiceOf(call, turn(sound, SOUND, AT + 11_000), () => "Person B");
+    expect(voiceOf(call, turn(sound, SOUND, AT + 11_000), () => "Person B", NAMING)).toEqual({ audio: `sha256:${SOUND}`, record: ref(sound), seconds: 600, from_s: 11, from: "Person B" });
+    expect(voiceOf(call, turn(sound, SOUND, AT), () => "Them", NAMING)).toEqual({ audio: `sha256:${SOUND}`, record: ref(sound), seconds: 600, from: "Them" });
+    const cited = voiceOf(call, turn(sound, SOUND, AT + 11_000), () => "Person B", NAMING);
     const line = { ref: makeRef("line", { day: "2026-10-05", same: "0a0b0c0d0e0f1011", m: 0, unit: call.unit, item: null }), kind: "line", day: "2026-10-05", opens: { page: "read" }, voice: cited };
     expect(citation.parse(line)).toEqual(line);
   });
 
   it("the call's head line plays nothing, though its record is the call's first part", () => {
-    expect(voiceOf(call, { record: mic, item: `stretch:${call.unit}`, at_ms: AT }, () => "You")).toBeUndefined();
-    expect(voiceOf(call, { record: mic, item: null, at_ms: AT }, () => "You")).toBeUndefined();
+    expect(voiceOf(call, { record: mic, item: `stretch:${call.unit}`, at_ms: AT }, () => "You", NAMING)).toBeUndefined();
+    expect(voiceOf(call, { record: mic, item: null, at_ms: AT }, () => "You", NAMING)).toBeUndefined();
   });
 
   it("none for a part the call does not hold, or a short use", () => {
-    expect(voiceOf(call, turn(mic, "f".repeat(64), AT), () => "You")).toBeUndefined();
-    expect(voiceOf({ ...call, content: { short: true, source: MAC } as unknown as Json }, turn(mic, MIC, AT), () => "You")).toBeUndefined();
+    expect(voiceOf(call, turn(mic, "f".repeat(64), AT), () => "You", NAMING)).toBeUndefined();
+    expect(voiceOf({ ...call, content: { short: true, source: MAC } as unknown as Json }, turn(mic, MIC, AT), () => "You", NAMING)).toBeUndefined();
   });
 });

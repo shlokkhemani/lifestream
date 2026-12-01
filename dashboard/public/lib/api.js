@@ -1,7 +1,6 @@
 // @ts-check
 /**
  * @import { HomeClock, StreamsReport } from '../types.js'
- * @import { PlaysCount } from '../ui/search/query.js'
  * @import { Pages } from '../pages.js'
  * @import { SearchState } from '../ui/connectors/settings-search.js'
  * @import { AskEvent, ChatList, Conversation } from '../ui/ask/turns.js'
@@ -176,12 +175,6 @@ export const refreshNow = connector => /** @type {Promise<any>} */ (call('refres
 export const fetchSearchState = () => /** @type {Promise<SearchState>} */ (call('search/state'));
 
 /**
- * @param {URLSearchParams} params
- * @returns {Promise<PlaysCount>}
- */
-export const fetchPlays = params => /** @type {Promise<PlaysCount>} */ (call(`count?${params}`));
-
-/**
  * @param {{ model?: string, thinking?: string }} pick
  * @param {AbortSignal} [signal]
  * @returns {Promise<AskReady>}
@@ -336,8 +329,6 @@ export const fetchLifeProducts = () => /** @type {Promise<any>} */ (call('life/p
  * @returns {Promise<{ source: string, kind: string, key: string, head: { version: string, stated_ms: number, since_ms: number }, version: { id: string, content: unknown, start_ms: number | null, end_ms: number | null } | null, blobs: string[], history: { seq: number, version: string, stated_ms: number }[], text: { title?: string, text: string, who?: string[], link?: string } | null, open: { label: string, href: string } | null }>}
  */
 export const fetchLifeRecord = ref => /** @type {Promise<any>} */ (call('life/record?' + new URLSearchParams(ref)));
-
-export const fetchLifeRead = (/** @type {string} */ ref) => /** @type {Promise<any>} */ (call('life/read?' + new URLSearchParams({ ref })));
 
 export const fetchLifeDescribe = (/** @type {string[]} */ refs) => /** @type {Promise<{ described: any[], unopened?: string[] }>} */ (call('life/describe?' + new URLSearchParams(refs.map(ref => ['ref', ref]))));
 

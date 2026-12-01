@@ -22,7 +22,13 @@ export const POLL_PARKED = "poll-parked:";
 export const pauseTarget = (connector: string, history = false): string => `pause:${connector}${history ? ":history" : ""}`;
 
 export function covers(targets: ReadonlySet<string>, job: { kind: string; key: string; connector: string | null }): string | null {
-  for (const target of ["home", `kind:${job.kind}`, `${job.kind}:${job.key}`, ...(job.connector === null ? [] : [pauseTarget(job.connector)])]) {
+  for (const target of [
+    "home",
+    `kind:${job.kind}`,
+    `${job.kind}:${job.key}`,
+    ...(job.kind === "index" && job.key.endsWith("-v2") ? [`${job.kind}:${job.key.slice(0, -3)}`] : []),
+    ...(job.connector === null ? [] : [pauseTarget(job.connector)]),
+  ]) {
     if (targets.has(target)) return target;
   }
   return null;

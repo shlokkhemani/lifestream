@@ -32,7 +32,7 @@ struct AskStatsSheet: View {
     let again: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var read: Read = .reading
-    @State private var later: [[HomeLink.JSON]] = []
+    @State private var later: [[String]] = []
     @State private var next: String?
     @State private var more: More = .idle
 
@@ -44,7 +44,7 @@ struct AskStatsSheet: View {
 
     enum Read {
         case reading
-        case read(LifeReader.RowOpened)
+        case read(HomeLink.Pages.OpenedCitation)
         case failed(LifeReader.Failure)
     }
 
@@ -56,8 +56,9 @@ struct AskStatsSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                     switch read {
                     case .reading: WaitLine()
-                    case .read(.facts(let facts)): table(facts)
-                    case .read(.gone):
+                    case .read(.facts(let n, let now, let columns, let rows, _)):
+                        table(n: n, now: now, columns: columns, first: rows)
+                    case .read(.gone), .read(.unknown):
                         Text("This count can’t be opened any more.")
                             .cockpit(.body).foregroundStyle(Cockpit.Color.textSecondary)
                         Button("Ask again") {
@@ -86,7 +87,7 @@ struct AskStatsSheet: View {
         more = .idle
         do {
             let opened = try await AppRuntime.shared.life.rowFacts(ref)
-            if case .facts(let facts) = opened { next = facts.next }
+            if case .facts(_, _, _, _, let cursor) = opened { next = cursor }
             read = .read(opened)
         } catch let failure as LifeReader.Failure {
             read = .failed(failure)
@@ -99,13 +100,15 @@ struct AskStatsSheet: View {
         guard let cursor = next, more != .reading else { return }
         more = .reading
         do {
-            guard case .facts(let page) = try await AppRuntime.shared.life.rowFacts(ref, cursor: cursor) else {
+            guard case .facts(_, _, _, let rows, let after) = try await AppRuntime.shared.life.rowFacts(ref, cursor: cursor) else {
                 more = .failed("This count can’t be opened any more.")
                 return
             }
-            later += page.rows
-            next = page.next
+            later += rows
+            next = after
             more = .idle
+        } catch is HomeLink.CursorExpired {
+            await load()
         } catch let failure as LifeReader.Failure {
             more = .failed(PeopleWords.failure(failure) ?? "Couldn't read more of this number.")
         } catch {
@@ -113,14 +116,14 @@ struct AskStatsSheet: View {
         }
     }
 
-    private func table(_ facts: HomeLink.Read.Row) -> some View {
+    private func table(n: Int, now: Int?, columns: [String], first: [[String]]) -> some View {
         VStack(alignment: .leading, spacing: Cockpit.Space.s2) {
-            if let now = facts.now, now != facts.n {
-                Text(Self.moved(facts.n, now: now)).cockpit(.body).foregroundStyle(Cockpit.Color.textSecondary)
+            if let now, now != n {
+                Text(Self.moved(n, now: now)).cockpit(.body).foregroundStyle(Cockpit.Color.textSecondary)
             }
-            let rows = facts.rows + later
+            let rows = first + later
             ForEach(rows.indices, id: \.self) { index in
-                Text(Self.fact(rows[index], columns: facts.columns))
+                Text(Self.fact(rows[index], columns: columns))
                     .cockpit(.body).foregroundStyle(Cockpit.Color.text)
             }
             if case .failed(let words) = more {
@@ -134,25 +137,13 @@ struct AskStatsSheet: View {
         }
     }
 
-    nonisolated static func fact(_ cells: [HomeLink.JSON], columns: [String]) -> String {
-        zip(columns, cells.dropLast()).compactMap { column, cell in
-            let words = Self.words(cell)
-            return words.isEmpty ? nil : "\(column): \(words)"
+    nonisolated static func fact(_ cells: [String], columns: [String]) -> String {
+        zip(columns, cells).compactMap { column, cell in
+            cell.isEmpty ? nil : "\(column): \(cell)"
         }.joined(separator: " · ")
     }
 
     nonisolated static func moved(_ n: Int, now: Int) -> String {
         "The answer counted \(n.formatted()); there are \(now.formatted()) now."
-    }
-
-    nonisolated static func words(_ cell: HomeLink.JSON) -> String {
-        switch cell {
-        case .null: ""
-        case .bool(let value): value ? "yes" : "no"
-        case .number(let value): value.rounded() == value ? String(Int(value)) : String(value)
-        case .string(let value): value
-        case .array(let values): values.map(words).joined(separator: ", ")
-        case .object: ""
-        }
     }
 }

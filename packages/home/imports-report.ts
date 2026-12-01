@@ -3,7 +3,7 @@ import { imports as declared, productName, type Connector, type Reader } from "@
 import { civilDay, isSettled, readTables, roomOf, sourceName, type DaySettings, type HomeFolder, type JsonObject } from "@lifestreamprotocol/core";
 import { phoneUnits, shownName } from "./devices.js";
 import { readPrincipals } from "./principals.js";
-import { admittedFiles, consumedOf, fileId, heldImports, importIdOf, letGoOf, listingOf, openDayKey, routedSources, spanKey, tallyOf as keptTally, voidOf, type HeldImport, type Tally } from "./imports.js";
+import { admittedFiles, consumedOf, fileId, heldImports, importIdOf, letGoOf, listingOf, notForKind, openDayKey, routedSources, spanKey, tallyOf as keptTally, voidOf, type HeldImport, type Tally } from "./imports.js";
 import { deliveryAt, receiptOf as receiptFile } from "./inbox.js";
 import type { Receipt } from "./sweep.js";
 import { STATES, type Health } from "./health.js";
@@ -145,7 +145,7 @@ export function readImports(db: Database.Database, input: ImportsInput): {
     needs.push(raised);
     return raised;
   };
-  const kinds = declared.importKinds(input.connectors, NO_READERS);
+  const kinds = declared.offeredKinds(input.connectors, NO_READERS);
   const tables = readTables(db);
   const blockedAt = tables.deliveries.blockedAt;
   const metaGet = db.prepare("SELECT value FROM meta WHERE key = ?").pluck();
@@ -264,11 +264,6 @@ export function readImports(db: Database.Database, input: ImportsInput): {
   };
   return { imports: reports, needs, fed };
 
-  function notThis(kind: declared.ImportKind): string {
-    const named = /(?:export|backup|Takeout)$/u.test(kind.name) ? kind.name : `${kind.name} export`;
-    return `${/^[aeiou]/iu.test(named) ? "an" : "a"} ${named}`;
-  }
-
   function companyOf(kind: declared.ImportKind): string {
     return (kind.root === undefined ? ownConnector(kind)?.name : undefined) ?? `${kind.vendor.charAt(0).toUpperCase()}${kind.vendor.slice(1)}`;
   }
@@ -337,7 +332,7 @@ export function readImports(db: Database.Database, input: ImportsInput): {
     switch (file.state) {
       case "checking": return said("Checking…");
       case "refused":
-        if (file.why === "not-this-kind") return said(`This isn’t ${notThis(kind)}`, kind.file === "zip" ? `Choose the zip ${companyOf(kind)} emailed you` : `Choose the ${kind.file} ${companyOf(kind)} made`);
+        if (file.why === "not-this-kind") return said(notForKind(kind), kind.file === "zip" ? `Choose the zip ${companyOf(kind)} emailed you` : `Choose the ${kind.file} ${companyOf(kind)} made`);
         if (file.why === "nothing-read") return said("Nothing in it Lifestream reads", "not sent");
         if (file.why === "too-large") return said("Too large to send", `over ${sizeWords(input.max_bundle_bytes)}`);
         return said("Couldn’t open it", "Download it again");
@@ -479,9 +474,9 @@ export function readImports(db: Database.Database, input: ImportsInput): {
     let line: string;
     if (entry.ended === true) {
       const key = `import:${id}:refused`;
-      own.push(raise({ ...need, id: key, state: entry.failed === undefined ? "needs-you" : "broken", reason: "import", words: entry.refused ?? `This isn’t ${notThis(kind)}`, line: `Your ${kind.name}`,
+      own.push(raise({ ...need, id: key, state: entry.failed === undefined ? "needs-you" : "broken", reason: "import", words: entry.refused ?? notForKind(kind), line: `Your ${kind.name}`,
         detail: entry.failed ?? null, acts: [{ do: "skip", label: "Skip it", need: key }] }));
-      line = entry.refused ?? `This isn’t ${notThis(kind)}`;
+      line = entry.refused ?? notForKind(kind);
     } else if (phoneAsked) {
       const device = entry.device!.device;
       const raised = whichNeeds.get(device) ?? raise({ ...need, id: `import:${id}:which`, state: "needs-you", reason: "choose", words: WHICH, line: `Your ${kind.name}`,

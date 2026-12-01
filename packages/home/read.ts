@@ -1812,7 +1812,7 @@ class Reader {
   #voiceOf(atom: AtomRow | undefined, record: RecordRef | undefined): Voice | undefined {
     if (atom === undefined || record === undefined || !voiced(atom.family)) return undefined;
     const extract = this.call.view().extract(atom.family, atom.unit);
-    const voice = extract === undefined ? undefined : voiceOf(extract, { record, item: atom.item, at_ms: atom.start_ms }, () => spoken(this.#chatAtomOf(atom)).from);
+    const voice = extract === undefined ? undefined : voiceOf(extract, { record, item: atom.item, at_ms: atom.start_ms }, () => spoken(this.#chatAtomOf(atom)).from, { labels: () => this.call.labels(), networks: this.call.networks });
     return voice !== undefined && this.sources.held(voice.audio) ? voice : undefined;
   }
 

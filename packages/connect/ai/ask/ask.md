@@ -68,7 +68,7 @@ passes it on, and the device sends the file and asks again.
 `copy` (one copy, the home's: its own source names its units) nor `gist` (an answer is a model's
 already, printed whole and never asked), and with `voice`: its questions may be voice notes. `turn`
 reads a `msg`'s `role` and `text`: a question as typed, its photos counted as its `images` and a
-voice note as its `voice` (`{audio, ms}`), an answer's words without its `[rN]` citation handles;
+voice note as its `voice` (`{audio, ms}`), an answer's words without its citation handles;
 `title` reads a `chat`'s `title`, its time its last turn's. An answer's `refs`, `steps` (their `line` too), `access`, `model`, `ms`, `end` and `error` are not
 read. A stopped answer prints the words written before it stopped; a failed one the words
 written, and no line when none were. Ask's own search tool leaves out hits from `ask:` sources,
@@ -98,9 +98,9 @@ named here is refused.
     `text` is the words as typed, not empty; in a question with `voice` it is `""`, the question
     being the note. The note's words are never in the record: they are the ai family's ask of it
     ("What a model does").
-  - An answer (`assistant`) holds those, its `text` the Markdown the model wrote with its `[rN]`
+  - An answer (`assistant`) holds those, its `text` the Markdown the model wrote with its citation
     handles (possibly empty, when it stopped or failed before a word), and may hold `refs`, each
-    cited handle `r<n>` to the door's citation of its ref (`packages/home/search-contract.ts`
+    cited handle (`p0`, `g0`, `[pcliwg][1-9]\d*`, or legacy `r<n>`) to the door's citation of its ref (`packages/home/search-contract.ts`
     `citation`, served by restore beside the answer's words and by `/v1/describe`), kept exactly as
     the door made it: its `ref` (opaque, the door's to read), its `kind`, the words a capsule shows
     and where it opens (`opens`: Days on a `day`, at a `focus` when the day prints one and a window's

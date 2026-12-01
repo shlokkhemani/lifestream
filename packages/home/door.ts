@@ -71,6 +71,8 @@ import { openMacPeers, MAC_EXCHANGE, MAC_PEERS, type MacFlushResult } from "./ma
 import { hidingFile, openDetector } from "./detector.js";
 import { EmbedderError, openEmbedder } from "./embedder.js";
 import { askedOf, ASK_CHARS, type AskedMeaning, type HeldMeaning } from "./screen-reads.js";
+import { VectorScan } from "./screen-vectors.js";
+import { openV2Coordinator, V2_CATALOG_ROUTE, V2_TOOL_ROUTES, type V2ToolRoute } from "./v2/call.js";
 import { meaningAsked, meaningModel } from "./search-route.js";
 import { ENGINE_MS, findingsDirOf, forgetFindings, keepMatch, matchesForgotten, openEnginePictures } from "./engine-pictures.js";
 import { facesRun, facesSettings, workIn } from "./registry-home.js";
@@ -288,6 +290,8 @@ interface ModelReach {
 }
 const MODEL_REACHES: readonly ModelReach[] = [
   ...TOOL_ROUTES.map((path) => ({ method: "POST" as const, path, agent: true as const })),
+  ...V2_TOOL_ROUTES.map((path) => ({ method: "POST" as const, path, agent: true as const })),
+  { method: "GET", path: V2_CATALOG_ROUTE, agent: true },
   { method: "POST", path: HIDE_ROUTE, own: true },
   { method: "POST", path: RESTORE_ROUTE, agent: true, own: true },
   { method: "POST", path: FEEDBACK_ROUTE, agent: true },
@@ -651,9 +655,10 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
     }
   };
   const connectors = options.connectors ?? connectorsNow(folder);
+  const v2VectorScan = opening(() => new VectorScan(handle), (opened) => opened.close());
   const readers = opening(() => openReaders(handle, at.dir, options.registry === undefined ? undefined
     : options.registry instanceof URL ? options.registry.href : pathToFileURL(resolve(options.registry)).href,
-  (line) => log(JSON.stringify({ at: new Date(clock()).toISOString(), ...line })), () => writer.epoch(), options.statements, options.readBound, options.readWaitMs), (opened) => opened.close(new Error("the door's part did not open")));
+  (line) => log(JSON.stringify({ at: new Date(clock()).toISOString(), ...line })), () => writer.epoch(), options.statements, options.readBound, options.readWaitMs, () => v2VectorScan.port()), (opened) => opened.close(new Error("the door's part did not open")));
   const writer: Writer = opening(() => openWriter(handle, at.dir, QUIET, (line) => log(JSON.stringify({ at: new Date(clock()).toISOString(), ...line }))), (opened) => opened.close());
   let stations: Stations;
   const replacedPass = (pass: Principal): boolean => (pass.kind === "phone" || pass.kind === "mac") && custody.replaced(pass);
@@ -792,6 +797,39 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
     }
     return read === null ? starting() : read;
   };
+  const v2 = openV2Coordinator({
+    writer: options.hiding?.writes?.(writer) ?? writer,
+    readers,
+    settling,
+    machine: at.dir,
+    day: () => read().day,
+    retrieval: () => read().search.retrieval,
+    clock,
+    existing: () => viewed<EditorAccount[]>({ offered: true }),
+    leavesOf: storedLeaves,
+    heldMeta: () => ({
+      machine: at.dir,
+      sites: stations.sites(),
+      present: stations.present(),
+      refused: stations.refused(),
+      stated: stated.held(),
+    }),
+    embedQuery: async (text, signal) => {
+      const model = meaningModel(read());
+      if (model === null) return null;
+      const admitted = await embedder.admits("query");
+      if (!admitted.go) return null;
+      try {
+        const { model: usedModel, vectors } = await embedder.embed([text], "query", signal ?? stopping.signal);
+        return { model: usedModel, vector: vectors[0]! };
+      } catch (error) {
+        if (error instanceof EmbedderError) return null;
+        throw error;
+      }
+    },
+    embedModel: () => meaningModel(read())?.file ?? null,
+    privacyFilter: hiding.v2,
+  });
   const reads = opening(() => openReads({
     folder: handle, home, blobs: stored, settings: read, clock: dayClock, ...(options.maker === undefined ? {} : { maker: options.maker }),
     ...(options.space === undefined ? {} : { space: options.space }),
@@ -1964,12 +2002,50 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
         status, bytes: received.get(request) ?? 0, milliseconds: Math.round(performance.now() - started), ...deviceLine(request, reach), ...extra,
       }));
     };
-    const readOf = (timed: Timed | null, queued_ms?: number): JsonObject => ({
+    const readOf = (timed: Timed | null, queued_ms?: number, always = false): JsonObject => ({
       rows: timed?.rows ?? 0,
-      ...(performance.now() - started <= slowMs ? {} : {
+      ...(!always && performance.now() - started <= slowMs ? {} : {
         ...(queued_ms === undefined ? {} : { queued_ms: Math.round(queued_ms) }),
         ...(timed === null ? {} : { slowest: { sql: timed.slowest.sql, ms: Math.round(timed.slowest.ms) }, statements: timed.statements, statements_ms: Math.round(timed.ms) }),
       }),
+    });
+    const v2CallerOf = (): "mcp" | "chat" | "cli" =>
+      principal?.kind === "agent" ? "mcp" : principal?.turn !== undefined || typeof request.headers[CHAT_HEADER] === "string" ? "chat" : "cli";
+    const v2TelemetryOf = (t: {
+      readonly caller: string;
+      readonly code?: string;
+      readonly queuedMs: number;
+      readonly timed: Timed | null;
+      readonly embedMs?: number;
+      readonly embedCached?: boolean;
+      readonly vecMs?: number;
+      readonly reqBytes: number;
+      readonly respChars: number;
+      readonly imagesReturned: number;
+      readonly itemsReturned: number;
+      readonly capped: boolean;
+      readonly scannedFrom?: string;
+    }): JsonObject => ({
+      route: routeOf(pathname),
+      caller: t.caller,
+      ...(t.code === undefined ? {} : { code: t.code, error_code: t.code }),
+      total_ms: Math.round(performance.now() - started),
+      queued_ms: Math.round(t.queuedMs),
+      ...readOf(t.timed, t.queuedMs, true),
+      ...(t.timed === null ? {} : {
+        sql_ms: Math.round(t.timed.ms),
+        sql_statements: t.timed.statements,
+        rows_walked: t.timed.rows,
+        slowest_sql: t.timed.slowest.sql,
+      }),
+      ...(t.embedMs === undefined ? {} : { embed_ms: t.embedMs, embed_cached: t.embedCached === true }),
+      ...(t.vecMs === undefined ? {} : { vec_ms: t.vecMs }),
+      req_bytes: t.reqBytes,
+      resp_chars: t.respChars,
+      images_returned: t.imagesReturned,
+      items_returned: t.itemsReturned,
+      capped: t.capped,
+      ...(t.scannedFrom === undefined ? {} : { scanned_from: t.scannedFrom }),
     });
     const answer = (status: number, body: JsonObject, retryAfter?: number): void => {
       const headers = { "content-type": "application/json", ...(retryAfter === undefined ? {} : { "retry-after": String(retryAfter) }) };
@@ -1992,11 +2068,13 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
           const noting = request.method === "POST" && pathname === FEEDBACK_ROUTE;
           const hidden = request.method === "POST" && (pathname === HIDE_ROUTE || pathname === RESTORE_ROUTE);
           const modelRead = request.method === "POST" && (TOOL_ROUTES as readonly string[]).includes(pathname);
+          const v2Read = (request.method === "POST" && (V2_TOOL_ROUTES as readonly string[]).includes(pathname))
+            || (request.method === "GET" && pathname === V2_CATALOG_ROUTE);
           if ((principal.kind === "agent" || principal.turn !== undefined) && !modelReaches(principal, request.method, url)) {
             refuse(403, "PRINCIPAL_SCOPE", `principal ${principal.id} reads for a model, which does not reach ${request.method} ${pathname}`);
           }
           const owning = (request.method === "GET" && pathname === ACCESS_ROUTE) || (request.method === "POST" && (pathname === ACCESS_REQUEST_ROUTE || pathname === ACCESS_DROP_ROUTE));
-          if (hidden || modelRead || owning) assertThroughServer(handle, principal, request.headers[SERVER_HEADER], reach, clock());
+          if (hidden || modelRead || owning || v2Read) assertThroughServer(handle, principal, request.headers[SERVER_HEADER], reach, clock());
           const wire = peerWires.find((each) => each.wire.half(request.method, pathname) !== null);
           const half = wire?.wire.half(request.method, pathname) ?? null;
           const alone = peerWires.find((each) => each.alone && each.peer(principal!));
@@ -2051,6 +2129,74 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
             });
             await wire.wire.serve(half === "peer" ? { peer: principal.unit, pass: principal.id } : { drive: true, ...(finds ? { line: "mark" as const } : {}) }, request, response);
             return;
+          }
+          if (v2Read) {
+            assertAllowed(principal, "read");
+            device(principal.kind, request);
+            const v2Reader = await modelReader(principal, request.headers[CHAT_HEADER]);
+            stopping.signal.throwIfAborted();
+            const ends = new AbortController();
+            const stop = () => ends.abort(stopping.signal.reason);
+            let reqBytes = 0;
+            const logAborted = () => {
+              line(499, v2TelemetryOf({
+                caller: v2CallerOf(),
+                code: "CLIENT_ABORTED",
+                queuedMs: 0,
+                timed: null,
+                reqBytes,
+                respChars: 0,
+                imagesReturned: 0,
+                itemsReturned: 0,
+                capped: false,
+              }));
+            };
+            response.once("close", () => {
+              ends.abort();
+              if (!response.writableEnded) logAborted();
+            });
+            stopping.signal.addEventListener("abort", stop, { once: true });
+            try {
+              const reqBody = request.method === "POST" ? await body(request) : undefined;
+              reqBytes = received.get(request) ?? 0;
+              const catalogTo = request.method === "GET" ? (url.searchParams.get("to") ?? undefined) : undefined;
+              const outcome = request.method === "GET"
+                ? await v2.handleCatalog(v2Reader, { signal: ends.signal, ...(catalogTo === undefined ? {} : { to: catalogTo }) })
+                : await v2.handleTool(v2Reader, pathname as V2ToolRoute, reqBody, {
+                    initialize: request.headers[SESSION_HEADER] === "new",
+                    signal: ends.signal,
+                  });
+              if (response.destroyed) {
+                logAborted();
+                return;
+              }
+              answer(outcome.status, outcome.body, outcome.retryAfter);
+              const t = outcome.telemetry;
+              line(outcome.status, v2TelemetryOf({
+                caller: t.caller,
+                ...(t.errorCode === undefined ? {} : { code: t.errorCode }),
+                queuedMs: t.queuedMs,
+                timed: t.timed,
+                ...(t.embedMs === undefined ? {} : { embedMs: t.embedMs }),
+                ...(t.embedCached === undefined ? {} : { embedCached: t.embedCached }),
+                ...(t.vecMs === undefined ? {} : { vecMs: t.vecMs }),
+                reqBytes,
+                respChars: t.respChars,
+                imagesReturned: t.imagesReturned,
+                itemsReturned: t.itemsReturned,
+                capped: t.capped,
+                ...(t.scannedFrom === undefined ? {} : { scannedFrom: t.scannedFrom }),
+              }));
+              return;
+            } catch (error) {
+              if (response.destroyed) {
+                logAborted();
+                return;
+              }
+              throw error;
+            } finally {
+              stopping.signal.removeEventListener("abort", stop);
+            }
           }
           const photos = request.method === "GET" && pathname === WANTED_ROUTE ? wantedAsk(principal, reach, url) : undefined;
           const prepared = request.method === "GET" ? reads.prepared(pathname) : undefined;
@@ -2220,12 +2366,51 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
           response.destroy();
           line(response.statusCode, { message: scrub((error as Error).message ?? String(error)) });
         } else if (error instanceof Refusal) {
-          answer(error.status, { code: error.code, message: error.words, ...error.extra }, error.retryAfter);
-          line(error.status, { code: error.code, ...(error.status === 503 ? { message: scrub(error.words) } : {}),
-            ...(error.status === 401 ? { token: tokenTag(request.headers.authorization) } : {}) });
+          const isV2Path = pathname.startsWith("/v2/");
+          const errText = `error ${error.code} (${error.status}): ${error.words}`;
+          const payload: JsonObject = isV2Path
+            ? { ok: false, code: error.code, message: error.words, text: errText, ...error.extra }
+            : { code: error.code, message: error.words, ...error.extra };
+          answer(error.status, payload, error.retryAfter);
+          line(error.status, {
+            code: error.code,
+            ...(error.status === 503 ? { message: scrub(error.words) } : {}),
+            ...(error.status === 401 ? { token: tokenTag(request.headers.authorization) } : {}),
+            ...(isV2Path ? v2TelemetryOf({
+              caller: v2CallerOf(),
+              code: error.code,
+              queuedMs: 0,
+              timed: null,
+              reqBytes: received.get(request) ?? 0,
+              respChars: errText.length,
+              imagesReturned: 0,
+              itemsReturned: 0,
+              capped: false,
+            }) : {}),
+          });
         } else {
-          answer(500, { message: "door failed" });
-          line(500, { message: scrub((error as Error).message ?? String(error)), ...(error instanceof ReadFailed ? readOf(error.timed) : {}) });
+          const isV2Path = pathname.startsWith("/v2/");
+          const errText = "error INTERNAL_ERROR: door failed";
+          answer(500, isV2Path
+            ? { ok: false, code: "INTERNAL_ERROR", message: "door failed", text: errText }
+            : { message: "door failed" });
+          const timed = error instanceof ReadFailed ? error.timed : null;
+          line(500, {
+            message: scrub((error as Error).message ?? String(error)),
+            ...(isV2Path
+              ? v2TelemetryOf({
+                  caller: v2CallerOf(),
+                  code: "INTERNAL_ERROR",
+                  queuedMs: 0,
+                  timed,
+                  reqBytes: received.get(request) ?? 0,
+                  respChars: errText.length,
+                  imagesReturned: 0,
+                  itemsReturned: 0,
+                  capped: false,
+                })
+              : (timed !== null ? readOf(timed) : {})),
+          });
         }
       }
     })();
@@ -2278,6 +2463,7 @@ function openFolder(intake: Intake, folder: string, settings: DoorAddress, optio
       if (!stopping.signal.aborted) stopping.abort(closing(words));
       seated?.();
       await (threads ?? readers.close(closing(words)));
+      await v2VectorScan.close();
       await writer.close();
       marks.close();
     },

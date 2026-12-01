@@ -11,11 +11,12 @@ import { moneyFaults } from "./money/faults.js";
 import { photosFaults } from "./photos/faults.js";
 import { physicalFaults } from "./physical/faults.js";
 import { plainFaults } from "./plain/faults.js";
+import { socialFaults } from "./social/faults.js";
 import { voiceFaults } from "./voice/faults.js";
 
 export const STATED_FAULTS: { readonly [F in keyof Adapters]?: StatedFaults<NonNullable<Adapters[F]>> } = {
   ai: aiFaults, calendar: calendarFaults, health: healthFaults, listening: listeningFaults, mail: mailFaults, messages: messagesFaults,
-  money: moneyFaults, photos: photosFaults, physical: physicalFaults, line: plainFaults, voice: voiceFaults,
+  money: moneyFaults, photos: photosFaults, physical: physicalFaults, line: plainFaults, social: socialFaults, voice: voiceFaults,
 };
 
 export const ABSENT_MEMBERS: { readonly [F in keyof Adapters]?: Readonly<Record<string, (input: never) => unknown>> } = {

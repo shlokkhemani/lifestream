@@ -29,7 +29,9 @@ export function extracted(members: Record<string, Buffer>, folder: string): Reco
   return Object.fromEntries(Object.entries(members).map(([path, bytes]) => [`${folder}/${path}`, bytes]));
 }
 
-export function metaFixture(folder: string, source: string, members: Record<string, Buffer>, profile: string, items: Record<string, (item: JsonObject) => string>): FixtureDelivery {
+export function metaFixture(
+  folder: string, source: string, members: Record<string, Buffer>, profile: string, items: Record<string, (item: JsonObject) => readonly string[]>, heads?: readonly string[],
+): FixtureDelivery {
   const files: Record<string, Spoiled> = {};
   const threads = new Map<string, string[]>();
   for (const [path, bytes] of Object.entries(members)) {
@@ -43,7 +45,7 @@ export function metaFixture(folder: string, source: string, members: Record<stri
       const elements = JSON.parse(bytes.toString("utf8")) as JsonObject[];
       const half = Math.floor(bytes.length / 2);
       const closed = elements.filter((_, index) => metaJson(elements.slice(0, index + 1)).length - 2 <= half);
-      files[path] = { alone: elements.map(head), prefix: closed.map(head) };
+      files[path] = { alone: elements.flatMap(head), prefix: closed.flatMap(head) };
     } else files[path] = { alone: [] };
   }
   for (const parts of threads.values()) {
@@ -51,9 +53,9 @@ export function metaFixture(folder: string, source: string, members: Record<stri
       const value = JSON.parse(members[path]!.toString("utf8")) as { thread_path: string; messages: JsonObject[] };
       const thread = threadId(value.thread_path);
       const text = (stated: unknown) => (typeof stated === "string" ? repairText(stated) : stated);
-      const messages = value.messages.map((message) => `msg ${messageKey(thread, { ...message, sender_name: text(message.sender_name), content: text(message.content) } as JsonObject)}`);
+      const messages = value.messages.map((message) => `msg ${messageKey(thread, { ...message, content: text(message.content) } as JsonObject)}`);
       files[path] = { alone: parts.length === 1 ? [...messages, `chat ${thread}`] : messages };
     }
   }
-  return { source, facts: { exported_at: "2026-09-20T12:00:00.000Z" }, files };
+  return { source, facts: { exported_at: "2026-09-20T12:00:00.000Z" }, files, ...(heads === undefined ? {} : { heads }) };
 }

@@ -1345,6 +1345,60 @@ describe("a line's stated accounts", () => {
   });
 });
 
+describe("a call's people under a gate on the call history", () => {
+  const NOTES = "granola:person-a@example.com";
+  const RECORDER = "macaudio:macbook-pro-0001";
+  const CALLS = "test-calls:person-a@example.com";
+  const PHONE = "phone:+15550000002";
+  const AT = NOW - 2 * HOUR;
+  const peopleTables = peopleTablesOf([personOf("person:b", "Person B", [PHONE])], []);
+  const families = [
+    { name: "notes", collections: { meetings: { keys: ["title"], measures: {} } } },
+    { name: "callaudio", collections: { callaudio: { keys: ["app", "call"], measures: {} } } },
+  ] as unknown as Family[];
+  const meeting: RecordEntry = {
+    record: { source: `${NOTES}:macbook-pro-0001`, kind: "note", key: "SYNC" }, family: "notes", version: "v-sync", start_ms: AT, end_ms: AT + 30 * 60_000,
+    title: "Synthetic sync", text: "a synthetic decision", who: ["person-a@example.com"], link: null,
+  };
+  const said = "Meeting “Synthetic sync” with Person B, 30 min";
+  const named = { start: "Meeting “Synthetic sync” with ".length, end: "Meeting “Synthetic sync” with Person B".length, who: PHONE };
+  const meetingLine: AtomEntry = { n: 1, family: "notes", unit: "granola:person-a@example.com/SYNC", record: meeting.record, start_ms: AT, end_ms: AT + 30 * 60_000, text: said, names: [named], accounts: [CALLS, NOTES] };
+  const turn: AtomEntry = { n: 2, family: "callaudio", unit: "callaudio:turn", start_ms: AT + HOUR, end_ms: null, text: "a synthetic turn of the call", accounts: [RECORDER] };
+  const factOn = (of: string, family: string, line: number, record: RecordEntry["record"] | undefined, accounts: string[], at_ms: number): DayFileFact => ({
+    id: `${of}:${String(line).padStart(24, "0")}`, family, of, time_ms: at_ms, start_ms: at_ms, end_ms: at_ms, keys: {}, measures: {},
+    who: [{ handle: PHONE, role: "attendee" }], from: { units: [`${family}:${line}`], ...(record === undefined ? {} : { record }), accounts }, lines: [line],
+  });
+  const index = (() => {
+    const file = join(scratch, `p${++seq}`, "index.db");
+    mkdirSync(dirname(file), { recursive: true });
+    const built = SearchIndex.write(openHomeFolder(dirname(file)), file, () => true, 0, UTC);
+    built.records([], [], { position: { seq: ++seq, statement: `s-${seq}`, reread: 0 } });
+    built.finish();
+    const opened = SearchIndex.write(openHomeFolder(dirname(file)), file, () => true, 0, UTC);
+    opened.records([meeting], [], { position: { seq: ++seq, statement: `s-${seq}`, reread: 0 } });
+    const day = civilDay(AT, UTC);
+    const start_ms = Date.parse(`${day}T00:00:00Z`);
+    const facts = [factOn("meetings", "notes", 1, meeting.record, [NOTES, CALLS], AT), factOn("callaudio", "callaudio", 2, undefined, [RECORDER, CALLS], AT + HOUR)];
+    opened.day(day, { inputs: `in-${++seq}`, mtime_us: seq, atoms: [meetingLine, turn], facts: { window: { start_ms, end_ms: start_ms + DAY }, facts } });
+    return opened;
+  })();
+  const byPerson = (allowed: string[]) => ask(index, { lists: "record", person: "Person B" }, { access: access({ allow: allowed.map((each) => allow(account(each))) }), peopleTables, families }).answer;
+  const familiesOf = (answer: SearchAnswer) => answer.record!.hits.map((hit) => hit.family).sort();
+
+  it("an agent allowed the notes or the recorder but not the call history finds a meeting or a call's turn by the call's party, or reads the call's number in what it is served", () => {
+    for (const allowed of [[NOTES], [RECORDER], [NOTES, RECORDER]]) {
+      const refused = refusal(() => byPerson(allowed), true);
+      expect({ allowed, refused: refused.split(" ").slice(0, 2).join(" ") }).toEqual({ allowed, refused: "404 PERSON_UNKNOWN" });
+      expect(refused).not.toContain("15550000002");
+    }
+  });
+
+  it("an agent allowed the call history too finds the call's turn by its party, and the meeting held over the call when the notes are allowed", () => {
+    expect(familiesOf(byPerson([RECORDER, CALLS]))).toEqual(["callaudio"]);
+    expect(familiesOf(byPerson([NOTES, RECORDER, CALLS]))).toEqual(["callaudio", "notes"]);
+  });
+});
+
 describe("under the test walks, the out face judges every ref once more", () => {
   const guarded = (call: Call, kept: Kept, ref: string): string => {
     try {

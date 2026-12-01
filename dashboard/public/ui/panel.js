@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { DayMoment, Moment as MomentAnswer } from '../pages.js' */
 /** @import { PlacesAnswer } from './days/viewers.js' */
-import { fetchLifeConversation, fetchLifePlaced, fetchLifeRead, fetchLifeRecord, fetchPage } from '../lib/api.js';
+import { fetchLifeConversation, fetchLifePlaced, fetchLifeRecord, fetchPage } from '../lib/api.js';
 import { everyone, heldPeople, heldPlaces } from '../lib/held.js';
 import { shortDay } from '../lib/words.js';
 import { esc } from '../lib/html.js';
@@ -12,6 +12,7 @@ import {
 import { chipsFor, inspectorOf, installInspector, outButton, outRecord } from './days/inspector.js';
 import { fillViewer } from './days/viewers.js';
 import { SETTINGS_PROVIDERS } from './connectors/settings.js';
+import { cursorExpired } from './search/query.js';
 
 /** @type {Readonly<Record<string, string>>} */
 const OPENS = { providers: SETTINGS_PROVIDERS };
@@ -59,6 +60,8 @@ function momentPanel(panel, { go, dialog, closed, found: told = () => undefined,
   let asking = 0;
   /** @type {{ day: string, moment: DayMoment, opened: Parameters<typeof chipsFor>[1] } | null} */
   let shown = null;
+  /** @type {{ token: string, asked: string, n: number, now: number | null, rows: string[][], next: string | null, loading: boolean, failed: string } | null} */
+  let factsShown = null;
   /** @type {Map<string, string>} */
   let faces = new Map();
   /** @type {Promise<void> | null} */
@@ -228,25 +231,44 @@ function momentPanel(panel, { go, dialog, closed, found: told = () => undefined,
     if (page && holder && open && mine === generation && shown?.moment === found) holder.outerHTML = outButton(page);
   }
 
+  function renderFacts() {
+    if (!factsShown) return;
+    const { asked, n, now, rows, next, loading, failed } = factsShown;
+    const said = `<p class="ck-panel__none mac-headline">${esc(asked)}</p>`;
+    const moved = now !== null && now !== n
+      ? `<p class="ck-panel__none mac-footnote">${esc(`The answer counted ${n.toLocaleString('en-US')}; there are ${now.toLocaleString('en-US')} now.`)}</p>`
+      : '';
+    const lines = rows.map(row => row.filter(Boolean).join(' · '))
+      .map(line => `<p class="ck-panel__none mac-body">${esc(line)}</p>`).join('');
+    const more = failed
+      ? inPlaceLine(failed, { retry: { 'data-panel-more': '' } })
+      : next
+        ? button(loading ? 'Reading…' : 'More', { variant: 'plain', size: 'sm', busy: loading, attrs: { 'data-panel-more': '' } })
+        : '';
+    put(waiting(said + moved + lines + more));
+  }
+
   /**
    * @param {{ token: string, asked: string }} facts
    * @param {number} mine
    */
   async function drawFacts({ token, asked }, mine) {
     shown = null;
+    factsShown = null;
     const said = `<p class="ck-panel__none mac-headline">${esc(asked)}</p>`;
     put(waiting(said));
     reading(panel, true);
     try {
-      const answer = await fetchLifeRead(token);
+      const answer = await fetchPage('citation', { ref: token });
       if (!open || mine !== generation) return;
-      if (answer.what !== 'row') {
-        put(waiting(`${said}<p class="ck-panel__none mac-body">This count can’t be opened any more.</p>${again ? button('Ask again', { variant: 'plain', size: 'sm', attrs: { 'data-panel-again': asked } }) : ''}`));
+      if (answer.opened.kind !== 'facts') {
+        const askAgain = again ? button('Ask again', { variant: 'plain', size: 'sm', attrs: { 'data-panel-again': asked } }) : '';
+        put(waiting(`${said}<p class="ck-panel__none mac-body">This count can’t be opened any more.</p>${askAgain}`));
         return;
       }
-      const cell = (/** @type {unknown} */ value) => (value === null || typeof value === 'object' ? '' : String(value));
-      const lines = answer.rows.map((/** @type {unknown[]} */ row) => row.slice(0, -1).map(cell).filter(Boolean).join(' · '));
-      put(waiting(said + lines.map((/** @type {string} */ line) => `<p class="ck-panel__none mac-body">${esc(line)}</p>`).join('')));
+      const { n, now, rows, next } = answer.opened;
+      factsShown = { token, asked, n, now, rows, next, loading: false, failed: '' };
+      renderFacts();
     } catch (error) {
       if (!open || mine !== generation) return;
       put(waiting(said + inPlaceLine(wordsOr(error, 'This number could not be read.'), { retry: { 'data-panel-retry': '' } })));
@@ -255,8 +277,42 @@ function momentPanel(panel, { go, dialog, closed, found: told = () => undefined,
     }
   }
 
+  async function moreFacts() {
+    if (!factsShown || !factsShown.next || factsShown.loading) return;
+    const mine = generation;
+    const { token, next } = factsShown;
+    const hadFocus = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement);
+    factsShown = { ...factsShown, loading: true, failed: '' };
+    renderFacts();
+    try {
+      const answer = await fetchPage('citation', { ref: token, cursor: next });
+      if (!open || mine !== generation || !factsShown) return;
+      if (answer.opened.kind !== 'facts') {
+        factsShown = { ...factsShown, loading: false, next: null, failed: 'This count can’t be opened any more.' };
+        renderFacts();
+        return;
+      }
+      factsShown = {
+        ...factsShown,
+        rows: [...factsShown.rows, ...answer.opened.rows],
+        next: answer.opened.next,
+        loading: false,
+        failed: '',
+      };
+      renderFacts();
+      if (hadFocus) /** @type {HTMLElement | null} */ (panel.querySelector('[data-panel-more]'))?.focus({ preventScroll: true });
+    } catch (error) {
+      if (!open || mine !== generation || !factsShown) return;
+      if (cursorExpired(error)) return void drawFacts({ token: factsShown.token, asked: factsShown.asked }, mine);
+      factsShown = { ...factsShown, loading: false, failed: wordsOr(error, 'More of this number could not be read.') };
+      renderFacts();
+      if (hadFocus) /** @type {HTMLElement | null} */ (panel.querySelector('[data-panel-more]'))?.focus({ preventScroll: true });
+    }
+  }
+
   async function draw() {
     const mine = ++generation;
+    factsShown = null;
     const asked = moment();
     const { on, head, facts } = asked;
     if (facts) return drawFacts(facts, mine);
@@ -356,6 +412,7 @@ function momentPanel(panel, { go, dialog, closed, found: told = () => undefined,
     listen(false);
     generation += 1;
     shown = null;
+    factsShown = null;
     reading(panel, false);
     for (const media of panel.querySelectorAll('video')) /** @type {HTMLVideoElement} */ (media).pause();
     stopVoice(voice);
@@ -377,6 +434,7 @@ function momentPanel(panel, { go, dialog, closed, found: told = () => undefined,
     }],
     ['data-panel-open-day', () => go('days', { on: moment().on, focus: moment().focus })],
     ['data-panel-retry', () => void draw()],
+    ['data-panel-more', () => void moreFacts()],
     ['data-panel-again', element => {
       const sentence = String(element.dataset.panelAgain);
       close();

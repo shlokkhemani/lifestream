@@ -2154,10 +2154,13 @@ final class ShipperTests: XCTestCase {
         XCTAssertEqual(machine.seals, 1, "a quiet source not yet due is never opened")
         XCTAssertEqual(rotations.all, [], "a wake of a store's source cuts no batch")
         XCTAssertEqual(woke.rows.filter { $0.outcome == "shipped" }.map(\.source), [ShippingFixture.messagesSource])
-        XCTAssertEqual(home.requests.filter { $0.url.path == "/v1/exchange" }.count, exchanged + 1, "one exchange a run")
+        XCTAssertEqual(home.requests.filter { $0.url.path == "/v1/exchange" }.count, exchanged, "a recent wake reuses the fresh answer")
         XCTAssertEqual(messages.requests.last?.custody.history, false, "a wake reads live only")
         let next = await shipper.nextRun(after: clock.now)
         XCTAssertEqual(next, Self.now.addingTimeInterval(MacSettings.readerRefresh), "a wake leaves the timer's cadence where it was")
+        clock.move(by: MacSettings.readerRefresh)
+        _ = await shipper.run(.timer, due: [ShippingFixture.messagesSource])
+        XCTAssertEqual(home.requests.filter { $0.url.path == "/v1/exchange" }.count, exchanged + 1, "a stale wake exchanges again")
     }
 
     func testABatchWhoseClockHasNotMovedShipsWhatIsSealedAndSaysItIsOwedAgain() async throws {

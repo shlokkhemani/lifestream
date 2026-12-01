@@ -20,6 +20,7 @@ import { physicalFamily } from "../physical/family.js";
 import { photosFamily } from "../photos/family.js";
 import { plainFamily } from "../plain/family.js";
 import { screenFamily } from "../screen/family.js";
+import { socialFamily } from "../social/family.js";
 import type { DayLabels } from "../shared/labels.js";
 import { textFamilyOf } from "../texts.js";
 import { conforming } from "./units.js";
@@ -217,9 +218,9 @@ export function registryFamilies(): Family[] {
   const BOOKS = { books: FED.labels };
   return [
     messagesFamily(BOOKS)(FED.messages), mailFamily(BOOKS)(FED.mail), aiFamily(FED.ai), screenFamily({ zone: "UTC" })(FED.screen), photosFamily({ faces: false })(FED.photos),
-    voiceFamily(FED.voice), calendarFamily(BOOKS)(FED.calendar), notesFamily(FED.notes), moneyFamily(PROOF_BANK), callsFamily({ ...BOOKS, messages: FED.messages })(FED.calls), healthFamily(FED.health),
+    voiceFamily(FED.voice), calendarFamily(BOOKS)(FED.calendar), notesFamily({ ...BOOKS, calls: FED.calls })(FED.notes), moneyFamily(PROOF_BANK), callsFamily({ ...BOOKS, messages: FED.messages })(FED.calls), healthFamily(FED.health),
     listeningFamily(FED.listening), webFamily({ screen: FED.screen })(FED.web), phoneFamily({})(FED.phone), physicalFamily({ photos: FED.photos })(FED.physical),
-    labelsFamily({ home: null, messages: FED.messages, mail: FED.mail })(FED.labels), plainFamily([]),
+    labelsFamily({ home: null, messages: FED.messages, mail: FED.mail })(FED.labels), socialFamily(FED.social), plainFamily([]),
   ];
 }
 

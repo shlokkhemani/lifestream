@@ -156,19 +156,19 @@ async function print() {
   }
   let inited = false;
   let usage = 0;
-  /** @param {string} text */
-  const message = text => {
-    say({ type: 'stream_event', event: { type: 'message_start', message: { model: resolved, role: 'assistant', content: [] } }, session_id: session });
+  /** @param {string} text @param {Record<string, unknown>} [stepUsage] */
+  const message = (text, stepUsage) => {
+    say({ type: 'stream_event', event: { type: 'message_start', message: { model: resolved, role: 'assistant', content: [], ...(stepUsage === undefined ? {} : { usage: stepUsage }) } }, session_id: session });
     const half = Math.ceil(text.length / 2);
     for (const delta of [text.slice(0, half), text.slice(half)]) {
       if (delta !== '') say({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: delta } }, session_id: session });
     }
     say({ type: 'assistant', message: { model: resolved, role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session });
   };
-  /** @param {{ tool: string, args: unknown }[]} calls */
-  const called = async calls => {
+  /** @param {{ tool: string, args: unknown }[]} calls @param {Record<string, unknown>} [stepUsage] */
+  const called = async (calls, stepUsage) => {
     const uses = calls.map((call, at) => ({ type: 'tool_use', id: `toolu_${++usage}_${at}`, name: `mcp__lifestream__${call.tool}`, input: call.args }));
-    say({ type: 'stream_event', event: { type: 'message_start', message: { model: resolved, role: 'assistant', content: [] } }, session_id: session });
+    say({ type: 'stream_event', event: { type: 'message_start', message: { model: resolved, role: 'assistant', content: [], ...(stepUsage === undefined ? {} : { usage: stepUsage }) } }, session_id: session });
     say({ type: 'assistant', message: { model: resolved, role: 'assistant', content: uses }, parent_tool_use_id: null, session_id: session });
     const results = await Promise.all(calls.map(async call => {
       const result = await /** @type {Awaited<ReturnType<typeof connectMcp>>} */ (client).callTool({ name: call.tool, arguments: /** @type {Record<string, unknown>} */ (call.args) });
@@ -206,16 +206,22 @@ async function print() {
     writeFileSync(join(fake, 'turn-n'), String(n + 1));
     const script = (json('turns.json') ?? [])[n] ?? [{ say: 'Nothing scripted.' }];
     let last = '';
+    /** @type {Record<string, unknown> | undefined} */
+    let resultUsage;
+    /** @type {number | undefined} */
+    let numTurns;
     for (const step of script) {
       if (step.exit) process.exit(1);
       if (step.hold) await new Promise(() => undefined);
       while (step.waitFor !== undefined && !existsSync(join(fake, step.waitFor))) await sleep(20);
       if (step.say !== undefined) {
         last = String(step.say);
-        message(last);
+        message(last, step.usage);
       }
-      if (step.call !== undefined) await called([step.call]);
-      if (step.calls !== undefined) await called(step.calls);
+      if (step.call !== undefined) await called([step.call], step.usage);
+      if (step.calls !== undefined) await called(step.calls, step.usage);
+      if (step.resultUsage !== undefined) resultUsage = step.resultUsage;
+      if (typeof step.numTurns === 'number') numTurns = step.numTurns;
       if (step.limit !== undefined) {
         if (step.by !== 'status') say({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: step.limit, rateLimitType: 'five_hour' }, session_id: session });
         return result({ is_error: true, api_error_status: step.by === 'event' ? null : 429, result: 'Claude AI usage limit reached', terminal_reason: 'api_error' });
@@ -228,7 +234,7 @@ async function print() {
       if (step.fail !== undefined) return result({ is_error: true, result: String(step.fail), terminal_reason: 'api_error' });
     }
     say({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1_792_700_000, rateLimitType: 'seven_day' }, session_id: session });
-    result({ result: last });
+    result({ result: last, ...(resultUsage === undefined ? {} : { usage: resultUsage }), ...(numTurns === undefined ? {} : { num_turns: numTurns }) });
   };
 
   /** @type {Promise<unknown>} */

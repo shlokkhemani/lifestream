@@ -12,6 +12,7 @@ extension HomeLink: StagingLink {}
 
 public actor StagedUploadWorker {
     public static let uploads = 2
+    public static let holdingBatch = 64
     public static let firstWait: TimeInterval = 2
     public static let longestWait: TimeInterval = 5 * 60
 
@@ -51,6 +52,9 @@ public actor StagedUploadWorker {
     private let pause: @Sendable (TimeInterval) async -> Void
     private let board = Board()
     private var running: [Key: Task<Void, Never>] = [:]
+    private var verified: [Key: Int64] = [:]
+    private var verifying: Set<Key> = []
+    private var checking: Task<Void, Never>?
     private var parked: Set<Key> = []
     private var resting: [Key: Task<Void, Never>] = [:]
     private var tries: [Key: Int] = [:]
@@ -112,6 +116,9 @@ public actor StagedUploadWorker {
         stopped = true
         watching?.cancel()
         watching = nil
+        checking?.cancel()
+        checking = nil
+        verifying.removeAll()
         for task in running.values { task.cancel() }
         for task in resting.values { task.cancel() }
         resting = [:]
@@ -129,18 +136,29 @@ public actor StagedUploadWorker {
             }
             _ = board.admit(item)
         }
-        Task { await self.pump() }
+        Task { await self.invalidated(keys) }
         return staging
     }
 
+    private func invalidated(_ keys: [Key]) {
+        for key in keys { verified[key] = nil }
+        pump()
+    }
+
     public func markConsumed(source: String, sha256s: Set<String>) {
-        board.forget(sha256s.map { Key(source: source, sha256: $0) })
+        let keys = sha256s.map { Key(source: source, sha256: $0) }
+        for key in keys { verified[key] = nil }
+        board.forget(keys)
     }
 
     public func reset(pass: String) {
         defer { self.pass = pass }
         guard let was = self.pass, was != pass else { return }
         generation += 1
+        checking?.cancel()
+        checking = nil
+        verifying.removeAll()
+        verified.removeAll()
         for task in running.values { task.cancel() }
         running = [:]
         board.forgetSettled()
@@ -167,15 +185,74 @@ public actor StagedUploadWorker {
     private func pump() {
         guard !stopped else { return }
         while running.count < uploads {
-            let busy = Set(running.keys).union(parked).union(resting.keys)
-            guard let item = board.next(skipping: busy) else { return }
+            let skip = Set(running.keys).union(parked).union(resting.keys).union(verifying)
+            guard let item = board.next(skipping: skip, where: { verified[$0.key] != nil }) else { break }
+            let offset = verified.removeValue(forKey: item.key) ?? 0
             let link = link
             let generation = generation
             running[item.key] = Task { [weak self] in
-                let outcome = await Self.upload(item, through: link)
+                let outcome = await Self.stage(item, from: offset, through: link)
                 await self?.ended(item, outcome, generation: generation)
             }
         }
+        guard checking == nil else { return }
+        let busy = Set(running.keys).union(parked).union(resting.keys).union(verifying).union(verified.keys)
+        let unverified = board.unverified(skipping: busy, limit: Self.holdingBatch)
+        guard !unverified.isEmpty else { return }
+        var present: [Item] = []
+        var dropped = false
+        for item in unverified {
+            if FileManager.default.fileExists(atPath: item.url.path) {
+                present.append(item)
+            } else {
+                record(item, .dropped)
+                dropped = true
+            }
+        }
+        guard !present.isEmpty else {
+            if dropped { pump() }
+            return
+        }
+        for item in present { verifying.insert(item.key) }
+        let link = link
+        let generation = generation
+        checking = Task { [weak self] in
+            let names = Set(present.map(\.key.name))
+            do {
+                let holding = try await link.holding(names)
+                await self?.checked(present, holding: holding, generation: generation)
+            } catch {
+                await self?.checkFailed(present, outcome: Self.outcome(of: error), generation: generation)
+            }
+        }
+    }
+
+    private func checked(_ items: [Item], holding: HomeLink.Holding, generation: Int) {
+        guard generation == self.generation else {
+            outlived += items.count
+            return
+        }
+        checking = nil
+        for item in items { verifying.remove(item.key) }
+        for item in items {
+            if holding.whole(item.key.name) {
+                record(item, .ready)
+            } else {
+                verified[item.key] = holding.partly[item.key.name] ?? 0
+            }
+        }
+        pump()
+    }
+
+    private func checkFailed(_ items: [Item], outcome: Outcome, generation: Int) {
+        guard generation == self.generation else {
+            outlived += items.count
+            return
+        }
+        checking = nil
+        for item in items { verifying.remove(item.key) }
+        for item in items { record(item, outcome) }
+        pump()
     }
 
     private func ended(_ item: Item, _ outcome: Outcome, generation: Int) {
@@ -183,8 +260,14 @@ public actor StagedUploadWorker {
             outlived += 1
             return
         }
+        record(item, outcome)
+        pump()
+    }
+
+    private func record(_ item: Item, _ outcome: Outcome) {
         let key = item.key
         running[key] = nil
+        verified[key] = nil
         switch outcome {
         case .ready:
             tries[key] = nil
@@ -209,7 +292,6 @@ public actor StagedUploadWorker {
         case .cancelled:
             break
         }
-        pump()
     }
 
     private func rested(_ key: Key) {
@@ -221,15 +303,11 @@ public actor StagedUploadWorker {
         min(longestWait, firstWait * pow(2, Double(max(0, tries - 1))))
     }
 
-    static func upload(_ item: Item, through link: any StagingLink) async -> Outcome {
+    static func stage(_ item: Item, from offset: Int64, through link: any StagingLink) async -> Outcome {
         guard FileManager.default.fileExists(atPath: item.url.path) else { return .dropped }
         do {
-            let name = item.key.name
-            let holding = try await link.holding([name])
-            if !holding.whole(name) {
-                try await link.stage(file: item.file, source: item.key.source, from: holding.partly[name] ?? 0, kind: item.kind,
-                                     pressed: item.pressed, sent: nil)
-            }
+            try await link.stage(file: item.file, source: item.key.source, from: offset, kind: item.kind,
+                                 pressed: item.pressed, sent: nil)
             return .ready
         } catch {
             return outcome(of: error)
@@ -291,8 +369,25 @@ public actor StagedUploadWorker {
             }
         }
 
-        func next(skipping busy: Set<Key>) -> Item? {
-            lock.withLock { order.first { !busy.contains($0) }.flatMap { pending[$0] } }
+        func next(skipping busy: Set<Key>, where matching: (Item) -> Bool = { _ in true }) -> Item? {
+            lock.withLock {
+                for key in order where !busy.contains(key) {
+                    if let item = pending[key], matching(item) { return item }
+                }
+                return nil
+            }
+        }
+
+        func unverified(skipping busy: Set<Key>, limit: Int) -> [Item] {
+            lock.withLock {
+                var batch: [Item] = []
+                for key in order where !busy.contains(key) {
+                    guard let item = pending[key] else { continue }
+                    batch.append(item)
+                    if batch.count >= limit { break }
+                }
+                return batch
+            }
         }
 
         func finish(_ key: Key, ready: Bool) {

@@ -1105,13 +1105,14 @@ describe("People's work, birthday and profiles", () => {
   const jid = (n: number) => `1555000${String(n).padStart(4, "0")}@s.whatsapp.net`;
   const phone = (n: number) => `+1555000${String(n).padStart(4, "0")}`;
   const fold = (home: Home, details: StatedDetails[] = []): Map<string, PersonDetail> => home.read((view) => {
-    const chats = [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS)).filter((part) => part.total > 0);
+    const labels = readLabels(view, null, NETWORKED);
+    const chats = [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS, labels)).filter((part) => part.total > 0);
     const cards = [...view.records(CONTACTS, "contact")].flatMap(({ head, version: found }): Card[] => {
       const parts = cardParts(found.content);
       return parts === null ? [] : [readCard(head, head.since_ms, parts)];
     });
     const answer = peopleOf({
-      networks: NETWORKS, chats, mail: [], labels: readLabels(view, null, NETWORKED), cards, records: [], providers: new Map(), country: "1", own: ownHandles(view, NETWORKED.own, NETWORKS), faces: null, photos: [], details, day: SETTINGS,
+      networks: NETWORKS, chats, mail: [], labels, cards, records: [], providers: new Map(), country: "1", own: ownHandles(view, NETWORKED.own, NETWORKS), faces: null, photos: [], details, day: SETTINGS,
       groups: { words: new Map(), rules: GROUP_RULES },
     });
     return new Map(answer.persons.map((person) => [person.id, person]));
@@ -1144,7 +1145,7 @@ describe("People's work, birthday and profiles", () => {
     expect(offered(people.get(`phone:${phone(74)}`), "birthday")).toEqual([{ value: "11-02", reasons: { cards: 1, wished: 2 }, ticked: true }]);
     expect(offered(people.get(`phone:${phone(3)}`), "birthday")).toEqual([]);
     expect(offered(people.get(`phone:${phone(75)}`), "birthday")).toEqual([]);
-    const parts = home.read((view) => [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS)));
+    const parts = home.read((view) => [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS, readLabels(view, null, NETWORKED))));
     expect(parts.filter((part) => part.wished.length > 0).map((part) => [part.chat, part.wished]).sort()).toEqual([
       [jid(71), ["2024-08-14"]], [jid(71), ["2025-08-15"]], [jid(72), ["2025-03-03"]], [jid(73), ["2024-02-10"]], [jid(73), ["2024-06-20"]], [jid(73), ["2025-02-10"]],
       [jid(73), ["2025-06-20"]], [jid(74), ["2024-11-02"]], [jid(74), ["2025-11-02"]],
@@ -1234,7 +1235,7 @@ describe("groups the owner is quiet in", () => {
   };
   const fold = (home: Home, rules: Partial<Record<string, Partial<GroupSettings>>> = {}, words: ReadonlyMap<string, boolean> = new Map()): PeopleAnswer => home.read((view) => {
     const labels = readLabels(view, null, NETWORKED);
-    const chats = [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS)).filter((part) => part.total > 0);
+    const chats = [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS, labels)).filter((part) => part.total > 0);
     return peopleOf({
       networks: NETWORKS, chats, mail: [], labels, cards: [], records: [], providers: new Map(labels.table.providers), country: "1", own: ownHandles(view, NETWORKED.own, NETWORKS), faces: null, photos: [], details: [], day: SETTINGS,
       groups: { words, rules: { whatsapp: { ...GROUP_RULES.whatsapp!, ...rules.whatsapp }, imessage: { ...GROUP_RULES.imessage!, ...rules.imessage } } },
@@ -1287,7 +1288,7 @@ describe("groups the owner is quiet in", () => {
     const archived = fold(home);
     expect(chatOf(archived, SHOP)?.quiet).toEqual({ why: "archived", last_day: "2026-10-02" });
     expect(archived.groups.get(key(SHOP))!.yours).toEqual([]);
-    expect(archived.quiet).toEqual({ whatsapp: 1, imessage: 0 });
+    expect(archived.quiet).toEqual({ whatsapp: 1, imessage: 0, instagram: 0, x: 0 });
     expect(chatOf(fold(home, { whatsapp: { archived: false } }), SHOP)?.quiet).toBeNull();
     expect(chatOf(fold(home, {}, new Map([[key(SHOP), false]])), SHOP)).toMatchObject({ quiet: null, word: false });
     expect(fold(home, {}, new Map([[key(SHOP), false]])).groups.get(key(SHOP))!.yours).toEqual([EVERY_DAY]);
@@ -1344,7 +1345,7 @@ describe("groups the owner is quiet in", () => {
     expect(Object.fromEntries([LEFT, FRIENDS, NIGHT, EDGE].map((chat) => [chat, chatOf(answer, chat)?.quiet ?? null]))).toEqual({
       [LEFT]: { why: "silent", last_day: "2026-06-01" }, [FRIENDS]: { why: "silent", last_day: "2026-06-01" }, [NIGHT]: null, [EDGE]: null,
     });
-    expect(answer.quiet).toEqual({ whatsapp: 2, imessage: 0 });
+    expect(answer.quiet).toEqual({ whatsapp: 2, imessage: 0, instagram: 0, x: 0 });
     expect(personOf(answer, F)?.last_30).toBe(0);
     expect(answer.list.chats.map((chat) => chat.key)).toEqual([key(EDGE), key(NIGHT), key(FRIENDS), key(LEFT)]);
   });
@@ -1437,7 +1438,7 @@ describe("what People judges someone to be", () => {
   ] };
   const folded = (home: Home, records: RecordState[] = [], cards: Card[] = [], mail: MailDayPart = MAIL) => home.read((view) => {
     const labels = readLabels(view, null, NETWORKED);
-    const chats = [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS)).filter((part) => part.total > 0);
+    const chats = [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS, labels)).filter((part) => part.total > 0);
     return peopleOf({
       networks: NETWORKS, chats, mail: [mail], labels, cards, records, providers: new Map(labels.table.providers), country: "1", own: ownHandles(view, NETWORKED.own, NETWORKS),
       faces: null, photos: [], details: [], day: SETTINGS, groups: { words: new Map(), rules: GROUP_RULES },

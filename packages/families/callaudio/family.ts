@@ -4,11 +4,12 @@ import {
   type SourceRow, type Version, type View,
 } from "@lifestreamprotocol/core";
 import { OPS, type Change, type Collection, type DayInput, type DayProjection, type Extracted, type Family, type FamilyInput, type Given, type Plan, type ReadThroughMove, type Touched } from "../family.js";
-import { callHandles, callRecord, callsReading, type Call, type CallReading } from "../calls/family.js";
+import { callHandles, callRecord, callsReading, type CallReading } from "../calls/family.js";
+import { joinedCall, type Span } from "../calls/join.js";
 import { labelInputs, type Books } from "../shared/labels.js";
 import { statedPrompt } from "../shared/prompts.js";
 import { Stretches } from "../shared/stretches.js";
-import { callRule, closesAt, holderOf, isOpen, joinerOf, joins, loudSeconds, isQuiet, stoppedAt, stretchesOf, THRESHOLDS, unitOf, type Part, type Recording, type Span, type Stretch } from "./rule.js";
+import { callRule, closesAt, holderOf, isOpen, joinerOf, loudSeconds, isQuiet, stoppedAt, stretchesOf, THRESHOLDS, unitOf, type Part, type Recording, type Stretch } from "./rule.js";
 import { readTranscript, speakerSpans, type KeptSegment } from "./turns.js";
 import { callDay, holderName, summaryInput } from "./lines.js";
 import { askedParts, CALLAUDIO_FAMILY, partItem, stretchItem, type CallAudioContent, type CallContent, type CallPart, type CallSummary, type JoinedCall } from "./content.js";
@@ -73,6 +74,7 @@ function callAudioOver(settings: CallAudioSettings, given: readonly Given<CallAu
     inputs,
     borrowed: { calls: settings.calls },
     prompts: CALL_PROMPTS,
+    told: [CALL_TRANSCRIPT],
     readers: {
       [CALL_TRANSCRIPT]: (value) => readTranscript(value, Number.MAX_VALUE).refused,
       [CALL_SUMMARY]: (value) => readSummary(value).refused,
@@ -249,18 +251,11 @@ function shownHolder(stretch: Stretch): string | null {
 }
 
 function joinedOf(view: View, calls: CallReading, own: string, stretch: Stretch, recordings: (span: Span) => Recording[]): JoinedCall | null {
-  const overlap = (call: Call) => Math.min(stretch.end_ms, call.end_ms!) - Math.max(stretch.start_ms, call.start_ms);
-  const [best] = calls.overlapping(view, stretch.start_ms, stretch.end_ms)
-    .filter(({ call }) => {
-      if (call.outcome !== "connected" || call.end_ms === null) return false;
-      const span = { start_ms: call.start_ms, end_ms: call.end_ms };
-      return joins(stretch, span) && joinerOf(span, recordings(span)) === own;
-    })
-    .sort((left, right) => overlap(right.call) - overlap(left.call) || (left.unit < right.unit ? -1 : 1));
-  if (best === undefined) return null;
-  const { unit, call } = best;
+  const best = joinedCall(view, calls, stretch, (span) => joinerOf(span, recordings(span)) === own);
+  if (best === null) return null;
+  const { unit, call, span } = best;
   return {
-    record: callRecord(unit, call), unit, service: call.service, span: { start_ms: call.start_ms, end_ms: call.end_ms! }, handles: callHandles(call), parties: call.parties,
+    record: callRecord(unit, call), unit, service: call.service, span, handles: callHandles(call), parties: call.parties,
     other: call.parties.length === 1 ? call.parties[0]! : null,
   };
 }

@@ -117,7 +117,14 @@ describe("Ask's conversations: each of these is impossible", () => {
       ["an unknown failure", answer(2, T0, { end: "failed", error: "It broke.", failed: "crash" })],
       ["an unknown thinking", answer(2, T0, { thinking: "deep" })],
       ["a thought_ms that is no whole ms", answer(2, T0, { thought_ms: 1.5 })],
-      ["a handle that is no r<n>", answer(2, T0, { refs: { ref1: MESSAGE } })],
+      ["a handle outside the namespace", answer(2, T0, { refs: { ref1: MESSAGE } })],
+      ["an item handle numbered 0", answer(2, T0, { refs: { i0: MESSAGE } })],
+      ["a window handle numbered 0", answer(2, T0, { refs: { w0: MESSAGE } })],
+      ["a thread handle numbered 0", answer(2, T0, { refs: { c0: MESSAGE } })],
+      ["a place handle numbered 0", answer(2, T0, { refs: { l0: MESSAGE } })],
+      ["an unknown handle prefix", answer(2, T0, { refs: { x5: MESSAGE } })],
+      ["a typed handle with a leading zero", answer(2, T0, { refs: { p01: MESSAGE } })],
+      ["a group handle with a leading zero", answer(2, T0, { refs: { g01: MESSAGE } })],
       ["a ref of an object", answer(2, T0, { refs: { r1: { ...MESSAGE, ref: { source: "x", kind: "message", key: "a1" } } } })],
       ["a ref that starts blank", answer(2, T0, { refs: { r1: { ...MESSAGE, ref: ` ${REFS.message}` } } })],
       ["a citation of no kind", answer(2, T0, { refs: { r1: { ref: REFS.record, day: "2026-10-01", title: "Example review" } } })],
@@ -237,6 +244,17 @@ describe("Ask's conversations: each of these is impossible", () => {
     const good = question(1, T0);
     const voiced = await collect(askHome.read(deliver(home, ASK, { [STATEMENTS_FILE]: statements([good, answer(2, T0, { refs })]) }, facts(T0 + 60_000)), home.blobs));
     expect(voiced.map((row) => [row.refused, row.blobs, row.media])).toEqual([[undefined, [], undefined], [undefined, [], undefined]]);
+    const voicedWithSeek = {
+      ref: "line.WyJsaW5lIiwiMjAyNi0xMS0xOCIsIjAxMjM0NTY3ODlhYmNkZWYiLDAsImNhbGxhdWRpbzoxIiwiczEiXQ",
+      kind: "line",
+      day: "2026-11-18",
+      opens: { page: "days", day: "2026-11-18" },
+      voice: { audio: fake(9), record: "record.WyJyZWNvcmQiLCJjYWxsYXVkaW86bG9jYWw6bWFjIiwiY2FsbCIsImMtMSJd", seconds: 90, from_s: 34, from: "Alex" },
+    };
+    const seekRows = await collect(askHome.read(deliver(home, ASK, { [STATEMENTS_FILE]: statements([good, answer(2, T0, { refs: { i1: voicedWithSeek } })]) }, facts(T0 + 60_000)), home.blobs));
+    expect(seekRows.map((row) => row.refused)).toEqual([undefined, undefined]);
+    const badSeekRows = await collect(askHome.read(deliver(home, ASK, { [STATEMENTS_FILE]: statements([good, answer(2, T0, { refs: { i1: { ...voicedWithSeek, voice: { ...voicedWithSeek.voice, from_s: -1 } } } })]) }, facts(T0 + 60_000)), home.blobs));
+    expect(badSeekRows.map((row) => row.refused === undefined)).toEqual([true, false]);
     for (const cited of rule.refused) {
       const rows = await collect(askHome.read(deliver(home, ASK, { [STATEMENTS_FILE]: statements([good, answer(2, T0, { refs: { r1: cited } })]) }, facts(T0 + 60_000)), home.blobs));
       expect(rows.map((row) => row.refused === undefined), JSON.stringify(cited)).toEqual([true, false]);
@@ -391,5 +409,32 @@ describe("Ask's conversations: each of these is impossible", () => {
     expect(rule(content, pictures({ held: [blobOf(covered)] }))).toBeUndefined();
     expect(rule(content, pictures({}))).toEqual(expect.stringContaining("neither carried by the bundle, staged by the door, nor held by the home"));
     artifact(home.dir, "seen.json", refusals);
+  });
+
+  it("A13: an answer citing v2 typed handles and legacy r handles lands whole; invalid handles are refused", async () => {
+    const home = openTestHome();
+    const refs = {
+      p0: { ref: REFS.person, kind: "person", name: "You", opens: { page: "people", id: "phone:+15550000001" } },
+      g0: { ref: REFS.row, kind: "row", asked: "total of payments", n: 12, opens: { page: "read" } },
+      p1: { ref: REFS.person, kind: "person", name: "Person A", opens: { page: "people", id: "phone:+15550000002" } },
+      c4: { ref: REFS.group, kind: "chat", name: "Example Group", opens: { page: "people", id: "whatsapp:120363000000000004@g.us" } },
+      l2: { ref: REFS.place, kind: "place", name: "Example Cafe", opens: { page: "places", id: "example-cafe" } },
+      i18: MESSAGE,
+      w5: { ref: REFS.window, kind: "window", day: "2026-11-02", at: "2026-11-02T06:03+01:00", app: "Example Browser", title: "Example Air: your trip", opens: { page: "days", day: "2026-11-02" } },
+      g3: { ref: REFS.row, kind: "row", asked: "sum of amount over payments, by payee", n: 7, opens: { page: "read" } },
+      r1: PHOTO,
+      r0: { ref: REFS.record, kind: "record", day: "2026-10-01", title: "Example review", opens: { page: "days", day: "2026-10-01", focus: "rec:google-calendar:me@example.com:cloud event e3" } },
+    };
+    const text = "You [p0] and Person A [p1, c4, g0] met at [l2] [i18, w5], paid [g3], with [r1, r0].";
+    const said = answer(2, T0 + 9_000, { text, refs });
+    const landed = await home.land(askHome, deliver(home, ASK, { [STATEMENTS_FILE]: statements([chat("Typed handles", T0 + 9_000), question(1, T0), said]) }, facts(T0 + 10_000)));
+    expect(landed).toMatchObject({ new: 3, refused: 0 });
+    const kept = home.heads(ASK).find((head) => head.key === `${CHAT}:0002`)!;
+    expect((kept.content as { refs: unknown }).refs).toEqual(refs);
+    for (const invalid of ["i0", "w0", "c0", "l0", "x5", "p01", "g01"]) {
+      const rows = await collect(askHome.read(deliver(home, ASK, { [STATEMENTS_FILE]: statements([question(1, T0), answer(2, T0, { refs: { [invalid]: MESSAGE } })]) }, facts(T0 + 60_000)), home.blobs));
+      expect(rows.map((row) => row.refused === undefined), invalid).toEqual([true, false]);
+    }
+    artifact(home.dir, "handles.json", kept);
   });
 });

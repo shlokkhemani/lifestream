@@ -27,7 +27,7 @@ export type {
   Reread,
   UndoSpec,
 } from "./records.js";
-export { CURSOR_BYTES, DAYS_MARK, DELIVERY_ORDER, readTables, REST, UTC_DAY_MS } from "./tables.js";
+export { CURSOR_BYTES, DAYS_MARK, DELIVERY_ORDER, readTables, REST, UTC_DAY_MS, type ChatLevel, type ChatSubmission, type ChatTurn } from "./tables.js";
 export {
   DeliveryRefused, isRead, isSettled, isStopped, isUnread, isWaiting, SETTLED, UNREAD, WAITING,
   type DeliveryMove, type DeliveryState,
@@ -40,6 +40,7 @@ export {
 } from "./stored.js";
 export { TALLY_DAY, TALLY_FLOOR, TALLY_MARK, WEEK_DAYS, WINDOW_DAYS, weekOf, weeksOf, windowFloor, type Chunk, type Tally, type Weeks } from "./tally.js";
 export type {
+  ArrivalRow,
   AttemptRow,
   BackfillRow,
   ControlRow,
@@ -57,6 +58,7 @@ export type {
   PollCursor,
   PollRow,
   PollWrite,
+  PrintRow,
   PublishLists,
   ReadDerived,
   ReadTables,

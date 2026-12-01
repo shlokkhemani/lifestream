@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import type { ErasableStreams } from "./erasable-streams.js";
@@ -8,7 +9,7 @@ import {
   type ExtractSelect, type Head, type HeadAfter, type HomeFolder, type Json, type OpenView, type RecordRef, type Room, type Version,
 } from "@lifestreamprotocol/core";
 import {
-  areaNames, areaOf, BEFORE_MS, findPeople, listEntry, candidatesOf, conversationOn, dayAtoms, distanceMeters, LABELS_FAMILY, labelsFrom, labelTable, MESSAGES_FAMILY, messagesUnit, networksIn,
+  areaNames, areaOf, BEFORE_MS, chatSpellings, findPeople, listEntry, candidatesOf, conversationOn, dayAtoms, distanceMeters, LABELS_FAMILY, labelsFrom, labelTable, MESSAGES_FAMILY, messagesUnit, networksIn,
   NAME_SHARE, namesOf, phrasesOf, PHYSICAL, PLACE_REACH_M, placeTable, REACH_DAYS, readCameras, resolveChat, resolvedChat, resolvedName, resolvedPlace,
   SCREEN_ACCOUNT, servedTable, suggest, SUGGESTIONS_LIMIT, SUGGESTIONS_MAX, summarise,
   photoRoutesIn, AI_FAMILY, aiChatsIn, namedCopyOf, type DayDocument, textFamilyOf, wanted, where, wordsOf as suggestedWords, type Answers, type GooglePlace, type Labels, type Piece, type Searched,
@@ -34,7 +35,10 @@ import { namesHeld, peoplePage, photoOf, searchedIn, youRow } from "./page-peopl
 import { findPage, groupPage, personPage, profilesOf, type Mail, type PersonReads } from "./page-person.js";
 import { placeEditPage, placePage, placesPage, yearPage, type PlacesReads } from "./page-places.js";
 import { searchKindPage, searchPage, type SearchReads } from "./page-search.js";
+import { trackPage, type TrackReads } from "./page-track.js";
+import { citationPage, type CitationReads } from "./page-citation.js";
 import { machine as thisMachine } from "./machine.js";
+import type { PageAsk } from "./pages.js";
 import { servePages } from "./page-serve.js";
 import { settingsHandler, settingsPageHandler, type SettingsReads } from "./page-settings.js";
 import { storageHandler, type StorageReads } from "./page-storage.js";
@@ -50,7 +54,7 @@ import { fromBlob, fromBytes, openPictures, picturesDirOf, RECIPE, SIZES, type M
 import { damaged, discardPrepared, openPrepared, PEOPLE, PLACES, preparedDirOf, preparedFileOf, readPrepared, type PreparedRead, type Shape as PreparedShape } from "./prepared.js";
 import { NOT_NOW, notNow, notReadable, refuse, refused, Refusal, RETRY_SOON_S, SEARCH_REFUSALS, starting } from "./refusal.js";
 import { screenFileOf } from "./screen-index.js";
-import { screenAccounts, screenReads, screenSource, type HeldMeaning } from "./screen-reads.js";
+import { SEARCH_STATE_ROUTE, screenAccounts, screenReads, screenSource, type HeldMeaning } from "./screen-reads.js";
 import { indexAnswer, recordHold, recordRead, screenHold, type ScreenRead } from "./index-file.js";
 import { Call, StoreDamaged, type CallStores, type KeptOut, type Reader } from "./call.js";
 import { peopleMapOf, peopleSearchAnswer, type SealedPeople } from "./people-search.js";
@@ -84,6 +88,29 @@ import { presenceAttached, presenceOver, type Presence, type PresenceSource } fr
 import { isDated, recordBuilding } from "./search.js";
 import { chatOpen, recordOpen } from "./open-in.js";
 import { ownerOf, readsSource } from "./sources-read.js";
+import type { VectorScanner } from "./screen-vectors.js";
+import {
+  executeV2OnReader,
+  V2_CATALOG_ROUTE,
+  V2_TOOL_ROUTES,
+  type V2ReaderAsk,
+} from "./v2/call.js";
+import { decodeGroupRowRef } from "./v2/handles.js";
+import { searchV2FileOf } from "./v2/index-db.js";
+import {
+  hasV2RecordIndex,
+  hasV2ScreenIndex,
+  v2Building,
+  v2CitationRead,
+  v2DescribeRefs,
+  v2Kinds,
+  v2SearchState,
+  v2SessionPosition,
+  v2TrackRead,
+  withV2PageSession,
+  type V2PageDeps,
+  type V2PagePhoto,
+} from "./v2/page-adapters.js";
 import type { Open } from "./wire.js";
 
 
@@ -99,6 +126,7 @@ export interface Ask {
   readonly epoch?: number;
   readonly reader?: Reader;
   readonly step?: Step;
+  readonly v2?: V2ReaderAsk;
 }
 
 export interface Lends extends Lent {
@@ -251,6 +279,7 @@ export function openReads(input: {
   clock?: HomeClock;
   space?: DiskSpace;
   readWaitMs?: number;
+  vectorScanner?: VectorScanner;
 }): Reads {
   const { folder, home, blobs, streams, clock } = input;
   const { root } = folder;
@@ -602,9 +631,7 @@ export function openReads(input: {
       }),
     };
   };
-  const chatKeys = (network: string, chat: string, labels: Labels): string[] =>
-    [chat, ...(networks.of(network)?.shown === undefined ? [] : labels.provider?.(chat)?.aliases ?? [])]
-      .filter((key, index, all) => all.indexOf(key) === index && resolveChat(networks, network, key, labels) === chat);
+  const chatKeys = (network: string, chat: string, labels: Labels): string[] => chatSpellings(networks, network, chat, labels);
 
   const conversation = json(CONVERSATION_PARAMETERS, (query, view, ask) => {
     const day = query.day("day") ?? bad("day", "is required");
@@ -689,7 +716,38 @@ export function openReads(input: {
   const kindsShapes = { params: kindsParams, answer: either(kindsAnswer, kindsPage) };
   const kindsRoute = shapedRoute(KINDS_ROUTE, kindsShapes, PAGE_ROWS, (params, call) => kindsOf(params, call, { photo: (record) => imageOf(call, record) }));
   const readRoute = contractRoute(READ_ROUTE, READ_ROWS, (params, call, ask) => readAnswerOf(params, readSourcesOf(call, ask)));
-  const describeRoute = contractRoute(DESCRIBE_ROUTE, READ_ROWS, (params, call, ask) => describedOf(params, readSourcesOf(call, ask)));
+  const describeRoute = contractRoute(DESCRIBE_ROUTE, READ_ROWS, (params, call, ask) => {
+    const machine = ask.held.machine;
+    if (!existsSync(searchV2FileOf(root, machine))) return describedOf(params, readSourcesOf(call, ask));
+    const refs = Array.isArray(params.ref) ? params.ref : [params.ref];
+    const pageAsk: PageAsk = {
+      machine,
+      now_ms: ask.now_ms,
+      today: civilDay(ask.now_ms, settings().day),
+      query: new URLSearchParams(),
+      device: ask.device?.kind ?? null,
+      unit: ask.device?.unit ?? null,
+      held: ask.held,
+    };
+    if (!existsSync(files(machine).search)) {
+      const map = v2DescribeRefs(v2PageDeps, pageAsk, refs);
+      return { described: refs.map((ref) => map.get(ref) ?? { ref, kind: "gone", why: "This reference is no longer valid." }) };
+    }
+    const v2Refs = refs.filter((ref) => decodeGroupRowRef(ref) !== null);
+    if (v2Refs.length === 0) return describedOf(params, readSourcesOf(call, ask));
+    const v1Refs = refs.filter((ref) => decodeGroupRowRef(ref) === null);
+    const v2Map = v2DescribeRefs(v2PageDeps, pageAsk, v2Refs);
+    const v1Answer = v1Refs.length > 0 ? describedOf({ ref: v1Refs }, readSourcesOf(call, ask)) : { described: [] as Citation[] };
+    const v1ByRef = new Map<string, Citation>();
+    v1Refs.forEach((ref, i) => {
+      const cited = v1Answer.described[i];
+      if (cited !== undefined) v1ByRef.set(ref, cited);
+    });
+    return {
+      described: refs.map((ref) => v2Map.get(ref) ?? v1ByRef.get(ref) ?? { ref, kind: "gone", why: "This reference is no longer valid." }),
+      ...(v1Answer.unopened === undefined ? {} : { unopened: v1Answer.unopened }),
+    };
+  });
   function readSourcesOf(call: Call, ask: Ask): ReadSources {
     const families = input.registry?.families ?? [];
     let unshown: ReturnType<typeof unshownReader> | undefined;
@@ -1454,10 +1512,65 @@ export function openReads(input: {
     const { body } = await reply;
     return JSON.parse(typeof body === "string" ? body : Buffer.from(body).toString("utf8")) as unknown;
   };
+  const v2PageDeps: V2PageDeps = {
+    folder,
+    home,
+    blobs,
+    settings,
+    connectors: input.registry?.connectors ?? [],
+    families: input.registry?.families ?? [],
+    ...(input.readWaitMs === undefined ? {} : { readWaitMs: input.readWaitMs }),
+    ...(input.vectorScanner === undefined ? {} : { vectorScanner: input.vectorScanner }),
+    presenceOf,
+    product: (id) => productName(input.registry?.connectors ?? [], id),
+    photoOfRecord: (view, record, day) => {
+      const head = view.head(record);
+      if (head === undefined || head.version === GONE) return undefined;
+      const naming = { day, networks, photos: photoRoutes };
+      return photoOfRecord(view, head.version, (hex) => (photoNamed(view, hex, naming) === undefined ? undefined : `sha256:${hex}`));
+    },
+    photosByHex: (view, hexes, machine, nowMs, open) => {
+      const out = new Map<string, V2PagePhoto>();
+      if (hexes.length === 0) return out;
+      const { people: peopleFile, places: placesFile } = files(machine);
+      const people: PreparedFile = open.people !== undefined
+        ? (read) => read(open.people!)
+        : preparedFile(folder, peopleFile, "people");
+      const places: PreparedFile = open.places !== undefined
+        ? (read) => read(open.places!)
+        : preparedFile(folder, placesFile, "places");
+      const nowSettings = settings();
+      withLedger(folder, (ledger) => {
+        const made = madeInputOf(ledger, nowMs);
+        for (const hex of new Set(hexes)) {
+          const found = readPhoto(view, hex, {
+            unit: nowSettings.unit, day: nowSettings.day, now_ms: nowMs,
+            people, places, made, networks, photos: photoRoutes,
+          });
+          if (found !== undefined) out.set(hex, found.photo);
+        }
+      });
+      return out;
+    },
+  };
+  const pagesOnV2 = (): boolean => settings().search.retrieval === "v2";
+  const useV2Record = (machine: string): boolean =>
+    (pagesOnV2() && hasV2RecordIndex(root, machine, files(machine).search)) || !existsSync(files(machine).search);
+  const useV2Screen = (machine: string): boolean =>
+    (pagesOnV2() && hasV2ScreenIndex(root, machine, files(machine).search)) || !existsSync(screenFileOf(files(machine).search));
   const searchReads: SearchReads = {
-    position: () => viewed((view) => view.position()),
-    kinds: async (ask, query) => kindsShapes.answer.parse(await answered(kindsRoute({ url: `${KINDS_ROUTE}?${query}`, now_ms: ask.now_ms, held: ask.held }))),
+    position: () => v2SessionPosition(thisMachine().dir) ?? viewed((view) => view.position()),
+    withSession: (ask, run) => (useV2Record(ask.machine) || useV2Screen(ask.machine))
+      ? withV2PageSession(v2PageDeps, ask.machine, ask.now_ms, run)
+      : run(),
+    kinds: async (ask, query) => {
+      const useV2 = query.get("see") === SCREEN ? useV2Screen(ask.machine) : useV2Record(ask.machine);
+      return useV2
+        ? kindsShapes.answer.parse(await v2Kinds(v2PageDeps, ask, query))
+        : kindsShapes.answer.parse(await answered(kindsRoute({ url: `${KINDS_ROUTE}?${query}`, now_ms: ask.now_ms, held: ask.held })));
+    },
     described: async (ask, refs) => {
+      if (useV2Record(ask.machine)) return v2DescribeRefs(v2PageDeps, ask, refs);
       const cited = new Map<string, Citation>();
       for (const each of refBatches([...new Set(refs)])) {
         const query = new URLSearchParams(each.map((ref): [string, string] => ["ref", ref]));
@@ -1475,13 +1588,138 @@ export function openReads(input: {
       }
       return listed;
     }),
-    building: (machine) => recordBuilding(folder, files(machine).search, viewed((view) => view.through)),
+    building: (machine) => useV2Record(machine)
+      ? v2Building(folder, machine, viewed((view) => view.through))
+      : recordBuilding(folder, files(machine).search, viewed((view) => view.through)),
     product: (id) => productName(input.registry?.connectors ?? [], id),
     newestDay: (month, today) => {
       const last = addDays(`${addDays(`${month}-28`, 4).slice(0, 7)}-01`, -1);
       for (let day = last < today ? last : today; day.startsWith(month); day = addDays(day, -1)) if (readDayHead(folder, day) !== null) return day;
       return null;
     },
+  };
+  const v1TrackFallback: TrackReads["read"] = (ask, params) => {
+    const call = new Call(storesOf(ask.machine), ask.now_ms, null, Infinity, new Set(), "person");
+    try {
+      const position = call.view().position();
+      const collections = collectionsOf(call.families);
+      const match: Record<string, string> = { track: `=${params.track}`, ...(params.artist === null ? {} : { artist: `=${params.artist}` }) };
+      const byMonth = new Map<string, number>();
+      let monthCursor: string | undefined;
+      for (;;) {
+        const asked = countAskedOf({
+          of: "plays", match, measure: "times", op: "sum", by: params.artist === null ? ["month", "artist"] : ["month"],
+          ...(monthCursor === undefined ? {} : { cursor: monthCursor }),
+        }, collections);
+        const shown = countShown(countIn(call, asked, (read, counted, context) => plainCount(read, counted, context)), asked);
+        if (!("columns" in shown) || shown.columns === undefined || shown.rows === undefined) break;
+        const mCol = shown.columns.indexOf("month");
+        const aCol = shown.columns.indexOf("artist");
+        const sCol = shown.columns.indexOf("sum");
+        for (const row of shown.rows) {
+          if (params.artist === null && aCol >= 0 && String(row[aCol] ?? "") !== "") continue;
+          const m = String(row[mCol] ?? "");
+          const n = Number(row[sCol] ?? 0);
+          if (m !== "" && n > 0) byMonth.set(m, (byMonth.get(m) ?? 0) + Math.round(n));
+        }
+        if (shown.next === null || shown.next === undefined) break;
+        monthCursor = shown.next;
+      }
+      let total = 0;
+      for (const n of byMonth.values()) total += n;
+      const nowMonth = ask.today.slice(0, 7);
+      const bars = Array.from({ length: 12 }, (_, i) => {
+        const y = Number(nowMonth.slice(0, 4));
+        const m = Number(nowMonth.slice(5, 7)) - 1 + (i - 11);
+        const dt = new Date(Date.UTC(y, m, 1));
+        const month = `${String(dt.getUTCFullYear()).padStart(4, "0")}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+        return { month, plays: byMonth.get(month) ?? 0 };
+      });
+      const itemAsked = countAskedOf({
+        of: "plays", match, measure: "times", op: "sum", by: ["item"], order: "time", limit: 50,
+        ...(params.cursor === null ? {} : { cursor: params.cursor }),
+      }, collections);
+      const itemShown = countShown(countIn(call, itemAsked, (read, counted, context) => plainCount(read, counted, context)), itemAsked);
+      const cols = "columns" in itemShown ? itemShown.columns ?? [] : [];
+      const rows = "rows" in itemShown ? itemShown.rows ?? [] : [];
+      const tCol = cols.indexOf("time");
+      const aCol = cols.indexOf("artist");
+      const alCol = cols.indexOf("album");
+      const appCol = cols.indexOf("app");
+      const nCol = cols.indexOf("times");
+      const plays = rows.flatMap((row) => {
+        if (params.artist === null && aCol >= 0 && String(row[aCol] ?? "") !== "") return [];
+        const at = String(row[tCol] ?? "");
+        const atMs = Date.parse(at);
+        if (Number.isNaN(atMs)) return [];
+        const appRaw = appCol >= 0 ? String(row[appCol] ?? "") : "";
+        return [{
+          id: typeof row.at(-1) === "string" ? String(row.at(-1)) : at,
+          day: at.slice(0, 10),
+          clock: at.slice(11, 16),
+          at_ms: atMs,
+          app: appRaw === "" ? null : productName(input.registry?.connectors ?? [], appRaw),
+          times: nCol >= 0 ? Math.max(1, Math.round(Number(row[nCol] ?? 1))) : 1,
+        }];
+      }).sort((a, b) => b.at_ms - a.at_ms);
+      const albumRow = rows.find((row) => alCol >= 0 && String(row[alCol] ?? "") !== "" && (params.artist !== null || aCol < 0 || String(row[aCol] ?? "") === ""));
+      const album = albumRow !== undefined ? String(albumRow[alCol]) : null;
+      return {
+        position,
+        body: {
+          track: params.track,
+          artist: params.artist,
+          album,
+          total,
+          first_day: plays.at(-1)?.day ?? null,
+          last_day: plays[0]?.day ?? null,
+          bars,
+          plays,
+          next: "next" in itemShown ? itemShown.next ?? null : null,
+        },
+      };
+    } finally {
+      call.end();
+    }
+  };
+  const trackReads: TrackReads = {
+    read: (ask, params) => useV2Record(ask.machine) ? v2TrackRead(v2PageDeps, ask, params) : v1TrackFallback(ask, params),
+  };
+  const v1CitationFallback: CitationReads["read"] = (ask, params) => {
+    const call = new Call(storesOf(ask.machine), ask.now_ms, null, READ_ROWS, new Set(), "person");
+    try {
+      const position = call.view().position();
+      const dummyAsk: Ask = { url: READ_ROUTE, now_ms: ask.now_ms, held: ask.held };
+      const answer = readAnswerOf(
+        params.cursor === null ? { ref: params.ref } : { cursor: params.cursor },
+        readSourcesOf(call, dummyAsk),
+      );
+      if (answer.what !== "row") return { position, body: { opened: { kind: "gone" } } };
+      const columns = answer.columns.slice(0, -1);
+      const cellStr = (value: unknown): string => value === null || value === undefined || typeof value === "object" ? "" : String(value);
+      const rows = answer.rows.map((row) => row.slice(0, columns.length).map(cellStr));
+      return {
+        position,
+        body: {
+          opened: {
+            kind: "facts",
+            n: answer.n,
+            now: answer.now ?? null,
+            columns,
+            rows,
+            next: answer.next ?? null,
+          },
+        },
+      };
+    } catch (error) {
+      if (error instanceof Refusal && error.code === "BAD_PARAMETER") return { position: viewed((view) => view.position()), body: { opened: { kind: "gone" } } };
+      throw error;
+    } finally {
+      call.end();
+    }
+  };
+  const citationReads: CitationReads = {
+    read: (ask, params) => hasV2RecordIndex(root, ask.machine, files(ask.machine).search) ? v2CitationRead(v2PageDeps, ask, params) : v1CitationFallback(ask, params),
   };
   const settingsReads: SettingsReads = {
     report: (ask) => streamsRead.read(ask, null),
@@ -1513,6 +1751,8 @@ export function openReads(input: {
     thread: threadPage(daysReads),
     search: searchPage(searchReads),
     searchKind: searchKindPage(searchReads),
+    track: trackPage(trackReads),
+    citation: citationPage(citationReads),
     moment: momentPage(daysReads),
     settings: settingsHandler(settingsReads),
     settingsPage: settingsPageHandler(settingsReads),
@@ -1529,12 +1769,47 @@ export function openReads(input: {
     }),
   }, () => settings().day);
 
+  const v2Route: ReplyRoute = async (ask) => {
+    if (ask.v2 === undefined) return refuse(422, "BAD_REQUEST", "missing v2 ask payload");
+    const payload = await executeV2OnReader(ask.v2, {
+      folder,
+      home,
+      blobs,
+      settings,
+      connectors: input.registry?.connectors ?? [],
+      families: input.registry?.families ?? [],
+      machine: ask.held.machine,
+      nowMs: ask.now_ms,
+      presenceSource: presenceOf(ask.held.machine),
+      ...(input.readWaitMs === undefined ? {} : { readWaitMs: input.readWaitMs }),
+      ...(input.vectorScanner === undefined ? {} : { vectorScanner: input.vectorScanner }),
+    });
+    return ok(JSON.stringify(payload));
+  };
+  const v2Routes: [string, ReplyRoute][] = [
+    [V2_CATALOG_ROUTE, v2Route],
+    ...V2_TOOL_ROUTES.map((route): [string, ReplyRoute] => [route, v2Route]),
+  ];
+
   const screen = screenReads({
     folder, settings, blobs, families: input.registry?.families ?? [], viewed, file: (machine) => screenFileOf(files(machine).search), record: (machine) => files(machine).search,
   });
+  const v1SearchState = screen.get(SEARCH_STATE_ROUTE)!;
+  const searchStateRoute: ReplyRoute = async (ask) => {
+    const recV2 = useV2Record(ask.held.machine);
+    const scrV2 = useV2Screen(ask.held.machine);
+    if (!recV2 && !scrV2) return await v1SearchState(ask);
+    new Query(ask.url, []);
+    const v2 = v2SearchState(v2PageDeps, ask.held.machine, viewed);
+    if (recV2 && scrV2) return ok(JSON.stringify(v2));
+    const v1 = (await answered(v1SearchState(ask))) as Record<string, unknown>;
+    return ok(JSON.stringify({ record: recV2 ? v2.record : v1.record, screen: scrV2 ? v2.screen : v1.screen }));
+  };
   const computed = new Map<string, ReplyRoute>([
     ...screen,
+    [SEARCH_STATE_ROUTE, searchStateRoute],
     ...pages,
+    ...v2Routes,
     ["/v1/days", days], ["/v1/sources", sources], ["/v1/records", records], ["/v1/counts", counts], ["/v1/record", record], ["/v1/extracts", extracts],
     ["/v1/enrichments", enrichments], ["/v1/labels", labels], ["/v1/conversation", conversation], ["/v1/people", people], [PEOPLE_SEARCH_ROUTE, peopleSearch], ["/v1/people/photos", peoplePhotos], ["/v1/places/suggest", suggestRoute], ["/v1/devices", devices], ["/v1/where", whereRoute], ["/v1/status", status], ["/v1/products", productsRoute], [SEARCH_ROUTE, search], [KINDS_ROUTE, kindsRoute], [COUNT_ROUTE, countRoute], [READ_ROUTE, readRoute], [DESCRIBE_ROUTE, describeRoute],
     ["/v1/time", timeRoute], ["/v1/models", modelsRoute], ["/v1/processing/range", processingRange], ["/v1/storage", storage], ["/v1/start/cost", startCost],

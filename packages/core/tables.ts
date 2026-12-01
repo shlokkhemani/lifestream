@@ -127,6 +127,41 @@ export interface ControlRow {
   by: string;
 }
 
+export type ChatLevel = "all" | "names" | "none";
+
+export interface ChatTurn {
+  chat: string;
+  submission: string;
+  question_n: number;
+  answer_n: number;
+  model: string;
+  thinking: string;
+  level: ChatLevel;
+  started_ms: number;
+  owner_run: string;
+  lease_until_ms: number;
+}
+
+export interface ChatSubmission {
+  submission: string;
+  chat: string;
+  question_n: number;
+  answer_n: number;
+  at_ms: number;
+}
+
+export type ArrivalRow =
+  | { n: number; at_ms: number; seq: number; family: null; item: null; input: null }
+  | { n: number; at_ms: number; seq: null; family: string; item: string; input: string };
+
+export interface PrintRow {
+  day: string;
+  inputs: string;
+  seqs: Record<string, number>;
+  n: number;
+  at_ms: number;
+}
+
 export interface ReadTables {
   sources: { get(id: string): SourceRow | undefined; list(): SourceRow[] };
   devices: { get(unit: string): DeviceRow | undefined };
@@ -206,10 +241,24 @@ export interface ReadTables {
   };
   custody: { imported(pass: string, source: string): number };
   inbox: { since(day: number): InboxDay[] };
+  chat: {
+    turn(chat: string): ChatTurn | undefined;
+    submission(submission: string): ChatSubmission | undefined;
+    turns(): ChatTurn[];
+  };
   dirty: {
     marks(family: string, unit: string): number | undefined;
     newestOwed(family: string): number | undefined;
     between(from: string, to: string): { day: string; aside: boolean }[];
+  };
+  arrivals: {
+    after(n: number, most: number): ArrivalRow[];
+    at(n: number): ArrivalRow | undefined;
+    top(): number;
+    startOf(ms: number): number;
+  };
+  prints: {
+    of(day: string, inputs: string): PrintRow | undefined;
   };
 }
 
@@ -309,8 +358,23 @@ export interface Tables extends ReadTables {
     prune(now_ms: number): number;
   };
   meta: ReadTables["meta"] & { set(key: string, value: string): void; delete(key: string): void };
+  chat: ReadTables["chat"] & {
+    begin(turn: ChatTurn): void;
+    finish(submission: string): boolean;
+    lease(owner_run: string | null, until_ms: number): string[];
+    pruneSubmissions(before_ms: number): number;
+    eraseChats(chats: readonly string[]): number;
+  };
   inbox: ReadTables["inbox"] & {
     grew(lane: string, sealed_ms: number, bytes: number): void;
+  };
+  arrivals: ReadTables["arrivals"] & {
+    answered(family: string, item: string, input: string, at_ms: number): boolean;
+    prune(now_ms: number): number;
+  };
+  prints: ReadTables["prints"] & {
+    put(day: string, inputs: string, seqs: Readonly<Record<string, number>>, n: number, at_ms: number): void;
+    prune(now_ms: number): number;
   };
 }
 
@@ -415,6 +479,9 @@ function standing(family: string, unit: string, read: ExtractRead | null): [stri
     : [" AND EXISTS (SELECT 1 FROM extracts WHERE family = ? AND unit = ? AND reading = ? AND code = ?)", [family, unit, read.reading, read.code]];
 }
 const EVENT_DAYS_MS = 30 * 24 * 3_600_000;
+const ARRIVAL_DAYS_MS = 30 * 24 * 3_600_000;
+const PRINT_HOURS_MS = 48 * 3_600_000;
+const ARRIVAL_PAGE = 512;
 const DONE_JOB_DAYS_MS = 7 * 24 * 3_600_000;
 
 export function backoff(attempts: number): number {
@@ -1218,6 +1285,41 @@ export function tables(sql: Sql): Tables {
       },
     },
     custody: { imported: (pass, src) => importedOf(sql, pass, src) },
+    chat: {
+      turn: (chat) => sql.get<ChatTurn>(`SELECT ${COLUMNS.chat_turns} FROM chat_turns WHERE chat = ?`, chat),
+      submission: (submission) => sql.get<ChatSubmission>(`SELECT ${COLUMNS.chat_submissions} FROM chat_submissions WHERE submission = ?`, submission),
+      turns: () => sql.all<ChatTurn>(`SELECT ${COLUMNS.chat_turns} FROM chat_turns ORDER BY chat`),
+      begin: (turn) => {
+        write();
+        sql.run(`INSERT INTO chat_turns (${COLUMNS.chat_turns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          turn.chat, turn.submission, turn.question_n, turn.answer_n, turn.model, turn.thinking, turn.level, turn.started_ms, turn.owner_run, turn.lease_until_ms);
+        sql.run(`INSERT INTO chat_submissions (${COLUMNS.chat_submissions}) VALUES (?, ?, ?, ?, ?)`, turn.submission, turn.chat, turn.question_n, turn.answer_n, turn.started_ms);
+      },
+      finish: (submission) => {
+        write();
+        return sql.run("DELETE FROM chat_turns WHERE submission = ?", submission).changes > 0;
+      },
+      lease: (owner_run, until_ms) => {
+        write();
+        const leased = owner_run === null
+          ? sql.all<{ chat: string }>("UPDATE chat_turns SET lease_until_ms = max(lease_until_ms, ?) RETURNING chat", until_ms)
+          : sql.all<{ chat: string }>("UPDATE chat_turns SET lease_until_ms = max(lease_until_ms, ?) WHERE owner_run = ? RETURNING chat", until_ms, owner_run);
+        return leased.map((row) => row.chat).sort();
+      },
+      pruneSubmissions: (before_ms) => {
+        write();
+        return sql.run("DELETE FROM chat_submissions WHERE at_ms < ?", before_ms).changes;
+      },
+      eraseChats: (chats) => {
+        write();
+        let erased = 0;
+        for (const chat of new Set(chats)) {
+          erased += sql.run("DELETE FROM chat_turns WHERE chat = ?", chat).changes;
+          erased += sql.run("DELETE FROM chat_submissions WHERE chat = ?", chat).changes;
+        }
+        return erased;
+      },
+    },
     meta: {
       get: (key) => sql.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", key)?.value,
       under: (prefix) =>
@@ -1229,6 +1331,79 @@ export function tables(sql: Sql): Tables {
       delete: (key) => {
         write();
         sql.run("DELETE FROM meta WHERE key = ?", key);
+      },
+    },
+    arrivals: {
+      after: (n, most) => sql.all<ArrivalRow>(`SELECT ${COLUMNS.arrivals} FROM arrivals WHERE n > ? ORDER BY n LIMIT ?`, n, most),
+      at: (n) => sql.get<ArrivalRow>(`SELECT ${COLUMNS.arrivals} FROM arrivals WHERE n = ?`, n),
+      top: () => sql.get<{ n: number }>("SELECT n FROM arrivals ORDER BY n DESC LIMIT 1")?.n ?? 0,
+      startOf: (ms) => {
+        const first = sql.get<{ n: number; at_ms: number }>("SELECT n, at_ms FROM arrivals WHERE n > ? ORDER BY n ASC LIMIT 1", 0);
+        if (first === undefined || first.at_ms >= ms) return 0;
+        const last = sql.get<{ n: number; at_ms: number }>("SELECT n, at_ms FROM arrivals WHERE n > ? ORDER BY n DESC LIMIT 1", 0)!;
+        if (last.at_ms < ms) return last.n;
+        let lo = first.n;
+        let hi = last.n;
+        let ans = first.n;
+        while (lo <= hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          const row = sql.get<{ n: number; at_ms: number }>("SELECT n, at_ms FROM arrivals WHERE n >= ? ORDER BY n ASC LIMIT 1", mid);
+          if (row === undefined || row.at_ms >= ms) {
+            hi = mid - 1;
+          } else {
+            ans = row.n;
+            lo = row.n + 1;
+          }
+        }
+        return ans;
+      },
+      answered: (family, item, input, at_ms) => {
+        write();
+        if (sql.get("SELECT 1 FROM arrivals WHERE family = ? AND item = ? AND input = ?", family, item, input) !== undefined) return false;
+        return sql.run(
+          "INSERT INTO arrivals (at_ms, family, item, input) VALUES (?, ?, ?, ?) ON CONFLICT (family, item, input) WHERE family IS NOT NULL DO NOTHING",
+          at_ms, family, item, input,
+        ).changes > 0;
+      },
+      prune: (now) => {
+        write();
+        const cutoff = now - ARRIVAL_DAYS_MS;
+        let after = 0;
+        let through = 0;
+        for (;;) {
+          const page = sql.all<{ n: number; at_ms: number }>("SELECT n, at_ms FROM arrivals WHERE n > ? ORDER BY n LIMIT ?", after, ARRIVAL_PAGE);
+          for (const row of page) {
+            if (row.at_ms >= cutoff) return through === 0 ? 0 : sql.run("DELETE FROM arrivals WHERE n <= ?", through).changes;
+            through = row.n;
+          }
+          if (page.length < ARRIVAL_PAGE) return through === 0 ? 0 : sql.run("DELETE FROM arrivals WHERE n <= ?", through).changes;
+          after = page.at(-1)!.n;
+        }
+      },
+    },
+    prints: {
+      of: (day, inputs) => {
+        const row = sql.get<{ day: string; inputs: string; seqs: string; n: number; at_ms: number }>(`SELECT ${COLUMNS.prints} FROM prints WHERE day = ? AND inputs = ?`, day, inputs);
+        return row === undefined ? undefined : { ...row, seqs: JSON.parse(row.seqs) as Record<string, number> };
+      },
+      put: (day, inputs, seqs, n, at_ms) => {
+        write();
+        const stored = sql.get<{ seqs: string; n: number; at_ms: number }>("SELECT seqs, n, at_ms FROM prints WHERE day = ? AND inputs = ?", day, inputs);
+        if (stored === undefined) {
+          sql.run("INSERT INTO prints (day, inputs, seqs, n, at_ms) VALUES (?, ?, ?, ?, ?)", day, inputs, canonical(seqs), n, at_ms);
+          return;
+        }
+        const merged: Record<string, number> = { ...(JSON.parse(stored.seqs) as Record<string, number>) };
+        for (const [family, seq] of Object.entries(seqs)) merged[family] = merged[family] === undefined ? seq : Math.max(merged[family], seq);
+        sql.run("UPDATE prints SET seqs = ?, n = ?, at_ms = ? WHERE day = ? AND inputs = ?", canonical(merged), Math.max(stored.n, n), Math.max(stored.at_ms, at_ms), day, inputs);
+      },
+      prune: (now) => {
+        write();
+        return sql.run(
+          `DELETE FROM prints WHERE at_ms < ?
+             AND inputs <> (SELECT p.inputs FROM prints p WHERE p.day = prints.day ORDER BY p.at_ms DESC, p.inputs DESC LIMIT 1)`,
+          now - PRINT_HOURS_MS,
+        ).changes;
       },
     },
   };

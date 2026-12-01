@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { CallTrack, Json, JsonObject } from "@lifestreamprotocol/core";
 import { holderName } from "../lines.js";
-import { callRule, holderOf, joins, loudSeconds, stretchesOf, THRESHOLDS, type Span, type Stretch } from "../rule.js";
+import { joins, type Span } from "../../calls/join.js";
+import { callRule, holderOf, loudSeconds, stretchesOf, THRESHOLDS, type Stretch } from "../rule.js";
 import { speakerSpans } from "../turns.js";
 import { readLive, type LivePart } from "./live.js";
 

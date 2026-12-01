@@ -1,5 +1,5 @@
 import type { ExtractRow, RecordRef } from "@lifestreamprotocol/core";
-import { CALLAUDIO_FAMILY, MESSAGES_FAMILY, partAudioOf, recordingAudioOf, VOICE_FAMILY, voiceNoteOf, type ChatDay } from "@lifestreamprotocol/families";
+import { CALLAUDIO_FAMILY, MESSAGES_FAMILY, namedFacts, partAudioOf, recordingAudioOf, VOICE_FAMILY, voiceNoteOf, type ChatDay, type Labels, type Networks } from "@lifestreamprotocol/families";
 import { makeRef } from "./refs.js";
 import type { Voice } from "./search-contract.js";
 
@@ -16,9 +16,14 @@ export interface Cited {
   at_ms: number | null;
 }
 
-const HEARD = new Map<string, (extract: ExtractRow, cited: Cited) => Heard | undefined>([
-  [MESSAGES_FAMILY, (extract, { record }) => {
-    const message = (extract.content as unknown as ChatDay).messages.find((each) => each.source === record.source && each.key === record.key);
+export interface Naming {
+  labels(): Labels;
+  networks: Networks;
+}
+
+const HEARD = new Map<string, (extract: ExtractRow, cited: Cited, naming: Naming) => Heard | undefined>([
+  [MESSAGES_FAMILY, (extract, { record }, { labels, networks }) => {
+    const message = namedFacts(extract.content as unknown as ChatDay, labels(), networks).find((each) => each.source === record.source && each.key === record.key);
     const note = message === undefined ? null : voiceNoteOf(message);
     return note === null ? undefined : { ...note, mine: message!.from.kind === "me" };
   }],
@@ -33,8 +38,8 @@ export function voiced(family: string): boolean {
   return HEARD.has(family);
 }
 
-export function voiceOf(extract: ExtractRow, cited: Cited, speaker: () => string | undefined): Voice | undefined {
-  const heard = HEARD.get(extract.family)?.(extract, cited);
+export function voiceOf(extract: ExtractRow, cited: Cited, speaker: () => string | undefined, naming: Naming): Voice | undefined {
+  const heard = HEARD.get(extract.family)?.(extract, cited, naming);
   if (heard === undefined) return undefined;
   const from = heard.mine ? undefined : speaker();
   return {

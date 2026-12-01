@@ -391,6 +391,64 @@ final class AskTraceTests: XCTestCase {
         XCTAssertEqual(AskRef.Voice(record: "record.note-1", seconds: 8, from: nil, mine: true, when: nil).caption, "You")
     }
 
+    func testTypedAndLegacyHandlesRenderMixIgnoreCodeHoldBackTailsAndStripSources() {
+        let refs: [String: AskRef] = [
+            "p0": AskRef("You", day: nil),
+            "p1": AskRef("Person A", day: nil),
+            "c4": AskRef("Example Group", day: nil),
+            "l2": AskRef("Example Cafe", day: nil),
+            "i12": AskRef("Flight confirmation", day: "18 Nov"),
+            "w5": AskRef("Example Browser", day: "18 Nov"),
+            "g0": AskRef("Total payments", day: nil),
+            "g2": AskRef("Example Air", day: nil),
+            "r1": AskRef("Legacy note", day: "10 Nov"),
+            "r2": AskRef("Legacy photo", day: "10 Nov", image: true),
+        ]
+        let mixed = "Booked [i12, w5] for [p0], [g0, g2], [p1, c4, g0], [l2], and [r1, r2]."
+        let drawn = Drawn(mixed, refs: refs, cut: false)
+        let cited = Self.cited(drawn)
+        XCTAssertEqual(cited.map(\.number), ["1", "2", "3", "4", "5", "6", "7", "+1", "8", "9", "10"])
+        XCTAssertEqual(cited.map(\.handles), [["i12"], ["w5"], ["p0"], ["g0"], ["g2"], ["p1"], ["c4"], ["g0"], ["l2"], ["r1"], ["r2"]])
+        XCTAssertEqual(Self.seen(drawn).pictures, ["r2"])
+
+        let invalid = Drawn("Ignore [i0], [w0], [x5], and [p01].", refs: nil, cut: false)
+        XCTAssertTrue(Self.cited(invalid).isEmpty)
+        XCTAssertEqual(Self.plain(invalid), "Ignore [i0], [w0], [x5], and [p01].")
+
+        let code = "Use `[i12]` inline.\n\n```\n[i12, w5]\n```"
+        let inCode = Drawn(code, refs: refs, cut: false)
+        XCTAssertTrue(Self.cited(inCode).isEmpty)
+        XCTAssertEqual(Self.plain(inCode), "Use [i12] inline.\n[i12, w5]")
+
+        for tail in ["See [i12, w", "See [p0, g", "See [i12,", "See [r", "See ["] {
+            let held = Drawn(tail, refs: nil, cut: true)
+            XCTAssertEqual(Self.plain(held), "See", "incomplete tail held back: \(tail)")
+            XCTAssertTrue(Self.cited(held).isEmpty)
+        }
+        for literal in ["See [info", "See [i0", "See [p01"] {
+            XCTAssertEqual(Self.plain(Drawn(literal, refs: nil, cut: true)), literal, "non-citation bracket kept: \(literal)")
+        }
+
+        let withSources = "Booked it [i12, w5].\n\nSources: [i12, w5]"
+        let stripped = Drawn(withSources, refs: refs, cut: false)
+        XCTAssertEqual(Self.seen(stripped).numbers, ["1", "2"])
+        XCTAssertFalse(Self.plain(stripped).contains("Sources"))
+        XCTAssertEqual(Drawn.copied(withSources), "Booked it.")
+
+        let uncitedSources = "Booked it.\n\nSources: [i12, w5]"
+        let kept = Drawn(uncitedSources, refs: refs, cut: false)
+        XCTAssertEqual(Self.seen(kept).numbers, ["1", "2"])
+        XCTAssertFalse(Self.plain(kept).contains("Sources"))
+
+        let ends = { (text: String, final: Bool) -> [String] in
+            let chars = Array(text)
+            return AskTrace.cuts(of: text, final: final).map { String(chars[..<$0.end]) }
+        }
+        XCTAssertEqual(ends("Booked [i12, w5]. More", false), ["Booked", "Booked [i12, w5]."])
+        XCTAssertEqual(ends("Booked [i12, w", false), ["Booked"])
+        XCTAssertEqual(ends("Booked[i12][w5]. More", false), ["Booked", "Booked[i12]", "Booked[i12][w5]."])
+    }
+
     private struct Shared: Decodable {
         struct Pace: Decodable {
             let dwell: Double
@@ -482,6 +540,28 @@ final class AskTraceTests: XCTestCase {
             }
         }
         return (numbers, pictures, items)
+    }
+
+    private static func cited(_ drawn: Drawn) -> [(handles: [String], number: String)] {
+        var out: [(handles: [String], number: String)] = []
+        for case let .block(block) in drawn.items {
+            if case let .text(runs) = block.kind {
+                for case let .cite(handles, number, _) in runs { out.append((handles, number)) }
+            }
+        }
+        return out
+    }
+
+    private static func plain(_ drawn: Drawn) -> String {
+        drawn.items.compactMap { item -> String? in
+            guard case let .block(block) = item else { return nil }
+            switch block.kind {
+            case let .text(runs), let .heading(runs):
+                return runs.compactMap { if case let .words(words, _, _) = $0 { String(words.characters) } else { nil } }.joined()
+            case let .code(code): return String(code.characters)
+            case .rule, .table: return nil
+            }
+        }.joined(separator: "\n")
     }
 
     private static func unclosed(_ markdown: String) -> String {

@@ -380,11 +380,12 @@ export function askSteps({ said, working = false, live = working, steps, open = 
     role: working ? 'status' : null })}>${head}${list}</div>`;
 }
 
-const CITED = /\[(r\d+(?:\s*,\s*r\d+)*)\]/gu;
-const CODE_OR_CITED = /(`+)[\s\S]*?\1|\]\([^)\s]*\)|([ \t]*)((?:\[r\d+(?:\s*,\s*r\d+)*\][ \t]*)*\[r\d+(?:\s*,\s*r\d+)*\])/gu;
+const CITED = /\[((?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*)\]/gu;
+const CODE_OR_CITED = /(`+)[\s\S]*?\1|\]\([^)\s]*\)|([ \t]*)((?:\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\][ \t]*)*\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\])/gu;
+const HANDLE = /(?:p0|g0|[pcliwg][1-9]\d*|r\d+)/gu;
 const SHOWN = 2;
 const FENCE = /^\s*(```|~~~)/u;
-const OPENING = /\[(?:r\d*(?:\s*,\s*(?:r\d*)?)*)?$/u;
+const OPENING = /\[(?:(?:p0|g0|[pcliwg][1-9]\d*|r\d+)\s*,\s*)*(?:p0|g0|[pcliwg](?:[1-9]\d*)?|r\d*)?$/u;
 const HOLDERS = /[\uE000-\uE003]/gu;
 const HELD_CITE = /\uE000(\d+)\uE001/gu;
 const HELD_IN_TAG = /(?:\uE000|%EE%80%80)(\d+)(?:\uE001|%EE%80%81)/giu;
@@ -409,7 +410,7 @@ function citations(text, put) {
     if (FENCE.test(row)) fenced = !fenced;
     else if (!fenced) {
       return row.replace(CODE_OR_CITED, (whole, _ticks, space, list) => list === undefined ? whole
-        : put(space, [...new Set(String(list).match(/r\d+/gu))], whole.slice(space.length)));
+        : put(space, [...new Set(String(list).match(HANDLE))], whole.slice(space.length)));
     }
     return row;
   }).join('\n');

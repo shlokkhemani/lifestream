@@ -133,7 +133,7 @@ function scheduled() {
         const files = mtime_s !== undefined;
         if (document !== "threw" && files) write(document, mtime_s);
         const outcome = document === "threw" ? { day: DAY5, marks, error: "threw" }
-          : { day: DAY5, marks, head: { inputs: document.inputs, counts: document.counts }, units: [], devices: [], ...(files ? { staged: [] } : {}) };
+          : { day: DAY5, marks, head: { inputs: document.inputs, counts: document.counts }, print: { seqs: {}, n: 0 }, units: [], devices: [], ...(files ? { staged: [] } : {}) };
         renderKind.chunk!(main, running, outcome as never)[0]!.work!(tx);
       });
     },

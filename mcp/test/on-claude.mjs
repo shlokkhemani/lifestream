@@ -61,7 +61,7 @@ export async function askServer({ machine, codeMs, liveMs, listedMs, now = homeC
   const logged = [];
   const log = (/** @type {Record<string, unknown>} */ line) => void logged.push(line);
   const ask = askOn(machine, { door: doorway.url, followMs: 50, now, log, ...(codeMs === undefined ? {} : { codeMs }), ...(liveMs === undefined ? {} : { liveMs }), ...(listedMs === undefined ? {} : { listedMs }) });
-  const handler = createHandler({ door: doorway.url, ask, log });
+  const handler = createHandler({ door: doorway.url, ask, log, version: 'v1' });
   const server = createServer(handler);
   await new Promise(done => server.listen(0, '127.0.0.1', () => done(undefined)));
   const url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;

@@ -2,7 +2,7 @@ import {
   civilDay, DETAIL_TYPES, DETAIL_WORDS, HideError, hides, hidesAny, isDetailType, isObject, LEVEL_NAMES, restoreDetails, wantedOf,
   type Counts, type DaySettings, type DetailType, type Json, type JsonObject, type Level, type LevelName, type Mark, type Piece, type PlaceholderTable, type Wanted,
 } from "@lifestreamprotocol/core";
-import type { NewOutbound, OutboundWhat, TablePart, Withheld } from "@lifestreamprotocol/model";
+import type { NewOutbound, OutboundWhat, TablePart, V2HandleEntry, Withheld } from "@lifestreamprotocol/model";
 import {
   compile, drew, linesText, openHider, sealOf, sealsAny,
   type Access, type Detector, type HomeAccount, type MarksStore, type NameTable, type Pictures, type PrivacySettings, type Reader, type Sealed, type Text,
@@ -14,13 +14,16 @@ import { hidingPick } from "./detector.js";
 import { valueMarks, type MarkingProgress } from "./marking.js";
 import type { HiddenReader } from "./principals.js";
 import { refuse, Refusal, RETRY_SOON_S, starting } from "./refusal.js";
-import { answerOf, argsOf, HANDLE, leavesOf, REFS_CHARS, REFS_MOST, ROUTES, searchRefusal, type Citation, type DescribeAnswer, type Leaves, type Shape, type TOOL_ROUTES } from "./search-contract.js";
+import { answerOf, argsOf, HANDLE, leavesOf, ROUTES, searchRefusal, type DescribeAnswer, type Leaves, type Shape, type TOOL_ROUTES } from "./search-contract.js";
 import { TRIES } from "./count.js";
 import type { SealedPeople } from "./people-search.js";
 import type { Step } from "./reads.js";
 import { besides, continuationOf, itemsOf, nothing, routed, wayIn, wayOut, type Asked, type Hide, type Sealing } from "./way-out.js";
 import { GUARDED } from "./work.js";
 import type { Writer } from "./writers.js";
+import { citedHandlesIn, describeRefsBatch, resolveV2Citations, V2_CITED_HANDLE_RE, v2DescribeTargets } from "./v2/citations.js";
+import type { V2PrivacySeam } from "./v2/call.js";
+import { createV2PrivacySeam } from "./v2/privacy.js";
 
 
 export interface HidingInputs {
@@ -31,7 +34,8 @@ export interface HidingInputs {
   hidingFile: () => string | null;
   pictures: Pictures;
   marks: MarksStore;
-  writer: Pick<Writer, "epoch" | "level" | "part" | "save" | "outbound" | "list" | "begin" | "end" | "person">;
+  writer: Pick<Writer, "epoch" | "level" | "part" | "save" | "outbound" | "list" | "begin" | "end" | "person">
+    & Partial<Pick<Writer, "v2LookupHandles">>;
   existing: () => Promise<readonly HomeAccount[]>;
   progress: () => Promise<MarkingProgress | null> | MarkingProgress | null;
   day: () => DaySettings;
@@ -56,6 +60,7 @@ export interface Routed {
 const TOOLS: Readonly<Record<ToolRoute, string>> = { "/v1/search": "search", "/v1/count": "count", "/v1/people/search": "search_people", "/v1/read": "read" };
 
 export interface Hiding {
+  readonly v2: V2PrivacySeam;
   hide(reader: HiddenReader, body: JsonObject): Promise<JsonObject>;
   restore(reader: HiddenReader, body: JsonObject): Promise<JsonObject>;
   link(reader: HiddenReader, body: JsonObject): Promise<JsonObject>;
@@ -90,7 +95,6 @@ const BLOB = /^sha256:[0-9a-f]{64}$/u;
 const CHAT_TABLE = /^chat:\S{1,200}$/u;
 const refOf = (detail: string): string => continuationOf(detail)?.of ?? detail;
 const shaped = (written: string): boolean => (HANDLE.test(written) && written.length <= 10) || /^\[\[[^\]]{1,80}\]\]$/u.test(written);
-const CITED = /\[(r[1-9]\d*(?:\s*,\s*r[1-9]\d*)*)\]/gu;
 const BUSY = "Lifestream is hiding other answers: ask again in a moment";
 async function readerOf(reader: HiddenReader, part: (wanted: Wanted) => Promise<PlaceholderTable>): Promise<Reader> {
   const showing = reader.agent?.shown ?? [];
@@ -233,7 +237,30 @@ export function openHiding(inputs: HidingInputs): Hiding {
     return refuse(500, "HIDE_FAILED", "Lifestream could not hide this answer");
   };
 
+  const v2 = createV2PrivacySeam({
+    fresh,
+    names: () => names,
+    hider,
+    boundOf,
+    slots,
+    turn,
+    partAt,
+    unmoved,
+    readerOf,
+    besidePart,
+    marks: inputs.marks,
+    writer: inputs.writer,
+    clock: inputs.clock,
+    notReady,
+    gone,
+    busy: () => {
+      throw busy();
+    },
+    isErased: (error) => error instanceof Erased,
+  });
+
   const hiding: Hiding = {
+    v2,
     async hide(reader, body) {
       const bound = boundOf();
       const privacy = await fresh();
@@ -311,7 +338,10 @@ export function openHiding(inputs: HidingInputs): Hiding {
       if ((typeof text === "string") === (params !== undefined)) bad("a restore states a text, or params, never both");
       const asked: string[] = typeof text === "string" ? [text] : paramsOf(params);
       const wanted = wantedOf(asked.map((value) => ({ text: value, marks: [] })));
-      if (typeof text === "string") for (const handle of citedIn(text)) wanted.placeholders.add(handle);
+      const allCited = typeof text === "string" ? citedHandlesIn(text) : [];
+      const v1Cited = allCited.filter((handle) => HANDLE.test(handle));
+      const v2Cited = allCited.filter((handle) => V2_CITED_HANDLE_RE.test(handle));
+      for (const handle of v1Cited) wanted.placeholders.add(handle);
       const done = await turn(scope, bound);
       try {
         for (;;) {
@@ -323,6 +353,12 @@ export function openHiding(inputs: HidingInputs): Hiding {
           } catch (error) {
             if (error instanceof Erased) continue;
             throw error;
+          }
+          let v2Held = new Map<string, V2HandleEntry>();
+          if (v2Cited.length > 0 && inputs.writer.v2LookupHandles !== undefined) {
+            const lookup = await inputs.writer.v2LookupHandles(scope, v2Cited);
+            if (lookup.epoch !== epoch) continue;
+            v2Held = new Map(lookup.entries.map((entry) => [entry.handle, entry]));
           }
           let table: PlaceholderTable = part.table;
           const held = new Map(table.entries.map((entry) => [entry.placeholder, entry]));
@@ -340,11 +376,42 @@ export function openHiding(inputs: HidingInputs): Hiding {
           if ("stale" in saved) failed(new Error(`${scope}: the table was written since the call read its part, under its turn`));
           if (typeof text === "string") {
             const { value, marks, unknown } = restored[0]!;
-            const refs = citedIn(text).flatMap((handle) => {
+            const v1RefByHandle = new Map<string, string>();
+            const v1Refs = v1Cited.flatMap((handle) => {
               const entry = held.get(handle);
-              return entry?.type === "ref" ? [{ handle, ref: refOf(entry.detail) }] : [];
+              if (entry?.type !== "ref") return [];
+              const ref = refOf(entry.detail);
+              v1RefByHandle.set(handle, ref);
+              return [{ handle, ref }];
             });
-            const citations = await describedOf(inputs.describe, refs, inputs.log);
+            const v2Entries = v2Cited.flatMap((handle) => {
+              const entry = v2Held.get(handle);
+              return entry === undefined ? [] : [entry];
+            });
+            const v2Targets = v2DescribeTargets(v2Entries);
+            const described = await describeRefsBatch(inputs.describe, [...v1Refs, ...v2Targets], inputs.log);
+            const v1Citations = described === undefined
+              ? undefined
+              : Object.fromEntries(v1Refs.flatMap(({ handle }) => {
+                  const cited = described.get(handle);
+                  return cited === undefined ? [] : [[handle, cited] as const];
+                }));
+            const v2Resolved = v2Entries.length > 0
+              ? await resolveV2Citations(v2Entries, {
+                  describe: inputs.describe,
+                  preDescribed: described ?? null,
+                  zone: inputs.day().zone,
+                  log: inputs.log,
+                })
+              : undefined;
+            const v2RefByHandle = new Map((v2Resolved?.refs ?? []).map((each) => [each.handle, each.ref]));
+            const refs = allCited.flatMap((handle) => {
+              const ref = v1RefByHandle.get(handle) ?? v2RefByHandle.get(handle);
+              return ref === undefined ? [] : [{ handle, ref }];
+            });
+            const citations = v1Citations === undefined && v2Resolved === undefined
+              ? undefined
+              : { ...(v1Citations ?? {}), ...(v2Resolved?.citations ?? {}) };
             return { level: level as Json, epoch, text: value, marks: marks as unknown as Json, unknown, refs, ...(citations === undefined ? {} : { citations: citations as unknown as Json }) };
           }
           return { level: level as Json, epoch, params: restored as unknown as Json };
@@ -720,41 +787,6 @@ function paramsOf(value: Json | undefined): string[] {
     if (!isObject(param) || typeof param.value !== "string" || Object.keys(param).length !== 1) bad(`params[${at}] is {value}`);
     return param.value;
   });
-}
-
-function describedAtOnce(refs: readonly { handle: string; ref: string }[]): { handle: string; ref: string }[] {
-  let chars = 0;
-  const taken = refs.slice(0, REFS_MOST).filter(({ ref }) => (chars += ref.length) <= REFS_CHARS);
-  return taken.length === 0 ? refs.slice(0, 1) : taken;
-}
-
-async function describedOf(describe: HidingInputs["describe"], refs: readonly { handle: string; ref: string }[], log: HidingInputs["log"]): Promise<Record<string, Citation> | undefined> {
-  if (describe === undefined) return undefined;
-  const described: Record<string, Citation> = {};
-  for (let left = [...refs]; left.length > 0;) {
-    const batch = describedAtOnce(left);
-    let answer: DescribeAnswer;
-    try {
-      answer = await describe(batch.map(({ ref }) => ref));
-    } catch (error) {
-      if (!(error instanceof Refusal)) throw error;
-      if (error.code === "TOO_BROAD") {
-        left = left.slice(1);
-        continue;
-      }
-      log({ event: "citations_unsaid", code: error.code });
-      return undefined;
-    }
-    answer.described.forEach((citation, at) => {
-      described[batch[at]!.handle] = citation;
-    });
-    left = [...batch.slice(answer.described.length), ...left.slice(batch.length)];
-  }
-  return described;
-}
-
-function citedIn(text: string): string[] {
-  return [...new Set([...text.matchAll(CITED)].flatMap((cited) => cited[1]!.split(/\s*,\s*/u)))];
 }
 
 function besidePart(read: TablePart, part: TablePart): TablePart {

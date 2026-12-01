@@ -1,16 +1,16 @@
 import {
-  civilDay, dayBounds, digest, handleId, instant, render,
-  type Ask, type BlobReader, type ExtractRow, type Json, type JsonObject, type MessagesAdapter, type Prompt, type RecordRef, type SourceRow, type View,
+  civilDay, dayBounds, digest, GONE, handleId, instant, render,
+  type Ask, type BlobReader, type ExtractRow, type Json, type JsonObject, type MessagesAdapter, type Prompt, type RecordRef, type SourceRow, type Version, type View,
 } from "@lifestreamprotocol/core";
 import { accountsOf, drawnFrom, factId, type Change, type Collection, type DayFact, type DayInput, type DayLine, type DayProjection, type Family, type FamilyInput, type Given, type Labels, type Plan, type Touched } from "../family.js";
-import { chatName, joined, nameId, printed, type Named, type Printed, type Printable } from "../shared/cast.js";
+import { chatName, joined, partyNamed, printed, type Named, type Printed, type Printable } from "../shared/cast.js";
 import { labelerRecordsOf } from "../shared/labelers.js";
-import { labelInputs, labelRead, labelText, type Books } from "../shared/labels.js";
+import { labelInputs, labelRead, labelText, namingIn, spelledIn, type Books } from "../shared/labels.js";
 import { statedPrompt } from "../shared/prompts.js";
 import { recordRead, recordText } from "../shared/text.js";
 import { chooseReplicas, type ReplicaRule } from "../shared/replicas.js";
-import { chatMembers, isGroupChat, labelWho, networksOf, partyHandle, resolveChat, type Networks } from "./networks.js";
-import { messageRead, messageText, readMessage, type Fact, type Part, type Read } from "./read.js";
+import { asking, chatMembers, isGroupChat, labelWho, namedParty, namingOf, networksOf, partyHandle, resolveChat, sameName, spelledChat, type Naming, type Networks } from "./networks.js";
+import { messageRead, messageText, readMessage, type ChatReading, type Fact, type Part, type Read } from "./read.js";
 
 export const MESSAGES_FAMILY = "messages";
 
@@ -41,13 +41,13 @@ export function messagesFamily(books: Books): (given: readonly Given<MessagesAda
 
 function messagesOver(books: Books, given: readonly Given<MessagesAdapter>[]): Family {
   const networks = networksOf(given);
-  const sources = { product: [...networks.products] };
   const inputs: FamilyInput[] = [
     ...given.map((each): FamilyInput => ({ sources: { product: [each.product] }, kinds: [...each.adapter.kinds], role: "evidence" })),
     ...given.flatMap((each): FamilyInput[] => each.adapter.labels === undefined || each.adapter.labelText === undefined ? [] : [{ sources: { product: [each.product] }, kinds: [...each.adapter.labels.kinds], role: "labels" }]),
     ...labelInputs(books),
   ];
   const labelKinds = given.flatMap((each) => each.adapter.labelText === undefined ? [] : each.adapter.labels?.kinds ?? []);
+  const labelled = given.filter((each) => each.adapter.labels !== undefined && each.adapter.label !== undefined);
   return {
     name: MESSAGES_FAMILY,
     adapters: given,
@@ -56,7 +56,7 @@ function messagesOver(books: Books, given: readonly Given<MessagesAdapter>[]): F
     inputs,
     prompts: MESSAGES_PROMPTS,
     readers: READERS,
-    works: { photos: sources, voice: sources },
+    works: { photos: asking(networks, "caption"), voice: asking(networks, "transcript") },
 
     touched(changes: readonly Change[], view: View): Touched[] {
       return changes.flatMap((change): Touched[] => {
@@ -155,8 +155,13 @@ function messagesOver(books: Books, given: readonly Given<MessagesAdapter>[]): F
           const said = adapter.labelText?.({ source, version }) ?? null;
           return said === null ? null : recordText({ title: said.title, who: said.who.flatMap((id) => labelWho(networks, source.product, id) ?? []) });
         }
-        return source === undefined || adapter === undefined ? null : messageText(adapter, source, version);
+        return source === undefined || adapter === undefined ? null : messageText(networks, source, version, chatReading(view, networks, source));
       },
+      follows: labelled.length === 0 ? [] : [{
+        sources: { product: labelled.map((each) => each.product) },
+        kinds: [...new Set(labelled.flatMap((each) => each.adapter.labels!.kinds))],
+        moved: (changes, view) => namingMoved(changes, view, networks),
+      }],
     },
 
     read: {
@@ -168,10 +173,64 @@ function messagesOver(books: Books, given: readonly Given<MessagesAdapter>[]): F
           const said = adapter.labelText?.({ source, version }) ?? null;
           return said === null ? null : recordRead({ title: said.title, who: said.who.flatMap((id) => labelWho(networks, source.product, id) ?? []) });
         }
-        return source === undefined || adapter === undefined ? null : messageRead(adapter, source, version);
+        return source === undefined || adapter === undefined ? null : messageRead(networks, source, version, chatReading(view, networks, source));
       },
     },
   };
+}
+
+function chatReading(view: View, networks: Networks, source: SourceRow): ChatReading {
+  return { spelled: (chat) => spelledIn(view, networks, source.product, chat), naming: (chat) => namingIn(view, networks, source, chat) };
+}
+
+function namingMoved(changes: readonly Change[], view: View, networks: Networks): RecordRef[] {
+  const named = new Map<string, string[]>();
+  const respelled = new Map<string, string[]>();
+  const stated = new Set(changes.flatMap(({ after }) => after === undefined ? [] : [after.id]));
+  for (const { record, before, after } of changes) {
+    const source = view.source(record.source);
+    const adapter = source === undefined ? undefined : networks.of(source.product);
+    if (source === undefined || adapter?.label === undefined || adapter.labels?.kinds.includes(record.kind) !== true) continue;
+    const owners = (version: Version | undefined) => version === undefined ? [] : (adapter.label!({ source, version })?.owner ?? []).map(sameName);
+    const earlier = new Set(owners(before));
+    for (const name of owners(after)) if (!earlier.has(name)) push(named, source.product, name);
+    const shown = (version: Version | undefined) => version === undefined ? null : adapter.chatShown?.({ source, version }) ?? null;
+    const [was, is] = [shown(before), shown(after)];
+    for (const chat of new Set([was?.[0], is?.[0]])) {
+      if (chat !== undefined && (was?.[0] === chat ? was[1] : chat) !== (is?.[0] === chat ? is[1] : chat)) push(respelled, source.product, chat);
+    }
+  }
+  const records: RecordRef[] = [];
+  for (const network of [...new Set([...named.keys(), ...respelled.keys()])].sort(compare)) {
+    const adapter = networks.of(network)!;
+    const fresh = named.get(network);
+    const whole = fresh !== undefined && fresh.some((name) => !statedOwners(view, adapter, network, stated).has(name));
+    const chats = new Set(respelled.get(network));
+    if (!whole && chats.size === 0) continue;
+    for (const source of view.sources({ product: [network] }).sort((left, right) => compare(left.id, right.id))) {
+      for (const kind of adapter.kinds) {
+        for (const { head, version } of view.records(source.id, kind)) {
+          if (whole || chats.has(adapter.message({ source, version })?.chat ?? "")) records.push({ source: source.id, kind, key: head.key });
+        }
+      }
+    }
+  }
+  return records;
+}
+
+function statedOwners(view: View, adapter: MessagesAdapter, network: string, except: ReadonlySet<string>): Set<string> {
+  const names = new Set<string>();
+  for (const source of view.sources({ product: [network] })) {
+    for (const kind of adapter.labels?.kinds ?? []) {
+      for (const head of view.heads(source.id, kind)) {
+        for (const id of new Set(view.history({ source: source.id, kind, key: head.key }).map((statement) => statement.version))) {
+          if (id === GONE || except.has(id)) continue;
+          for (const name of adapter.label?.({ source, version: view.version(id) })?.owner ?? []) names.add(sameName(name));
+        }
+      }
+    }
+  }
+  return names;
 }
 
 function replyRefusal(prompt: string, answer: string): string | null {
@@ -248,7 +307,12 @@ function dayReads(view: View, networks: Networks, network: string, day: string):
 }
 
 export function shownCopy(view: View, networks: Networks, network: string, key: string): Read | null {
-  return chooseReplicas(replicaHeads(view, networks, network, key), REPLICAS)[0]?.chosen ?? null;
+  const read = chooseReplicas(replicaHeads(view, networks, network, key), REPLICAS)[0]?.chosen;
+  const source = read === undefined ? undefined : view.source(read.fact.source);
+  if (read === undefined || source === undefined) return null;
+  const chat = spelledIn(view, networks, network, read.chat);
+  const from = namedParty(networks, network, chat, read.fact, () => namingIn(view, networks, source, chat));
+  return from === read.fact.from ? read : { ...read, fact: { ...read.fact, from } };
 }
 
 function replicaHeads(view: View, networks: Networks, network: string, key: string, ...except: string[]): Read[] {
@@ -442,7 +506,7 @@ function messageLine(message: Shown, things: ReadonlyMap<string, Shown>, input: 
     ...drawnFrom([message.unit], parent === undefined ? [record] : [record, { source: parent.fact.source, kind: "msg", key: parent.fact.key }]),
     start_ms: message.fact.at,
     end_ms: null,
-    ...printed`${partyName(message, input.labels)}: ${body(message, parent, input)}`,
+    ...printed`${partyName(message, input.labels, networks)}: ${body(message, parent, input, networks)}`,
     record,
     block: { key: `${message.network}:${message.chat}`, title: title.text, names: title.names },
     chat: `${message.network}:${message.chat}`,
@@ -476,12 +540,33 @@ export function conversationOn(input: DayInput, chat: string, networks: Networks
   };
 }
 
+export function namedFacts(content: ChatDay, labels: Labels, networks: Networks): Fact[] {
+  if (networks.of(content.network)?.senders !== "name") return content.messages;
+  const chat = spelledChat(networks, content.network, content.chat, labels);
+  let naming: Naming | undefined;
+  const named = () => (naming ??= namingOf(networks, content.network, chat, labels));
+  return content.messages.map((fact) => {
+    const from = namedParty(networks, content.network, chat, fact, named);
+    return from === fact.from ? fact : { ...fact, from };
+  });
+}
+
+export function namingKey(unit: string, labels: Labels, networks: Networks): string {
+  const { network, chat } = parseMessagesUnit(unit);
+  const adapter = networks.of(network);
+  if (adapter?.senders !== "name" && adapter?.chatShown === undefined) return "";
+  const spelled = spelledChat(networks, network, chat, labels);
+  if (adapter.senders !== "name") return JSON.stringify([spelled]);
+  const { owner, title } = namingOf(networks, network, spelled, labels);
+  return JSON.stringify([spelled, owner, title]);
+}
+
 function shownOnce(extracts: Iterable<ExtractRow>, labels: Labels, networks: Networks): Map<string, Shown> {
   const things = new Map<string, Shown>();
   for (const extract of extracts) {
     const content = chatDay(extract);
     const chat = resolveChat(networks, content.network, content.chat, labels);
-    for (const fact of content.messages) {
+    for (const fact of namedFacts(content, labels, networks)) {
       const thing = thingOf(networks, content.network, fact.key, labels);
       const known = things.get(thing);
       const candidate: Shown = { unit: extract.unit, network: content.network, chat, fact };
@@ -528,7 +613,7 @@ function parentOf(message: Shown, things: ReadonlyMap<string, Shown>, input: Day
   return reply_to === undefined ? undefined : things.get(thingOf(networks, message.network, reply_to, input.labels));
 }
 
-function body(message: Shown, parent: Shown | undefined, input: DayInput): Printable {
+function body(message: Shown, parent: Shown | undefined, input: DayInput, networks: Networks): Printable {
   const { fact } = message;
   const words: Printable[] = [];
   if (fact.forwarded === true) words.push("(forwarded)");
@@ -538,7 +623,7 @@ function body(message: Shown, parent: Shown | undefined, input: DayInput): Print
     const reacts = fact.parts?.some((part) => part.what.startsWith("reaction:")) === true;
     words.push(parent === undefined
       ? `(${reacts ? "to" : "reply to"} an earlier message)`
-      : printed`(${reacts ? "to" : "reply to"} ${partyName(parent, input.labels)}, ${render(parent.fact.at, input.settings.zone, "minute", input.day)})`);
+      : printed`(${reacts ? "to" : "reply to"} ${partyName(parent, input.labels, networks)}, ${render(parent.fact.at, input.settings.zone, "minute", input.day)})`);
   }
   if (fact.edited === true) words.push("(edited)");
   return words.length === 0 ? "[empty message]" : joined(words, " ");
@@ -562,12 +647,12 @@ function partWords(part: Part, input: DayInput): string {
 
 function title(networks: Networks, network: string, chat: string, shown: readonly Shown[], labels: Labels): Printed {
   const writers = shown.filter((message) => message.network === network && message.chat === chat && message.fact.from.kind !== "system")
-    .map((message) => partyName(message, labels));
+    .map((message) => partyName(message, labels, networks));
   return chatName(networks, network, chat, labels, writers);
 }
 
-function partyName({ network, fact: { from } }: Shown, labels: Labels): Named {
-  return nameId(from.id, labels, from.kind, network);
+function partyName({ network, fact: { from } }: Shown, labels: Labels, networks: Networks): Named {
+  return partyNamed(networks, network, from, labels);
 }
 
 

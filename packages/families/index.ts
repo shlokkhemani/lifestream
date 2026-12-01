@@ -16,7 +16,7 @@ export { ScreenFrameReader, screenFrames, screenFrameVersions, segmentsSpanning,
 export { Roles as ScreenRoles } from "./screen/sittings.js";
 export { ACCOUNT as SCREEN_ACCOUNT } from "./screen/account.js";
 export * from "./messages/family.js";
-export { chatMembers, isGroupChat, networksIn, networksOf, partyHandle, resolveChat, type Networks } from "./messages/networks.js";
+export { chatMembers, chatSpellings, isGroupChat, networksIn, networksOf, partyHandle, resolveChat, type Networks } from "./messages/networks.js";
 export {
   callPeoplePart, chatDayPart, findPeople, mailDayPart, NO_GROUP_SETTINGS, PEOPLE_CODE, peopleOf, productNames, productWords, searchedBy, shownPart, spelledId, type CallPeoplePart, type ChatDayPart, type FacesSaid, type GroupRow, type GroupSettings, type GroupsInput,
   type MailDayPart, type NamedFace, type PeopleAnswer, type PersonDetail, type PersonEntry, type Searched, type ServedPhoto, type StatedDetails, type Talk,
@@ -56,6 +56,7 @@ export { pagesShown, webFamily, WEB_FAMILY, type WebSettings, type WebHour, type
 export { phoneFamily, PHONE_FAMILY, type PhoneSettings, type PhoneDay } from "./phone/family.js";
 export { labelsFamily, type LabelsSettings } from "./labels/family.js";
 export { plainFamily, PLAIN_FAMILY, type PlainDay, type PlainLine } from "./plain/family.js";
+export { socialFamily, SOCIAL_ACTS, SOCIAL_FAMILY } from "./social/family.js";
 export { episodes, type DayEpisodes, type Episode, type EpisodesExtras, type EpisodesFile } from "./day-episodes.js";
 export { atomFocus, dayPage, recordFocus, unitFocus, type Block, type Chapter, type ChapterHead, type DayAlso, type DayExtras, type DayName, type DayPage, type DayPhoto, type DayRow, type DayWords } from "./day-page.js";
 export { daySide, NO_SIDE, type CallParty, type ContactRun, type DaySide, type DaySideExtras, type KnownPerson, type KnownPlace, type SideCall, type SideFigure, type SideGroup, type SidePerson, type SidePlace, type WherePiece, type WherePoint } from "./day-side.js";

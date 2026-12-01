@@ -128,7 +128,9 @@ These are the lines an import's window shows, on [Bring in your past from an exp
 | You see | What it means and what to do |
 |---|---|
 | **Couldn’t open it** · **Download it again** | The file is damaged or incomplete. Download it again from the company's email. |
-| **This isn’t a Spotify export** · **Choose the zip Spotify emailed you** | The file is not this export. Check that you dropped it on the right window. |
+| **This file isn’t for Spotify** · **Choose the zip Spotify emailed you** | The file is not this export. Check that you dropped it on the right window. |
+| **This file belongs to Instagram: drop it there.** | The file is another company's export. Drop it on the window the line names. |
+| **This Instagram download is in HTML. Ask Instagram again and choose JSON as the format.** | Lifestream reads Instagram's and Threads' exports only in JSON. Ask for the export again, and choose **JSON** as the format. |
 | **Nothing in it Lifestream reads** · **not sent** | The file holds only things Lifestream does not read, such as a Claude export's account file without your conversations. Your Mac does not send it. |
 | **Too large to send** · **over 64 GB** | The file is larger than Lifestream takes at once. Make a new export with smaller files. |
 | **Waiting** · **plug in your Mac** | Your Mac is on battery, and the file is over 1 GB. Sending goes on when you plug it in. |

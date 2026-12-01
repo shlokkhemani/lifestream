@@ -6,7 +6,7 @@
 /** @import { Search, SearchKind, SearchRow } from '../pages.js' */
 /** @import { Page, Shown } from '../ui/search/hit-list.js' */
 /** @import { SittingRow, TrackRow, TrackRead } from '../ui/search/preview.js' */
-import { fetchPage, fetchPlays } from '../lib/api.js';
+import { fetchPage } from '../lib/api.js';
 import { readHost } from '../lib/host.js';
 import { esc } from '../lib/html.js';
 import { familyWords } from '../lib/kinds.js';
@@ -20,13 +20,11 @@ import {
 import { applyGeometry } from '../ui/geometry.js';
 import { onHomeChange } from '../ui/live.js';
 import { momentPreview } from '../ui/panel.js';
-import { kindsParams, pageParams, searchChips, seeParams } from '../ui/search/filter-pills.js';
+import { kindsParams, pageParams, searchChips, seeParams, trackParams } from '../ui/search/filter-pills.js';
 import {
   chipsShown, hitListReading, kindsList, listState, nothingMatches, rowWords, seeAllList, seePage,
 } from '../ui/search/hit-list.js';
-import {
-  monthsOf, namedPage, previewFailed, previewNone, sittingPage, trackCount, trackPage,
-} from '../ui/search/preview.js';
+import { namedPage, previewFailed, previewNone, sittingPage, trackPage } from '../ui/search/preview.js';
 import { cursorExpired, newest, onClock, pageJoined, readingWords, SCREEN, unopened } from '../ui/search/query.js';
 import { keepRecent, readRecent, recentSearches, remembered } from '../ui/search/recent-searches.js';
 
@@ -380,35 +378,35 @@ export const mountSearch = (container, context) => {
 
   /**
    * @param {TrackRead['track']} each
-   * @param {string} month
-   */
-  const monthOf = (each, month) => trackCount(fetchPlays, each, { month });
-
-  /**
-   * @param {TrackRead['track']} each
    * @returns {Promise<() => void>}
    */
   async function trackOf(each) {
     const read = track;
-    if (read?.paging) {
-      const month = read.paging;
+    if (read?.paging && read.next) {
+      const cursor = read.next;
       try {
-        const page = await monthOf(each, month);
-        return () => drawTrack({ ...read, pages: [...read.pages, page], paging: '', failed: '' });
+        const page = await fetchPage('track', Object.fromEntries(trackParams(each, cursor)));
+        return () => drawTrack({
+          ...read,
+          page: read.page ? { ...read.page, album: read.page.album ?? page.album } : page,
+          plays: [...read.plays, ...page.plays],
+          next: page.next,
+          paging: false,
+          failed: '',
+        });
       } catch (error) {
-        return () => drawTrack({ ...read, paging: '', failed: wordsOr(error, 'Earlier plays couldn’t be read.') });
+        if (cursorExpired(error)) {
+          return () => {
+            drawTrack({ track: each, page: null, plays: [], next: null });
+            void readPreview.ask();
+          };
+        }
+        return () => drawTrack({ ...read, paging: false, failed: wordsOr(error, 'Earlier plays couldn’t be read.') });
       }
     }
     try {
-      const months = await trackCount(fetchPlays, each);
-      const held = monthsOf(months);
-      const newestMonth = held[0]?.month;
-      const oldestMonth = held.at(-1)?.month;
-      const [newestPage, oldestPage] = await Promise.all([
-        newestMonth ? monthOf(each, newestMonth) : null,
-        oldestMonth && oldestMonth !== newestMonth ? monthOf(each, oldestMonth) : null,
-      ]);
-      return () => drawTrack({ track: each, months, pages: newestPage ? [newestPage] : [], oldest: oldestPage ?? newestPage });
+      const page = await fetchPage('track', Object.fromEntries(trackParams(each)));
+      return () => drawTrack({ track: each, page, plays: page.plays, next: page.next });
     } catch (error) {
       return () => showThing(previewFailed(wordsOr(error, `${each.title} couldn’t be read.`), true));
     }
@@ -423,10 +421,8 @@ export const mountSearch = (container, context) => {
 
   function earlier() {
     const read = track;
-    if (!read?.months || read.paging) return;
-    const month = monthsOf(read.months)[read.pages.length]?.month;
-    if (!month) return;
-    drawTrack({ ...read, paging: month, failed: '' });
+    if (!read?.page || !read.next || read.paging) return;
+    drawTrack({ ...read, paging: true, failed: '' });
     void readPreview.ask();
   }
 
@@ -447,7 +443,7 @@ export const mountSearch = (container, context) => {
       case 'sitting':
         return showThing(sittingPage(thing, today()));
       case 'track':
-        drawTrack({ track: { title: thing.title, artist: thing.artist }, months: null, pages: [], oldest: null });
+        drawTrack({ track: { title: thing.title, artist: thing.artist }, page: null, plays: [], next: null });
         return void readPreview.ask();
       case 'hit':
         return showOpens(thing.opens, { icon: familyWords(thing.family).icon, title: words.title, meta: words.when });

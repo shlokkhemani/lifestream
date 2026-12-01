@@ -50,8 +50,12 @@ export function chosenFor<Use extends UseId>(settings: { readonly defaults: Read
   return settings.defaults[use];
 }
 
+export const RETRIEVALS = ["v1", "v2"] as const;
+export type Retrieval = (typeof RETRIEVALS)[number];
+
 export interface SearchSettings {
   power: "plugged-idle";
+  retrieval: Retrieval;
 }
 
 const PRIVACY_ROWS = PRIVACY_SETTINGS.filter((row) => row.where === "home");
@@ -152,6 +156,7 @@ const SETTINGS: readonly Setting[] = [
     "is a list of distinct site ids") },
   ...PRIVACY_ROWS.map((row): Setting => ({ key: row.key, ...(row.default === undefined ? {} : { default: row.default }), rule: row.rule })),
   { key: "search.meaning.power", default: "plugged-idle", rule: is((value) => value === "plugged-idle", 'is "plugged-idle"') },
+  { key: "search.retrieval", default: "v1", rule: is((value) => RETRIEVALS.includes(value as Retrieval), 'is "v1" or "v2"') },
 ];
 
 export type SettingsFolder = HomeFolder | string;
@@ -459,7 +464,7 @@ function assemble(values: ReadonlyMap<string, Shown>, where: string): Settings {
       return runners;
     }, {}),
     privacy: readPrivacySettings(Object.fromEntries(PRIVACY_ROWS.map((row) => [row.key, get(row.key)]))),
-    search: { power: get("search.meaning.power") as SearchSettings["power"] },
+    search: { power: get("search.meaning.power") as SearchSettings["power"], retrieval: get("search.retrieval") as Retrieval },
     devices: [...values.values()].reduce<Settings["devices"]>((devices, shown) => {
       const [, unit] = /^devices\.([^.]+)\.mobile_data$/u.exec(shown.key) ?? [];
       if (unit !== undefined && shown.value !== null) devices[unit] = { mobile_data: shown.value as MobileData };

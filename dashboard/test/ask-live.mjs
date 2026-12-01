@@ -196,3 +196,58 @@ test('a full stop or comma right after a citation never wraps onto its own line:
   assert.deepEqual(glued.map(([, , after]) => after), ['.', ',']);
   assert.match(html, /<span class="ck-answer__w">20:00<\/span> <span class="ck-answer__glued"><button/u, 'the space before a citation still breaks');
 });
+
+test('v2 typed handles cut whole like legacy handles, hold back incomplete tails, and stream without renumbering', () => {
+  const ends = (/** @type {string} */ text, final = false) => cutsOf(text, final).map(cut => [...text].slice(0, cut.end).join(''));
+  assert.deepEqual(ends('Booked [i12, w5]. More'), ['Booked', 'Booked [i12, w5].']);
+  assert.deepEqual(ends('Booked [i12, w'), ['Booked']);
+  assert.deepEqual(ends('Booked[i12][w5]. More'), ['Booked', 'Booked[i12]', 'Booked[i12][w5].']);
+
+  const typed = cutsOf('See [p0] and [i12, w5] or [g0, g2] and [r1, r2].', true);
+  const cited = typed.filter(cut => cut.visible === 0);
+  assert.equal(cited.length, 4);
+  assert.ok(cited.every(cut => cut.size === 2));
+
+  const invalid = cutsOf('Ignore [i0] and [x5].', true);
+  assert.ok(invalid.every(cut => cut.visible > 0));
+
+  const day = '2026-11-18';
+  const refs = {
+    i12: { ref: 'line.a', kind: /** @type {const} */ ('message'), opens: { page: /** @type {const} */ ('days'), day }, day, title: 'Flight confirmation', chat: 'chat.a' },
+    w5: { ref: 'window.b', kind: /** @type {const} */ ('window'), opens: { page: /** @type {const} */ ('days'), day }, day, app: 'Example Browser', title: 'Flights' },
+    p0: { ref: 'person.c', kind: /** @type {const} */ ('person'), opens: { page: /** @type {const} */ ('people'), id: 'phone:+15550000001' }, name: 'You' },
+    g0: { ref: 'row.d', kind: /** @type {const} */ ('row'), opens: { page: /** @type {const} */ ('read') }, asked: 'total of payments', n: 12 },
+    g2: { ref: 'row.e', kind: /** @type {const} */ ('row'), opens: { page: /** @type {const} */ ('read') }, asked: 'payments to airline', n: 1 },
+  };
+  const text = 'You [p0] booked it [i12, w5] and paid [g0, g2].';
+  const live = askLive(0, PACE);
+  let turn = asking('Did I book it?', 0);
+  /** @type {[number, import('../public/ui/ask/turns.js').AskEvent][]} */
+  const timeline = [
+    [0, { type: 'chat', chat: 'c', n: 2 }],
+    ...Object.entries(refs).map(([handle, citedRef], at) => /** @type {[number, import('../public/ui/ask/turns.js').AskEvent]} */ ([100 + at, { type: 'ref', handle, cited: citedRef }])),
+    ...bursts(text, 200, 120, 10).map(([t, event]) => /** @type {[number, import('../public/ui/ask/turns.js').AskEvent]} */ ([t, /** @type {any} */ (event)])),
+    [1600, { type: 'done', message: { chat: 'c', n: 2, at_ms: 1600, role: 'assistant', text, refs, end: 'done', thought_ms: 200 } }],
+  ];
+  /** @type {{ html: string, shown: string }[]} */
+  const frames = [];
+  let next = 0;
+  for (let t = 0; t <= 10_000; t += FRAME) {
+    while (next < timeline.length && timeline[next][0] <= t) {
+      const [at, event] = timeline[next++];
+      if (event.type === 'step' || event.type === 'text' || event.type === 'done') live.hear(/** @type {any} */ (event), at);
+      turn = withEvent(turn, event);
+    }
+    const view = live.at(t);
+    if (view.shown) frames.push({ html: askAnswer({ text: view.shown, refs: shownRefs(turn.refs ?? {}), paced: true }, DRAW), shown: view.shown });
+    if (view.settled) break;
+  }
+  const settled = seen(askAnswer({ text: turn.text, refs: turn.refs ? shownRefs(turn.refs) : null }, DRAW));
+  assert.deepEqual(settled.numbers, ['1', '2', '3', '4', '5']);
+  for (const { html: frameHtml, shown } of frames) {
+    const now = seen(frameHtml);
+    assert.deepEqual(now.numbers, settled.numbers.slice(0, now.numbers.length), `renumbered while arriving: ${shown}`);
+    assert.doesNotMatch(frameHtml, /\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)/u, `raw handle shown: ${shown}`);
+  }
+  assert.equal(frames.at(-1)?.shown, text);
+});

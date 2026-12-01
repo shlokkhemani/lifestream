@@ -82,7 +82,15 @@ public actor Shipper {
     private var pastWaits: MobileData.Wait?
     private var pressOwed = false
     private var holds: [String: Hold] = [:]
+    private struct ExchangeState: Equatable {
+        let offers: [String]
+        let found: [String]?
+        let grants: [String: String]?
+        let stores: HomeLink.StoresStated?
+    }
+
     private var lastAnswered: (asked: Date, received: Date)?
+    private var lastExchange: ExchangeState?
     private var settledAt: Date?
     private var afterRun: [CheckedContinuation<Void, Never>] = []
 
@@ -160,6 +168,7 @@ public actor Shipper {
 
     public func homeChanged() {
         stoppedEarly = false
+        lastExchange = nil
     }
 
     private func due(_ actedAt: Date?, trigger: ShipTrigger, at now: Date, interval: TimeInterval) -> Bool {
@@ -296,6 +305,19 @@ public actor Shipper {
         }
     }
 
+    private func reusableAnswer(for wakes: Set<String>?, trigger: ShipTrigger, state exchangeState: ExchangeState,
+                                recovered: Bool, at now: Date) -> FreshAnswer? {
+        guard trigger == .timer, let wakes, !wakes.isEmpty, recovered,
+              let cached = link.fresh, cached.pass == schedule.pass,
+              let last = lastAnswered, now.timeIntervalSince(last.asked) < MacSettings.readerRefresh,
+              lastExchange == exchangeState,
+              dependencies.settings.queue.changes.isEmpty,
+              asked.isEmpty,
+              pendingSources().isEmpty,
+              wakes.allSatisfy({ cached.sources[$0] != nil }) else { return nil }
+        return cached
+    }
+
     private func pendingSources() -> Set<String> {
         Set(((try? state.pendingBundles()) ?? []).map { $0.sidecar.sourceId })
     }
@@ -337,28 +359,42 @@ public actor Shipper {
         if pressed { pressOwed = true }
         pastWaits = Self.wait(of: link.mobile(pressed: pressed).past)
 
-        if let found = dependencies.found() { link.tell(found: found) }
-        if let grants = dependencies.grants() { link.tell(grants: grants) }
-        if let stores = dependencies.stores { link.tell(stores: stores.stated()) }
+        let offers = dependencies.offers(link.saved?.unit ?? "")
+        let found = dependencies.found()
+        let grants = dependencies.grants()
+        let storesStated = dependencies.stores?.stated()
+        if let found { link.tell(found: found) }
+        if let grants { link.tell(grants: grants) }
+        if let storesStated { link.tell(stores: storesStated) }
+        let exchangeState = ExchangeState(offers: offers, found: found, grants: grants, stores: storesStated)
+        let recovered = (try? state.recoverWork()) != nil
         var answer: FreshAnswer
-        do {
-            let asked = dependencies.clock()
-            answer = try await dependencies.settings.exchange(through: link, offers: dependencies.offers(link.saved?.unit ?? ""))
-            lastAnswered = (asked, answer.at)
-        } catch {
-            note(ShipperRunRow(failure: error))
-            if let failure = error as? LinkFailure, failure == .homeTooOld {
-                stating { $0.sendFailed(code: failure.code, message: failure.description, at: now) }
-            }
-            return finish(rows, at: now)
-        }
-        if let stores = dependencies.stores, let answered = answer.stores {
+        if let cached = reusableAnswer(for: wakes, trigger: trigger, state: exchangeState, recovered: recovered, at: now) {
+            answer = cached
+        } else {
             do {
-                try stores.take(answered)
-                link.tell(stores: stores.stated())
-                if let found = dependencies.found() { link.tell(found: found) }
+                let asked = dependencies.clock()
+                answer = try await dependencies.settings.exchange(through: link, offers: offers)
+                lastAnswered = (asked, answer.at)
+                lastExchange = exchangeState
             } catch {
-                note(ShipperRunRow(outcome: "refused", code: "LOCAL_STORAGE", message: "\(error)"))
+                note(ShipperRunRow(failure: error))
+                if let failure = error as? LinkFailure, failure == .homeTooOld {
+                    stating { $0.sendFailed(code: failure.code, message: failure.description, at: now) }
+                }
+                return finish(rows, at: now)
+            }
+            if let stores = dependencies.stores, let answered = answer.stores {
+                do {
+                    try stores.take(answered)
+                    let updated = stores.stated()
+                    link.tell(stores: updated)
+                    let refreshedFound = dependencies.found()
+                    if let refreshedFound { link.tell(found: refreshedFound) }
+                    lastExchange = ExchangeState(offers: offers, found: refreshedFound ?? found, grants: grants, stores: updated)
+                } catch {
+                    note(ShipperRunRow(outcome: "refused", code: "LOCAL_STORAGE", message: "\(error)"))
+                }
             }
         }
         state.ledgers.keep(only: answer.pass)

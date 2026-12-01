@@ -11,7 +11,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 export async function rebuild(ctx: VerbContext, args: readonly string[]) {
   const { values, positionals } = readArgs("rebuild", args, { family: { type: "string" }, from: { type: "string" }, to: { type: "string" } }, USAGE, 1);
   const [what] = positionals;
-  if (what === "search" || what === "screen") {
+  if (what !== undefined && indexNamed(what) !== undefined) {
     if (values.family !== undefined || values.from !== undefined || values.to !== undefined) fail(`rebuild ${what} takes no option`);
     const now = ctx.now();
     return ctx.db.commit((tx) => {

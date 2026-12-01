@@ -1,7 +1,7 @@
 import { render, type MessagePart, type MessagesAdapter, type PartyKind, type SourceRow, type Version } from "@lifestreamprotocol/core";
 import type { RecordRead, RecordText } from "../family.js";
 import { recordRead, recordText } from "../shared/text.js";
-import { partyWho } from "./networks.js";
+import { namedParty, partyWho, type Naming, type Networks } from "./networks.js";
 
 export type Part = MessagePart;
 
@@ -47,17 +47,28 @@ function readFound(adapter: MessagesAdapter, source: SourceRow, version: Version
   return { chat: said.chat, fact };
 }
 
-export function messageText(adapter: MessagesAdapter, source: SourceRow, version: Version): RecordText | null {
+export interface ChatReading {
+  spelled(chat: string): string;
+  naming(chat: string): Naming;
+}
+
+export function messageText(networks: Networks, source: SourceRow, version: Version, reading: ChatReading): RecordText | null {
+  const adapter = networks.of(source.product)!;
   const found = readFound(adapter, source, version, version.time?.start_ms ?? 0);
   if (found === null || found.fact.text === undefined) return null;
-  const who = [found.fact.from, ...adapter.members(found.chat)].flatMap((party) => partyWho(source.product, party) ?? []);
+  const chat = reading.spelled(found.chat);
+  const sender = namedParty(networks, source.product, chat, found.fact, () => reading.naming(chat));
+  const who = [sender, ...adapter.members(chat)].flatMap((party) => partyWho(source.product, party) ?? []);
   return recordText({ text: found.fact.text, who });
 }
 
-export function messageRead(adapter: MessagesAdapter, source: SourceRow, version: Version): RecordRead | null {
+export function messageRead(networks: Networks, source: SourceRow, version: Version, reading: ChatReading): RecordRead | null {
+  const adapter = networks.of(source.product)!;
   const found = readFound(adapter, source, version, version.time?.start_ms ?? 0);
   if (found === null || found.fact.text === undefined) return null;
-  const from = found.fact.from.kind === "me" ? null : partyWho(source.product, found.fact.from) ?? undefined;
-  const to = adapter.members(found.chat).flatMap((party) => partyWho(source.product, party) ?? []);
+  const chat = reading.spelled(found.chat);
+  const sender = namedParty(networks, source.product, chat, found.fact, () => reading.naming(chat));
+  const from = sender.kind === "me" ? null : partyWho(source.product, sender) ?? undefined;
+  const to = adapter.members(chat).flatMap((party) => partyWho(source.product, party) ?? []);
   return recordRead({ text: found.fact.text, ...(from === undefined ? {} : { from }), to });
 }

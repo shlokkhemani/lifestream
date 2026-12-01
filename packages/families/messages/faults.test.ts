@@ -22,4 +22,14 @@ describe("messagesFaults", () => {
     expect(message({ chat: "group:1" }, "group:1:message-1")).toEqual(["with `keyed: \"chat\"` a message's key is `<chat>:<id>`, its chat the message's own and holding no `:`: key `group:1:message-1` and chat `group:1` are not"]);
     expect(messagesFaults(statedOf<MessagesAdapter>({}, "images", { blobs: [HEX], sender: null }))).toEqual([`each of \`blobs\` is \`sha256:\` and 64 lower-case hex digits: \`${HEX}\` is none`]);
   });
+
+  it("holds a part's ask to the adapter's `asks` and a named party to a name", () => {
+    const voice = { what: "voice note", blob: BLOB, media_type: "audio/ogg", ask: "transcript" };
+    const photos: Partial<MessagesAdapter> = { asks: ["caption"] };
+    expect(messagesFaults(statedOf(photos, "message", { ...MESSAGE, parts: [voice] }, recordOf("message-1")))).toEqual(["`parts[0].ask` is one of the adapter's `asks`: `transcript` is none of `caption`"]);
+    expect(messagesFaults(statedOf({}, "message", { ...MESSAGE, parts: [voice] }, recordOf("message-1")))).toEqual([]);
+    const named = (from: object) => messagesFaults(statedOf({}, "message", { ...MESSAGE, from }, recordOf("message-1")));
+    expect(named({ id: "Person B", kind: "name" })).toEqual([]);
+    expect(named({ id: " ", kind: "name" })).toEqual(["a `name` party's id is the display name the network states: ` ` is none"]);
+  });
 });

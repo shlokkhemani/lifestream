@@ -1,11 +1,16 @@
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import type { DaySettings, HomeFolder, JsonObject, LevelName, PlaceholderTable, Wanted } from "@lifestreamprotocol/core";
-import type { Epoch, Ledger, NewOutbound, OutboundList, OutboundRow, Saved, TablePart } from "@lifestreamprotocol/model";
+import type {
+  Epoch, Ledger, NewOutbound, OutboundList, OutboundRow, Saved, StoredAccess, TablePart,
+  V2CommitInput, V2CommitResult, V2LoadedScope, V2LookupResult, V2PruneResult,
+} from "@lifestreamprotocol/model";
 import type { Begun, CallBegin, CallEnd, PersonWriting } from "./access-ledger.js";
 import { detachWorker, takeWorker, workerKey } from "./idle-workers.js";
 import { threadProgram } from "./programs.js";
 import { Refusal } from "./refusal.js";
-import type { FromWriter, ToWriter, Writing } from "./writer.js";
+import type { FromWriter, ToWriter, V2FinalizePlaceholders, V2FinalizeResult, Writing } from "./writer.js";
+
+export type { V2FinalizePlaceholders, V2FinalizeResult };
 
 const BOOT_DETACH_MS = 2_000;
 
@@ -23,6 +28,13 @@ export interface Writer {
   carried(record: { source: string; kind: string; key: string }, day: DaySettings): Promise<OutboundRow[]>;
   asked(item: { family: string; item: string }, day: DaySettings): Promise<OutboundRow[]>;
   row(seq: number, day: DaySettings): Promise<NonNullable<ReturnType<Ledger["outbound"]["row"]>> | null>;
+  v2Access(reader: string): Promise<{ moved: false } | { moved: true; access: StoredAccess | undefined }>;
+  v2LoadScope(scope: string): Promise<V2LoadedScope>;
+  v2LookupHandles(scope: string, handles: readonly string[]): Promise<V2LookupResult>;
+  v2LookupTargets(scope: string, targetKeys: readonly string[]): Promise<V2LookupResult>;
+  v2CommitHandles(input: V2CommitInput): Promise<V2CommitResult>;
+  v2Finalize(input: { commit: V2CommitInput; placeholders?: V2FinalizePlaceholders; outbound?: NewOutbound; end?: CallEnd }): Promise<V2FinalizeResult>;
+  v2PruneHandles(nowMs: number): Promise<V2PruneResult>;
   close(): Promise<void>;
 }
 
@@ -107,6 +119,13 @@ export function openWriter(folder: HomeFolder, machine: string, quiet: string, l
     carried: (record, day) => ask({ carried: { record, day } }),
     asked: (item, day) => ask({ asked: { item, day } }),
     row: (seq, day) => ask({ row: { seq, day } }),
+    v2Access: (reader) => ask({ v2Access: { reader } }),
+    v2LoadScope: (scope) => ask({ v2LoadScope: { scope } }),
+    v2LookupHandles: (scope, handles) => ask({ v2LookupHandles: { scope, handles } }),
+    v2LookupTargets: (scope, targetKeys) => ask({ v2LookupTargets: { scope, targetKeys } }),
+    v2CommitHandles: (input) => ask({ v2CommitHandles: input }),
+    v2Finalize: (input) => ask({ v2Finalize: input }),
+    v2PruneHandles: (nowMs) => ask({ v2PruneHandles: { nowMs } }),
     async close() {
       closed = true;
       const ending = worker;

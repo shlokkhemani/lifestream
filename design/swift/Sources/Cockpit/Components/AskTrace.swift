@@ -352,7 +352,7 @@ extension AskTrace {
         var lineStart = true
         func cut(_ end: Int, whole: Bool = false) {
             let slice = String(c[last..<end])
-            let cited = slice.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: /\[r\d+(?:\s*,\s*r\d+)*\][.,;:!?]*/) != nil
+            let cited = slice.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: /\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\][.,;:!?]*/) != nil
             let visible = whole || cited ? 0 : Self.visible(slice)
             cuts.append(Cut(end: end, size: cited ? 2 : Double(max(1, whole ? slice.count : visible)), visible: visible))
             last = end
@@ -437,7 +437,8 @@ extension AskTrace {
                 guard let close = c[(index + 1)...].firstIndex(of: "`") else { return final ? c.count : nil }
                 index = close + 1
             case "[":
-                if index > start, c[(index + 1)...].first == "r" { return index }
+                if index > start, index + 1 < c.count, "pcliwgr".contains(c[index + 1]),
+                   index + 2 == c.count || ("0"..."9").contains(c[index + 2]) { return index }
                 let lineEnd = c[index...].firstIndex(of: "\n") ?? c.count
                 guard let close = c[index..<lineEnd].firstIndex(of: "]") else {
                     if lineEnd == c.count, !final { return nil }
@@ -481,7 +482,7 @@ extension AskTrace {
 
     private static func visible(_ slice: String) -> Int {
         var words = slice
-        words.replace(/\[r\d+(?:\s*,\s*r\d+)*\]/, with: "")
+        words.replace(/\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\]/, with: "")
         words.replace(/\]\([^)]*\)/, with: "")
         words.replace(/\n[ \t]*(?:(?:#{1,6}|>|[-*+]|\d{1,9}[.)]) +)*/, with: "")
         return words.filter { !"*`[]\n".contains($0) }.count

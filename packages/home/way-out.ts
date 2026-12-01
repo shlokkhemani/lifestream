@@ -19,9 +19,9 @@ import type { Admission } from "./counting.js";
 import type { Step, Stepped } from "./reads.js";
 import { ROUND_WIDTH, SEARCH_LIMIT, type Copies, type MeaningLent, type Widened } from "./search-route.js";
 
-const WITHHELD_UNREAD = "This search is withheld: its words cannot be read for hidden details yet. Ask again in a few minutes.";
+export const WITHHELD_UNREAD = "This search is withheld: its words cannot be read for hidden details yet. Ask again in a few minutes.";
 
-const WITHHELD_TERMS = "This search is withheld: each word it must find could tell where a hidden detail is, so none was searched.";
+export const WITHHELD_TERMS = "This search is withheld: each word it must find could tell where a hidden detail is, so none was searched.";
 
 export const WITHHELD_COUNT_UNREAD = "This number is withheld: a value it reaches cannot be read for hidden details yet. Ask again in a few minutes.";
 
@@ -76,7 +76,7 @@ export interface Asked<P> {
 }
 
 export const GUESS = "qxzvjwkh";
-const guessOf = (n: number): string => `${GUESS}${String.fromCharCode(97 + (n % 26)).repeat(1 + Math.floor(n / 26))}`;
+export const guessOf = (n: number): string => `${GUESS}${String.fromCharCode(97 + (n % 26)).repeat(1 + Math.floor(n / 26))}`;
 
 function alone(restored: Restored): Mark | undefined {
   const mark = restored.marks[0];
@@ -141,7 +141,7 @@ export function besides(table: TableOf, current: PlaceholderTable): TableOf {
   };
 }
 
-function placedTerms(typed: string, part: PlaceholderTable, people: NameTable | undefined): { terms: Term[]; placed: (Placed | null)[]; parts: (Part[] | null)[]; written: string[] } {
+export function placedTerms(typed: string, part: PlaceholderTable, people: NameTable | undefined): { terms: Term[]; placed: (Placed | null)[]; parts: (Part[] | null)[]; written: string[] } {
   const spans = placeholderSpans(typed);
   let masked = typed;
   for (const span of spans) masked = `${masked.slice(0, span.start)}${"x".repeat(span.end - span.start)}${masked.slice(span.end)}`;
@@ -222,9 +222,9 @@ export interface Plain {
   words: readonly string[];
 }
 
-type Unsearched = "tells" | "unread" | null;
+export type Unsearched = "tells" | "unread" | null;
 
-async function unsearched(queries: readonly (readonly (readonly Plain[])[])[], said: (words: readonly string[]) => boolean, look: Hide): Promise<Unsearched[][] | { wait: string }> {
+export async function unsearched(queries: readonly (readonly (readonly Plain[])[])[], said: (words: readonly string[]) => boolean, look: Hide): Promise<Unsearched[][] | { wait: string }> {
   const texts = queries.map((terms) => terms.flat().map(({ text }) => text).join(" "));
   const asked = texts.flatMap((text, at) => (text.trim() === "" ? [] : [at]));
   const hidden: (string | null)[] = queries.map(() => null);
@@ -242,7 +242,7 @@ async function unsearched(queries: readonly (readonly (readonly Plain[])[])[], s
   }));
 }
 
-function guessedIn(query: Query, at: ReadonlySet<number>, guess: (value: string) => string): Query {
+export function guessedIn(query: Query, at: ReadonlySet<number>, guess: (value: string) => string): Query {
   return {
     terms: query.terms.map((term, i) => (at.has(i) ? { ...term, text: guess(query.written[i]!), quoted: false } : term)),
     placed: query.placed.map((each, i) => (at.has(i) ? null : each)),
@@ -252,7 +252,7 @@ function guessedIn(query: Query, at: ReadonlySet<number>, guess: (value: string)
   };
 }
 
-function queryOf(terms: readonly Term[], exact: (at: number) => boolean): string {
+export function queryOf(terms: readonly Term[], exact: (at: number) => boolean): string {
   return terms.map((term, at) => {
     const quoted = term.quoted || exact(at) || /\s/u.test(term.text);
     const said = `${term.negated ? "-" : ""}${quoted ? `"${term.text.replaceAll('"', " ")}"` : term.text}`;
@@ -260,7 +260,7 @@ function queryOf(terms: readonly Term[], exact: (at: number) => boolean): string
   }).join(" ");
 }
 
-function leftOut(query: Query, out: ReadonlySet<number>): Query | null {
+export function leftOut(query: Query, out: ReadonlySet<number>): Query | null {
   const kept: number[] = [];
   const terms: Term[] = [];
   let begins = false;
@@ -301,7 +301,7 @@ function stringsOf(args: Readonly<Record<string, unknown>>): string[] {
 
 type MatchRead = { term: MatchTerm; placed: Placed | null }[];
 
-function bracketed(value: unknown, table: PlaceholderTable): unknown {
+export function bracketed(value: unknown, table: PlaceholderTable): unknown {
   if (Array.isArray(value)) return value.map((each) => bracketed(each, table));
   if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, bracketed(each, table)]));
   if (typeof value !== "string") return value;
@@ -733,7 +733,7 @@ export interface Named {
 const PIECES: readonly Leaf[] = ["name", "free", "excerpt"];
 const isPiece = (value: unknown): value is Exclude<Said, string> => isRecord(value) && typeof value.text === "string" && (typeof value.who === "string" || Array.isArray(value.names));
 
-function unmarked(excerpt: string): string {
+export function unmarked(excerpt: string): string {
   return excerpt.replaceAll("«", "").replaceAll("»", "");
 }
 

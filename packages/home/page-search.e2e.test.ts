@@ -118,7 +118,7 @@ describe("The search page through the door", () => {
   const now = at("2026-10-05T06:00:00");
 
   const imported = (id: string) => readHome(root, (db) => db.prepare("SELECT state FROM deliveries WHERE id = ?").pluck().get(id)) === "imported";
-  const quietButSearch = () => readHome(root, (db) => db.prepare("SELECT count(*) FROM jobs WHERE state IN ('queued', 'running') AND NOT (kind = 'index' AND key = 'search')").pluck().get()) === 0;
+  const quietButSearch = () => readHome(root, (db) => db.prepare("SELECT count(*) FROM jobs WHERE state IN ('queued', 'running') AND NOT (kind = 'index' AND key IN ('search', 'search-v2'))").pluck().get()) === 0;
   const ran = () => readHome(root, (db) => db.prepare("SELECT count(*) FROM jobs WHERE state IN ('queued', 'running')").pluck().get()) === 0;
   const send = async (source: string, lines: object[]) => {
     const made = source === WHATSAPP;
@@ -149,7 +149,7 @@ describe("The search page through the door", () => {
   const median = (values: number[]) => [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)]!;
 
   beforeAll(async () => {
-    root = makeRoot("lifestream-page-search-", { sources: { [BOOK]: "people-rows", [PEOPLE]: "people-home" }, settings: { unit: UNIT, "day.zone": ZONE } });
+    root = makeRoot("lifestream-page-search-", { sources: { [BOOK]: "people-rows", [PEOPLE]: "people-home" }, settings: { unit: UNIT, "day.zone": ZONE, "search.retrieval": "v2" } });
     mintPrincipal(openHomeFolder(root), { unit: "reader-0001", scopes: ["read"], token: READER, now_ms: 0 });
     home = await startHome(root, { registry: REGISTRY, log: () => undefined });
     await askHome(testSocket(root), "pause", ["index:search", "--reason", "a test reads the page before search is built"]);

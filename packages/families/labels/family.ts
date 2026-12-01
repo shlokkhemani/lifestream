@@ -30,7 +30,9 @@ function labelsOver(settings: LabelsSettings, given: readonly Given<LabelsAdapte
   const networks = new Map(settings.messages.flatMap((each) => each.adapter.labels === undefined || each.adapter.label === undefined ? [] : [[each.product, each.adapter] as const]));
   const said = (source: SourceRow | undefined, kind: string, version: Version): Json | undefined => {
     const adapter = source === undefined ? undefined : networks.get(source.product);
-    return adapter?.labels?.kinds.includes(kind) === true ? (adapter.label!({ source: source!, version }) ?? null) as unknown as Json : undefined;
+    if (adapter?.labels?.kinds.includes(kind) !== true) return undefined;
+    const record = { source: source!, version };
+    return [adapter.label!(record) ?? null, adapter.chatShown?.(record) ?? null] as unknown as Json;
   };
   const read = new WeakMap<View, Map<string, Json>>();
   const contentsOf = (view: View): Map<string, Json> => {

@@ -1,8 +1,9 @@
 {
   "family": "notes",
   "key": {
-    "code": "3",
+    "code": "4",
     "adapters": {
+      "calls/test-calls": "1",
       "notes/apple-notes": "1",
       "notes/granola": "1"
     }

@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import HomeLink
@@ -99,12 +100,18 @@ actor WaitingPage {
     private let withdraw: @MainActor ([String]) -> Void
     private let now: () -> Date
     private let every: Duration
+    private let backgroundEvery: Duration
+    private let observeSleep: Bool
     var inFront: () -> Bool = { false }
     private var seen: Set<String> = []
     private var due: Set<String> = []
     private var answeredHere: Set<String> = []
     private var answers = 0
     private var looking: Task<Void, Never>?
+    private var sleepWait: Task<Void, Never>?
+    private var wakeContinuations: [CheckedContinuation<Void, Never>] = []
+    private var sleeping = false
+    private var sleepObservers: [NSObjectProtocol] = []
     private var notifying: Task<Void, Never>?
     private var notifyings = 0
     private var asksSeen: Set<String> = []
@@ -118,26 +125,48 @@ actor WaitingPage {
          withdraw: @escaping @MainActor ([String]) -> Void = {
              UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: $0)
          },
-         now: @escaping () -> Date = Date.init, every: Duration = .seconds(2)) {
+         now: @escaping () -> Date = Date.init, every: Duration = .seconds(2),
+         backgroundEvery: Duration? = nil, observeSleep: Bool = false) {
         self.door = door
         self.permit = permit
         self.deliver = deliver
         self.withdraw = withdraw
         self.now = now
         self.every = every
+        self.backgroundEvery = backgroundEvery ?? every
+        self.observeSleep = observeSleep
     }
 
     static func live(_ opened: @escaping @Sendable () throws -> HomeLink) -> AgentRequests {
-        AgentRequests(door: .live(opened))
+        AgentRequests(door: .live(opened), every: .seconds(2), backgroundEvery: .seconds(10), observeSleep: true)
     }
 
     func start() {
         guard looking == nil else { return }
-        let every = every
+        if observeSleep, sleepObservers.isEmpty {
+            let center = NSWorkspace.shared.notificationCenter
+            let sleepNames = [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification]
+            let wakeNames = [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification]
+            sleepObservers = sleepNames.map { name in
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.setSleeping(true) }
+                }
+            } + wakeNames.map { name in
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.setSleeping(false) }
+                }
+            }
+        }
         looking = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.look()
-                try? await Task.sleep(for: every)
+                guard let self else { return }
+                if self.sleeping {
+                    await self.waitForWake()
+                    continue
+                }
+                await self.look()
+                let interval = self.inFront() || !self.waiting.isEmpty || !self.asks.isEmpty ? self.every : self.backgroundEvery
+                await self.pause(interval)
             }
         }
     }
@@ -145,6 +174,52 @@ actor WaitingPage {
     func stop() {
         looking?.cancel()
         looking = nil
+        sleepWait?.cancel()
+        sleepWait = nil
+        resumeWakers()
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in sleepObservers { center.removeObserver(observer) }
+        sleepObservers = []
+    }
+
+    func setSleeping(_ value: Bool) {
+        guard sleeping != value else { return }
+        sleeping = value
+        if !value {
+            resumeWakers()
+            sleepWait?.cancel()
+        }
+    }
+
+    func nudge() {
+        sleepWait?.cancel()
+    }
+
+    private func waitForWake() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                guard sleeping, !Task.isCancelled else {
+                    continuation.resume()
+                    return
+                }
+                wakeContinuations.append(continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resumeWakers() }
+        }
+    }
+
+    private func resumeWakers() {
+        let pending = wakeContinuations
+        wakeContinuations = []
+        for continuation in pending { continuation.resume() }
+    }
+
+    private func pause(_ interval: Duration) async {
+        let wait = Task<Void, Never> { _ = try? await Task.sleep(for: interval) }
+        sleepWait = wait
+        await wait.value
+        if sleepWait == wait { sleepWait = nil }
     }
 
     func look() async {

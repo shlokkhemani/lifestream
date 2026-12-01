@@ -2,12 +2,16 @@ import type { DaySettings, Handle, Json, MessagesAdapter, PersonRecord, SourceRo
 import { handleId } from "@lifestreamprotocol/core";
 import { describe, expect, it } from "vitest";
 import type { Given, ProviderLabel } from "../family.js";
-import { chatName, nameId } from "../shared/cast.js";
-import { buildLabels, labelTable, ownCountry, ownHandles, personHandles, resolvedName } from "../shared/labels.js";
+import { tableUnits } from "../days.js";
+import { chatName, nameId, partyNamed } from "../shared/cast.js";
+import { buildLabels, labelsFrom, labelTable, ownCountry, ownHandles, personHandles, resolvedName } from "../shared/labels.js";
 import type { RecordState } from "../shared/people.js";
+import { dayInput, type Content } from "../test/day-input.js";
+import { TestHome } from "../test/drive.js";
 import { FED } from "../test/fed.js";
 import { messagesFamily, type ChatDay } from "./family.js";
-import { networksOf } from "./networks.js";
+import { namedParty, networksOf, type Naming } from "./networks.js";
+import type { Fact } from "./read.js";
 import { chatDayPart, peopleOf, spelledId, type GroupSettings } from "./people.js";
 
 const DAY: DaySettings = { zone: "UTC", day_start_hour: 0 };
@@ -60,13 +64,14 @@ function labels() {
 
 function people() {
   const built = labels();
+  const part = (content: Json) => chatDayPart(content, DAY, NETWORKS, built);
   return peopleOf({
     networks: NETWORKS, mail: [], labels: built, cards: [], records: [PERSON_A], providers: new Map(built.table.providers), country: null, own: [],
     faces: null, photos: [], details: [], day: DAY, groups: { words: new Map(), rules: RULES },
     chats: [
-      chatDayPart(chatDay("net-a", "123456789", ["123456789", "me", "123456789"]), DAY, NETWORKS),
-      chatDayPart(chatDay("net-a", "room-1", ["me", "user-a1"]), DAY, NETWORKS),
-      chatDayPart(chatDay("net-b", "room-1", ["me", "user-b1"]), DAY, NETWORKS),
+      part(chatDay("net-a", "123456789", ["123456789", "me", "123456789"])),
+      part(chatDay("net-a", "room-1", ["me", "user-a1"])),
+      part(chatDay("net-b", "room-1", ["me", "user-b1"])),
     ],
   });
 }
@@ -189,10 +194,182 @@ describe("a network of numeric user ids, through search, the owner's handles and
   it("N7: a network's party asked by its handle's id is served the name its day's line prints", () => {
     const built = labels();
     for (const id of ["123456789", "user-a1", "unknown-c1"]) {
-      const line = nameId(id, built, "network", "net-a");
+      const line = partyNamed(NETWORKS, "net-a", { id, kind: "network" }, built);
       expect(resolvedName(`net-a:${id}`, built, NETWORKS)).toEqual([`net-a:${id}`, line.name, line.by, line.person]);
     }
     expect(resolvedName("net-a:123456789", built, NETWORKS)).toEqual(["net-a:123456789", "Push Name B", "push-name", null]);
+    expect(resolvedName("net-a:unknown-c1", built, NETWORKS)).toEqual(["net-a:unknown-c1", "unknown unknown-c1", "none", null]);
+    expect(chatName(NETWORKS, "net-a", "unknown-c1", built)).toEqual({ text: "unknown unknown-c1", names: [] });
     expect(resolvedName("net-z:123456789", built, NETWORKS)[1]).toBe("net-z:123456789");
+  });
+});
+
+const NAMED_PRODUCT = "net-m";
+const META: Given<MessagesAdapter> = {
+  product: NAMED_PRODUCT, name: "Example net-m", vendor: "example", type: "messages",
+  adapter: {
+    version: "1", kinds: ["msg"], owner: "account", asks: ["caption"], senders: "name",
+    message: ({ version }) => {
+      const { thread, sender, text } = version.content as { thread: string; sender: string; text: string };
+      return { chat: thread, from: { id: sender, kind: "name" }, text, parts: [], forwarded: false, edited: false, withdrawn: false, reply_to: null };
+    },
+    group: (chat) => chat.startsWith("g"),
+    members: (chat) => chat.startsWith("g") ? [] : [{ id: `thread-${chat}`, kind: "network" }],
+    chatShown: ({ version }) => {
+      if (version.kind !== "chat") return null;
+      const { chat, participants } = version.content as { chat: string; participants: string[] };
+      return [chat, participants.length === 2 ? chat : `g${chat}`];
+    },
+    unknown: () => "Example chat",
+    labels: { kinds: ["chat", "profile"] },
+    label: ({ version }) => {
+      const content = version.content as { chat?: string; title?: string; names?: string[]; participants?: string[] };
+      if (version.kind === "profile") return { names: [], owner: content.names ?? [] };
+      if (content.participants!.length !== 2) return { names: [[`g${content.chat}`, content.title!]] };
+      const owner = content.participants!.filter((name) => name !== content.title);
+      return { names: [[`thread-${content.chat}`, content.title!]], ...(owner.length === 1 ? { owner } : {}) };
+    },
+  },
+};
+const NAMED = networksOf([META]);
+const PARTNER = { id: "thread-7", kind: "network" };
+const ME = { id: "me", kind: "me" };
+const BOTH = ["Person B", "Owner A"];
+const THREE = ["Owner A", "Person B", "Person C"];
+const said = (from: string) => ({ from: { id: from, kind: "name" as const } });
+const naming = (owner: string[], title: string | null) => (): Naming => ({ owner, title });
+
+describe("a network that names its senders by display name", () => {
+  it("M1: a named sender is the chat's member, the owner or no one, by the rules in their order", () => {
+    const party = (chat: string, from: ReturnType<typeof said>, names: () => Naming) => namedParty(NAMED, NAMED_PRODUCT, chat, from, names);
+    expect(party("7", said("Person B"), naming([], "Person B"))).toEqual(PARTNER);
+    expect(party("7", said("Owner A"), naming(["Owner A"], "Person B"))).toEqual(ME);
+    expect(party("7", said("Owner Before"), naming(["Owner Before"], "Person B"))).toEqual(ME);
+    expect(party("7", said("Person B Before"), naming([], "Person B"))).toEqual(PARTNER);
+    expect(party("7", said("Same Name"), naming(["Same Name"], "Same Name"))).toEqual(PARTNER);
+    expect(party("7", said("Owner A"), naming([], null))).toEqual(PARTNER);
+    expect(party("g9", said("Owner A"), naming(["Owner A"], null))).toEqual(ME);
+    expect(party("g9", said("Person C"), naming(["Owner A"], null))).toEqual({ id: "Person C", kind: "name" });
+    expect(party("g9", said(" Owner A\u0301 "), naming(["Owner \u00c1"], null))).toEqual(ME);
+    const phone = { from: { id: "+15550000001", kind: "phone" as const } };
+    expect(namedParty(NAMED, NAMED_PRODUCT, "7", phone, () => { throw new Error("a party of an id reads no labels"); })).toBe(phone.from);
+  });
+
+  const family = messagesFamily({ books: [] })([META]);
+  const DAY_ID = "2026-10-02";
+  const fact = (key: string, sender: string, text: string, minute: number): Fact => ({
+    source: "net-m:owner-a:export", key, at: AT + minute * 60_000, from: { id: sender, kind: "name" }, text,
+  });
+  const chat = (chatId: string, facts: Fact[]): Content => {
+    const content: ChatDay = { network: NAMED_PRODUCT, chat: chatId, day: DAY_ID, messages: facts };
+    return { unit: `${DAY_ID}:${NAMED_PRODUCT}:${chatId}`, content, start_ms: facts[0]!.at, end_ms: facts.at(-1)!.at };
+  };
+  const CONTENTS = [
+    chat("7", [fact("7:1", "Person B", "synthetic hello", 0), fact("7:2", "Owner A", "synthetic answer", 1)]),
+    chat("9", [fact("9:1", "Owner A", "synthetic group words", 2), fact("9:2", "Person C", "synthetic member words", 3)]),
+  ];
+  const GROUP_SHOWN = new Map([["9", "g9"]]);
+  const render = (owners: readonly (readonly [string, readonly string[]])[], shown: ReadonlyMap<string, string> = GROUP_SHOWN) => {
+    const built = buildLabels({ people: [], places: [], networks: NAMED, providers: [[NAMED_PRODUCT, new Map([["thread-7", { name: "Person B" }]])]], owners, chats: [[NAMED_PRODUCT, shown]] });
+    const asked = new Set<string>();
+    const units = tableUnits(built);
+    const labels = labelsFrom((unit) => {
+      asked.add(unit);
+      return units(unit);
+    }, DAY);
+    const projection = family.day({ ...dayInput(family, DAY_ID, CONTENTS, DAY), labels });
+    return { lines: projection.lines.map((line) => line.text), facts: projection.facts.map((each) => [each.from.record?.key, each.keys.direction, each.who]), asked };
+  };
+
+  it("M2: the day reads the owner's names from `owner:<network>`, and renders again when they land", () => {
+    const before = render([]);
+    expect(before.lines).toEqual(["Person B: synthetic hello", "Person B: synthetic answer", "Owner A: synthetic group words", "Person C: synthetic member words"]);
+    expect(before.asked.has("owner:net-m")).toBe(true);
+    expect(before.facts).toEqual([
+      ["7:1", "received", [{ handle: "net-m:thread-7", role: "sender" }]],
+      ["7:2", "received", [{ handle: "net-m:thread-7", role: "sender" }]],
+      ["9:1", "received", []],
+      ["9:2", "received", []],
+    ]);
+    const after = render([[NAMED_PRODUCT, ["Owner A"]]]);
+    expect(after.lines).toEqual(["Person B: synthetic hello", "the user: synthetic answer", "the user: synthetic group words", "Person C: synthetic member words"]);
+    expect(after.facts[1]).toEqual(["7:2", "sent", [{ handle: "net-m:thread-7", role: "receiver" }]]);
+    expect(after.facts[2]).toEqual(["9:1", "sent", []]);
+    expect(buildLabels({ people: [], places: [], owners: [[NAMED_PRODUCT, ["Owner A"]]] }).contents.get("owner:net-m")).toEqual({ owner: ["Owner A"] });
+  });
+
+  it("M2b: a chat's shape is the one `chat:<network>:<chat>` states, read only for a network that states shapes", () => {
+    const owned = [[NAMED_PRODUCT, ["Owner A"]]] as const;
+    const shaped = render(owned);
+    expect([...shaped.asked].filter((unit) => unit.startsWith("chat:")).sort()).toEqual(["chat:net-m:7", "chat:net-m:9"]);
+    expect(shaped.facts[3]).toEqual(["9:2", "received", []]);
+    const unshaped = render(owned, new Map());
+    expect(unshaped.lines[3]).toBe("Example chat: synthetic member words");
+    expect(unshaped.facts[3]).toEqual(["9:2", "received", [{ handle: "net-m:thread-9", role: "sender" }]]);
+    const contents = buildLabels({ people: [], places: [], networks: NAMED, chats: [[NAMED_PRODUCT, new Map([["7", "7"], ["9", "g9"]])]] }).contents;
+    expect([contents.get("chat:net-m:9"), contents.get("chat:net-m:g9"), contents.has("chat:net-m:7")]).toEqual([{ shown: "g9" }, { spelled: ["9"] }, false]);
+    const numeric = messagesFamily({ books: [] })([NUMERIC]);
+    const plain: ChatDay = { network: "net-c", chat: "15550000001", day: DAY_ID, messages: [{ source: "net-c:owner-a:export", key: "c:1", at: AT, from: { id: "15550000001", kind: "network" }, text: "synthetic plain words" }] };
+    const asked = new Set<string>();
+    const projection = numeric.day({ ...dayInput(numeric, DAY_ID, [{ unit: `${DAY_ID}:net-c:15550000001`, content: plain, start_ms: AT, end_ms: AT }], DAY), labels: labelsFrom((unit) => {
+      asked.add(unit);
+      return undefined;
+    }, DAY) });
+    expect(projection.lines).toHaveLength(1);
+    expect([...asked].filter((unit) => unit.startsWith("chat:"))).toEqual([]);
+  });
+
+  it("M3: search reads `from` by the owner's names as they stand, and a profile landing later moves the network's messages, a label stating no owner or the same owner names nothing", () => {
+    const home = new TestHome("families-named-network-");
+    try {
+      const SOURCE = "net-m:owner-a:export";
+      const time = { start_ms: AT, precision: "ms" as const };
+      home.land(SOURCE, 1_000, [
+        { kind: "chat", key: "7", content: { chat: "7", title: "Person B", participants: BOTH } },
+        { kind: "chat", key: "9", content: { chat: "9", title: "Synthetic Group", participants: THREE } },
+        { kind: "msg", key: "7:1", content: { thread: "7", sender: "Owner A", text: "synthetic sent words" }, time },
+        { kind: "msg", key: "9:1", content: { thread: "9", sender: "Owner A", text: "synthetic group words" }, time },
+      ]);
+      const reads = () => home.read((view) => ["7:1", "9:1"].map((key) => {
+        const record = { source: SOURCE, kind: "msg", key };
+        return family.read!.of(record, view.version(view.head(record)!.version), undefined as never, view);
+      }));
+      expect(reads()).toEqual([
+        { text: "synthetic sent words", from: null, to: ["net-m:thread-7"] },
+        { text: "synthetic group words", from: null },
+      ]);
+      const follow = family.text!.follows![0]!;
+      expect([follow.sources, follow.kinds]).toEqual([{ product: [NAMED_PRODUCT] }, ["chat", "profile"]]);
+      const moved = (kind: string, key: string) => home.read((view) => {
+        const record = { source: SOURCE, kind, key };
+        return follow.moved([{ record, after: view.version(view.head(record)!.version) }], view).map((each) => each.key).sort();
+      });
+      expect(moved("chat", "7")).toEqual(["7:1", "9:1"]);
+      expect(moved("chat", "9")).toEqual(["9:1"]);
+      home.land(SOURCE, 1_500, [{ kind: "chat", key: "8", content: { chat: "8", title: "Person C", participants: ["Person C", "Owner A"] } }]);
+      expect(moved("chat", "8")).toEqual([]);
+      home.land(SOURCE, 2_000, [{ kind: "profile", key: "owner-a", content: { names: ["Owner A"] } }]);
+      expect(moved("profile", "owner-a")).toEqual([]);
+      const profile = { source: SOURCE, kind: "profile", key: "owner-a" };
+      const edited = (content: { names: string[]; bio: string }, at: number) => {
+        const before = home.read((view) => view.version(view.head(profile)!.version));
+        home.land(SOURCE, at, [{ kind: "profile", key: "owner-a", content }]);
+        return home.read((view) => follow.moved([{ record: profile, before, after: view.version(view.head(profile)!.version) }], view).map((each) => each.key).sort());
+      };
+      expect(edited({ names: [" Owner A"], bio: "a synthetic new bio" }, 3_000)).toEqual([]);
+      expect(edited({ names: ["Owner A", "Owner Later"], bio: "a synthetic new bio" }, 4_000)).toEqual(["7:1", "9:1"]);
+      const group = { source: SOURCE, kind: "chat", key: "9" };
+      const wider = home.read((view) => view.version(view.head(group)!.version));
+      home.land(SOURCE, 5_000, [{ kind: "chat", key: "9", content: { chat: "9", title: "Synthetic Group", participants: ["Owner A", "Person B"] } }]);
+      expect(home.read((view) => follow.moved([{ record: group, before: wider, after: view.version(view.head(group)!.version) }], view).map((each) => each.key))).toEqual(["9:1"]);
+      expect(reads()[1]).toEqual({ text: "synthetic group words", from: null, to: ["net-m:thread-9"] });
+    } finally {
+      home.close();
+    }
+  });
+
+  it("M4: the family asks a network's work only of a network whose adapter states that ask", () => {
+    const both = messagesFamily({ books: [] })([META, NUMERIC]);
+    expect(both.works).toEqual({ photos: { product: ["net-c", NAMED_PRODUCT] }, voice: { product: ["net-c"] } });
   });
 });

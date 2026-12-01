@@ -610,7 +610,7 @@ describe("the streams report", () => {
         { id: "file-01", state: "waiting", words: "Waiting", line: "plug in your Mac" },
         { id: "file-02", state: "sending", words: "Sending", line: `250\u00a0MB of 1.0\u00a0GB` },
         { id: "file-03", state: "sent", words: "Imported" },
-        { id: "file-04", state: "refused", words: "This isn’t a Google Takeout", line: "Choose the zip Google emailed you" },
+        { id: "file-04", state: "refused", words: "This file isn’t for Google Takeout", line: "Choose the zip Google emailed you" },
         { id: "file-05", state: "missing", words: "Can't find it", line: "Choose it again" },
       ],
       held: [{ id: STOPPED, health: { state: "broken", reason: "import", words: "Couldn’t import YouTube" } }, {
@@ -1699,9 +1699,10 @@ describe("the streams report", () => {
       hidden: release.filter((each) => each.hidden === true).map((each) => each.id), groups, needs: needIds(report.needs), control: needIds(control.needs),
       paused: pausedOf(report), controlPaused: pausedOf(control),
     };
-    expect(release.filter((each) => each.hidden === true).map((each) => each.id).sort()).toEqual(["coast", "energy", "facebook", "instagram", "x"]);
-    expect(report.connectors.filter((each) => ["coast", "energy", "facebook", "instagram", "x"].includes(each.id))).toEqual([]);
-    expect(control.connectors.map((each) => each.id)).toEqual(expect.arrayContaining(["coast", "energy", "facebook", "instagram", "x"]));
+    expect(release.filter((each) => each.hidden === true).map((each) => each.id).sort()).toEqual(["coast", "energy", "facebook"]);
+    expect(report.connectors.filter((each) => ["coast", "energy", "facebook"].includes(each.id))).toEqual([]);
+    expect(report.connectors.map((each) => each.id)).toEqual(expect.arrayContaining(["instagram", "threads", "x"]));
+    expect(control.connectors.map((each) => each.id)).toEqual(expect.arrayContaining(["coast", "energy", "facebook", "instagram", "threads", "x"]));
     expect(needIds(control.needs)).toContain(`job:import:${COAST}`);
     expect(report.needs.filter((need) => need.connector === "coast")).toEqual([]);
     expect([pausedOf(control), pausedOf(report)]).toEqual([["pause:coast"], []]);

@@ -74,6 +74,31 @@ export {
 } from "./ledger.js";
 export { LIST_ROWS, OUTBOUND_WHAT, type NewOutbound, type OutboundAbout, type OutboundList, type OutboundLog, type OutboundRef, type OutboundRow, type OutboundTotal, type OutboundWhat, type SentTo } from "./outbound.js";
 export { READER_SCOPES, type Epoch, type PlaceholderTables, type Saved, type TablePart } from "./placeholders.js";
+export {
+  CHAT_RETENTION_MS,
+  emptyV2Counters,
+  GRANT_RETENTION_MS,
+  V2_HANDLE_PREFIXES,
+  v2HandlesOver,
+  type NewV2HandleEntry,
+  type V2CommitInput,
+  type V2CommitResult,
+  type V2EpisodeHandleMeta,
+  type V2GroupHandleMeta,
+  type V2HandleEntry,
+  type V2HandleMeta,
+  type V2HandlePrefix,
+  type V2HandlesStore,
+  type V2ItemHandleMeta,
+  type V2LoadedScope,
+  type V2LookupResult,
+  type V2OpensDay,
+  type V2PersonHandleMeta,
+  type V2PlaceHandleMeta,
+  type V2PruneResult,
+  type V2ScopeCounters,
+  type V2ThreadHandleMeta,
+} from "./v2-handles.js";
 export { type Made, type NewSentCopy, type SentCopies, type SentCopy, type SentPicture } from "./sent.js";
 export { OWN_BLOCKS, readModelSettings, type ModelSettings, type TransportSettings } from "./settings.js";
 export {

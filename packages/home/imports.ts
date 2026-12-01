@@ -212,7 +212,7 @@ function answeredFor(meta: Meta, kind: string, delivery: string, stamp: string |
 
 export async function lookImport(
   kind: ImportKind, delivery: Delivery, files: BlobReader, meta: Meta, kept: KeptListing | null,
-  options: { present: (path: string) => boolean; progress?: (listed: number) => void },
+  options: { offered: readonly ImportKind[]; present: (path: string) => boolean; progress?: (listed: number) => void },
 ): Promise<Looked> {
   const own = importFiles(delivery.files);
   const byPath = new Map(own.map((file) => [file.path, file.at] as const));
@@ -223,7 +223,12 @@ export async function lookImport(
     ...(options.progress === undefined ? {} : { progress: options.progress }),
     look: async (members: readonly Member[]) => {
       const whole = (refused: string) => ({ refused, named: [] as string[], stamp: null, account: null, time_ms: null, anchor: null, contradicted: null, checked: null, device: null });
-      if (declared.leftOnly(kind, members.map((member) => member.name))) return whole(NOTHING_READ);
+      const names = members.map((member) => member.name);
+      const elsewhere = declared.handedElsewhere(kind, options.offered, names);
+      if (elsewhere !== null) return whole(elsewhere);
+      const wrong = declared.wrongDownload(kind, names);
+      if (wrong !== null) return whole(wrong);
+      if (declared.leftOnly(kind, names)) return whole(NOTHING_READ);
       const resolved = await kind.resolve(members);
       if ("refused" in resolved) return whole(resolved.refused);
       const named = [...new Set(resolved.products.flatMap((product) => product.named))].sort();
@@ -252,9 +257,11 @@ const ownExport = (kind: ImportKind): boolean => !declared.IMPORTS.some((each) =
 
 const NOTHING_READ = "Nothing Lifestream reads yet";
 
+export const notForKind = (kind: Pick<ImportKind, "name">): string => `This file isn’t for ${kind.name}`;
+
 function routedNone(kind: ImportKind, listing: Listing): string | null {
   if (listing.routes.length > 0) return null;
-  if (ownExport(kind)) return `This isn't a ${kind.name}`;
+  if (ownExport(kind)) return notForKind(kind);
   return listing.files.length > 0 && listing.files.every((file) => file.refused !== undefined) ? "Didn't open · Download it again" : NOTHING_READ;
 }
 

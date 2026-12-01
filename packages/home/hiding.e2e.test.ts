@@ -16,8 +16,11 @@ import { peopleFileOf } from "./people.js";
 import { PEOPLE, writePrepared } from "./prepared.js";
 import { authenticate, mintPrincipal, readPrincipals, turnPasses, writePrincipals, type HiddenReader } from "./principals.js";
 import { checkoutProgram } from "./programs.js";
+import { makeRef } from "./refs.js";
 import { Refusal, RETRY_SOON_S } from "./refusal.js";
+import { citation as citationShape } from "./search-contract.js";
 import { SearchIndex, searchFileOf, type RecordEntry } from "./search-index.js";
+import { encodeGroupRowRef } from "./v2/handles.js";
 import { openWriter, type Writer } from "./writers.js";
 import { editSettings } from "./test/folder.js";
 import { fullAccess } from "./access.js";
@@ -1225,5 +1228,252 @@ describe("the door's hiding, through the real door on the fake runner", () => {
     await until("the runner runs a find it never answers", async () => (await drive.list()).some((runner) => runner.running.length > 0));
     expect((await ask("GET", "/v1/status", reader)).status).toBe(200);
     for (const each of await Promise.all(waiting)) expect(each).toMatchObject({ status: 503, body: { code: "HIDE_NOT_READY", message: expect.stringMatching(/^Marking your record: 0 of \d passages$/u) } });
+  });
+
+  it("resolves direct v2 handle citations [i1, w1, g0, p1, c1, l1] through POST /v1/restore-details and wipes them on erase", async () => {
+    const home = makeHome({ reader: { scopes: ["read"] } }, roots);
+    makeHomeDb(join(home.root, "home.db")).close();
+    mkdirSync(join(home.root, "replies"), { recursive: true });
+    openLedger(openHomeFolder(home.root), { mode: "migrate" }).close();
+    const dir = mkdtempSync(join(tmpdir(), "hiding-v2-cite-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const at = machine({ env: { LIFESTREAM_MACHINE_DIR: dir } });
+    const door = await serveDoor(home.root, { port: 0, max_bundle_bytes: 1 << 20 }, {
+      log: () => undefined,
+      machine: at,
+      hiding: { pictures, boundMs: 3_000 },
+    });
+    onTestFinished(() => door.close());
+    const url = `http://127.0.0.1:${door.port}`;
+    const reader = home.tokens.reader!;
+
+    const itemRecord = { source: "whatsapp:15550000001:iphone-0001", kind: "msg", key: "m-1" };
+    const itemRef = makeRef("record", itemRecord);
+    const groupRowRef = encodeGroupRowRef({ collection: "payments", n: 7 });
+    const scope = "chat:v2-cite";
+    const open = openLedger(openHomeFolder(home.root), { mode: "write" });
+    try {
+      const committed = open.v2Handles.commitBatch({
+        scope,
+        readEpoch: 0,
+        nowMs: NOW_MS,
+        nextCounters: { p: 2, c: 2, l: 2, i: 2, w: 2, g: 1 },
+        entries: [
+          {
+            handle: "i1",
+            prefix: "i",
+            target_key: "rec:whatsapp:m-1",
+            meta: {
+              kind: "item",
+              title: "Dinner at 8",
+              family: "messages",
+              record: itemRecord,
+              day: "2026-09-08",
+              at_ms: NOW_MS,
+              chat_key: "whatsapp:alex-dm",
+              opens: { page: "days", day: "2026-09-08" },
+            },
+          },
+          {
+            handle: "w1",
+            prefix: "w",
+            target_key: "episode:ep-1",
+            meta: {
+              kind: "episode",
+              episode_id: "ep-1",
+              machine: "macbook-pro-0001",
+              day: "2026-09-08",
+              app: "Arc",
+              site: "example.com",
+              title: "Itinerary",
+              start_ms: NOW_MS - 60_000,
+              end_ms: NOW_MS,
+              matched_at_ms: NOW_MS - 30_000,
+            },
+          },
+          {
+            handle: "g0",
+            prefix: "g",
+            target_key: `group:${groupRowRef}`,
+            meta: {
+              kind: "group",
+              title: "payments total (INR)",
+              row_ref: groupRowRef,
+              collection: "payments",
+            },
+          },
+          {
+            handle: "p1",
+            prefix: "p",
+            target_key: "person:alex-rivera",
+            meta: {
+              kind: "person",
+              entity_id: "person:alex-rivera",
+              title: "Alex Rivera",
+            },
+          },
+          {
+            handle: "c1",
+            prefix: "c",
+            target_key: "thread:whatsapp:alex-dm",
+            meta: {
+              kind: "thread",
+              thread_key: "whatsapp:alex-dm",
+              title: "Alex Rivera",
+              family: "messages",
+              source: "whatsapp",
+              opens: { page: "days", day: "2026-09-08" },
+            },
+          },
+          {
+            handle: "l1",
+            prefix: "l",
+            target_key: "place:office",
+            meta: {
+              kind: "place",
+              place_id: "place:office",
+              title: "Office",
+            },
+          },
+        ],
+      });
+      expect("committed" in committed).toBe(true);
+    } finally {
+      open.close();
+    }
+
+    const restore = async (text: string) => {
+      const response = await fetch(`${url}/v1/restore-details`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${reader}`, "content-type": "application/json" },
+        body: JSON.stringify({ table: scope, text }),
+      });
+      return { status: response.status, body: await response.json() as Record<string, any> };
+    };
+
+    const first = await restore("Confirmed [i1, w1, g0, p1, c1, l1] and [i1] again.");
+    expect(first.status).toBe(200);
+    expect(first.body.text).toBe("Confirmed [i1, w1, g0, p1, c1, l1] and [i1] again.");
+    expect(first.body.refs.map((each: { handle: string }) => each.handle)).toEqual(["i1", "w1", "g0", "p1", "c1", "l1"]);
+    const expectedPersonRef = makeRef("person", { handle: "person:alex-rivera" });
+    const expectedPlaceRef = makeRef("place", { id: "office" });
+    expect(first.body.refs[0]).toEqual({ handle: "i1", ref: itemRef });
+    expect(first.body.refs[2]).toEqual({ handle: "g0", ref: groupRowRef });
+    expect(first.body.refs[3]).toEqual({ handle: "p1", ref: expectedPersonRef });
+    expect(first.body.refs[4]).toEqual({ handle: "c1", ref: makeRef("chat", { key: "whatsapp:alex-dm" }) });
+    expect(first.body.refs[5]).toEqual({ handle: "l1", ref: expectedPlaceRef });
+    for (const handle of ["i1", "w1", "g0", "p1", "c1", "l1"]) {
+      expect(() => citationShape.parse(first.body.citations[handle])).not.toThrow();
+    }
+    expect(first.body.citations.g0).toEqual({
+      ref: groupRowRef,
+      kind: "row",
+      asked: "payments total (INR)",
+      n: 7,
+      opens: { page: "read" },
+    });
+    expect(first.body.citations.w1).toMatchObject({ kind: "window", day: "2026-09-08", app: "Arc", title: "Itinerary" });
+    expect(first.body.citations.p1).toEqual({ ref: expectedPersonRef, kind: "person", name: "Alex Rivera", opens: { page: "people", id: "person:alex-rivera" } });
+    expect(first.body.citations.c1).toEqual({ ref: makeRef("chat", { key: "whatsapp:alex-dm" }), kind: "chat", name: "Alex Rivera", opens: { page: "days", day: "2026-09-08" } });
+    expect(first.body.citations.l1).toEqual({ ref: expectedPlaceRef, kind: "place", name: "Office", opens: { page: "places", id: "office" } });
+
+    const erasing = openLedger(openHomeFolder(home.root), { mode: "write" });
+    try {
+      erasing.placeholders.beginErasure();
+      erasing.forget([]);
+      erasing.placeholders.endErasure();
+    } finally {
+      erasing.close();
+    }
+
+    const afterErase = await restore("Confirmed [i1, w1, g0, p1, c1, l1].");
+    expect(afterErase.status).toBe(200);
+    expect(afterErase.body.epoch).toBe(2);
+    expect(afterErase.body.refs).toEqual([]);
+    expect(afterErase.body.citations).toEqual({});
+  });
+
+  it("merges mixed v1 and v2 citations in citation order, batches describe() once, and retries when v2LookupHandles observes a moved epoch", async () => {
+    let staleOnce = true;
+    const v1Person = "person.WyJwZXJzb24iLCJwaG9uZTorMTU1NTAwMDAwMDEiXQ";
+    const v2Record = { source: "notes:local:mac", kind: "note", key: "n-mix" };
+    const v2RecordRef = makeRef("record", v2Record);
+    const describeCalls: string[][] = [];
+    const { hiding, ledger } = inProcess({
+      route: linesOf([v1Person]),
+      describe: async (refs) => {
+        describeCalls.push([...refs]);
+        return {
+          described: refs.map((ref) =>
+            ref === v2RecordRef
+              ? ({ ref, kind: "record" as const, day: "2026-09-08", title: "Mixed Note", opens: { page: "days" as const, day: "2026-09-08" } })
+              : ({ ref, kind: "person" as const, name: `Name of ${ref}`, opens: { page: "people" as const, id: ref } }),
+          ),
+        };
+      },
+      wrap: (real) => ({
+        ...real,
+        v2LookupHandles: async (scope, handles) => {
+          const result = await real.v2LookupHandles(scope, handles);
+          if (staleOnce) {
+            staleOnce = false;
+            return { ...result, epoch: result.epoch + 1 };
+          }
+          return result;
+        },
+      }),
+    });
+
+    await readSpan(hiding);
+    const open = ledger();
+    try {
+      open.v2Handles.commitBatch({
+        scope: "chat:c1",
+        readEpoch: 0,
+        nowMs: NOW_MS,
+        nextCounters: { p: 2, c: 1, l: 1, i: 2, w: 2, g: 1 },
+        entries: [
+          {
+            handle: "w1",
+            prefix: "w",
+            target_key: "episode:ep-mix",
+            meta: {
+              kind: "episode",
+              episode_id: "ep-mix",
+              machine: "macbook-pro-0001",
+              day: "2026-09-08",
+              app: "Arc",
+              title: "Mixed Cite",
+              start_ms: NOW_MS,
+              end_ms: NOW_MS + 60_000,
+            },
+          },
+          {
+            handle: "i1",
+            prefix: "i",
+            target_key: "rec:notes:n-mix",
+            meta: {
+              kind: "item",
+              title: "Mixed Note",
+              family: "notes",
+              record: v2Record,
+              day: "2026-09-08",
+            },
+          },
+        ],
+      });
+    } finally {
+      open.close();
+    }
+
+    const restored = await hiding.restore(CHAT, { table: "chat:c1", text: "Mixed [w1, r1, i1] order." });
+    expect(staleOnce).toBe(false);
+    expect(describeCalls).toEqual([[v1Person, v2RecordRef]]);
+    expect((restored.refs as { handle: string }[]).map((each) => each.handle)).toEqual(["w1", "r1", "i1"]);
+    expect(restored.citations).toMatchObject({
+      w1: { kind: "window", app: "Arc", title: "Mixed Cite" },
+      r1: { ref: v1Person, kind: "person" },
+      i1: { ref: v2RecordRef, kind: "record", title: "Mixed Note" },
+    });
   });
 });

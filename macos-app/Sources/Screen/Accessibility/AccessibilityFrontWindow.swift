@@ -6,11 +6,12 @@ enum FrontWindowReading: Equatable, Sendable {
     case window(UInt32)
     case unstated(FrontWindowCause)
 
-    func stated(in windows: [CaptureWindow], application pid: Int32) -> CaptureFrontWindow {
+    func stated(in windows: [CaptureWindow], application pid: Int32,
+                unlisted: (UInt32) -> CaptureUnlistedWindow) -> CaptureFrontWindow {
         switch self {
         case .window(let id):
             let listed = windows.contains { $0.windowID == id && $0.application?.pid == pid }
-            return listed ? CaptureFrontWindow(windowID: id) : CaptureFrontWindow(cause: .notListed)
+            return listed ? CaptureFrontWindow(windowID: id) : CaptureFrontWindow(unlisted: unlisted(id))
         case .unstated(let cause):
             return CaptureFrontWindow(cause: cause)
         }

@@ -20,7 +20,9 @@ export const FILES: readonly ItemFile[] = [
   { path: /^connections\/followers\/who_you've_followed\.json$/u, kind: "follow", under: "following_v3", key: (item) => textOf(item, "name"), time: stamp },
 ];
 
-export const facebook = metaConnector({ product: "facebook", name: "facebook-export", activity: ACTIVITY, profile: PROFILE, accounts: profiles, files: FILES });
+export const facebook = metaConnector({
+  product: "facebook", title: "Facebook", name: "facebook-export", activity: ACTIVITY, messages: `${ACTIVITY}/messages`, profile: PROFILE, accounts: profiles, files: FILES, unreadKinds: ["story"], posted: [], profiled: false,
+});
 
 function profiles(profile: JsonObject): string[] {
   const stated = isObject(profile.profile_v2) ? profile.profile_v2 : {};

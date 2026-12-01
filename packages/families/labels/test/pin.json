@@ -7,7 +7,9 @@
       "labels/google-contacts": "1",
       "mail/gmail": "1",
       "messages/imessage": "1",
-      "messages/whatsapp": "2"
+      "messages/instagram": "1",
+      "messages/whatsapp": "2",
+      "messages/x": "1"
     }
   },
   "rows": 10,

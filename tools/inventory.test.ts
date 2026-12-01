@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { blobSealing, fileData, SEGMENT, sealWhole } from "../packages/core/sealed.js";
+import { blobSealing, fileData, SEGMENT, sealWhole, VECTOR_SEGMENT } from "../packages/core/sealed.js";
 import { inventory, runInventory, SQLITE_HEADER, type Inventory, type Tree } from "./inventory.js";
 
 const CANARY = "ZQX-CANARY-message-7f3a";
@@ -39,6 +39,7 @@ const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).diges
 const keyedStore = (bytes = 4096) => Buffer.concat([Buffer.from([0x9c]), randomBytes(bytes - 1)]);
 const sealedBlob = (plain: string) => sealWhole(Buffer.concat([Buffer.from(plain), createHash("sha256").update(plain).digest()]), blobSealing(KEY), "a blob");
 const sealedFile = (role: string, name: string, plain: string) => sealWhole(Buffer.from(plain), { key: KEY, associatedData: fileData(role, name), segment: SEGMENT }, name);
+const sealedVectorPiece = (name: string, plain: Buffer) => sealWhole(plain, { key: KEY, associatedData: fileData("vectors", `${name}:piece:0:first`), segment: VECTOR_SEGMENT }, name);
 const plainSqlite = () => Buffer.concat([SQLITE_HEADER, Buffer.alloc(4080)]);
 const flagsOf = (report: Inventory) => report.flags.map((flag) => `${flag.kind} ${flag.tree}:${flag.path}`).sort();
 const classOf = (report: Inventory, path: string) => report.files.find((file) => file.path === path)?.class;
@@ -243,6 +244,39 @@ describe("the inventory of a home's folder and its machine directory", () => {
     } finally {
       await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
     }
+  });
+
+  it("classes retrieval v2 search/screen stores, building stores, and sealed .b1/.q8 vector shards, while flagging plain v2 stores", () => {
+    const at = cleanHome();
+    const keyedPaths = [
+      "search/home-aa01/index-v2.db",
+      "search/home-aa01/index-v2.db-wal",
+      "search/home-aa01/index-v2.building.db",
+      "search/home-aa01/screen-v2.db",
+      "search/home-aa01/screen-v2.db-shm",
+      "search/home-aa01/screen-v2.building.db",
+      "search/home-aa01/screen.building.db",
+    ];
+    for (const path of keyedPaths) at.put("machine", path, keyedStore());
+    const sealedPaths = [
+      "search/home-aa01/v2-index-vectors/g1/m/2026.b1.k1/0.k1",
+      "search/home-aa01/v2-index-vectors/g1/m/2026.q8.k1/0.k1",
+      "search/home-aa01/v2-screen-vectors/g1/m/2026-q4.b1.k1/0.k1",
+      "search/home-aa01/v2-screen-vectors/g1/m/2026-q4.q8.k1/0.k1",
+    ];
+    for (const path of sealedPaths) at.put("machine", path, sealedVectorPiece(path, Buffer.alloc(52 * 4, 0x5a)));
+    const clean = inventory({ folder: at.folder, machine: at.machine, canaries: [CANARY, OTHER] });
+    expect(clean.flags).toEqual([]);
+    for (const path of keyedPaths) expect(classOf(clean, path)).toBe("keyed-store");
+    for (const path of sealedPaths) expect(classOf(clean, path)).toBe("sealed");
+    at.put("machine", "search/home-aa01/index-v2.db", plainSqlite());
+    at.put("machine", "search/home-aa01/v2-index-vectors/g1/m/2026.b1", Buffer.alloc(52));
+    const flagged = inventory({ folder: at.folder, machine: at.machine });
+    expect(flagsOf(flagged)).toEqual([
+      "sqlite-header machine:search/home-aa01/index-v2.db",
+      "unclassified machine:search/home-aa01/index-v2.db",
+      "unclassified machine:search/home-aa01/v2-index-vectors/g1/m/2026.b1",
+    ].sort());
   });
 
   it("prints its report as JSON and exits 0 when clean, 1 on a flag, 2 on a wrong call", () => {

@@ -20,6 +20,9 @@ Each export has a row on **Connectors**, under **Imports**, the last group:
 | **ChatGPT export** | your conversations | ChatGPT |
 | **Claude export** | your conversations | Claude |
 | **Google Maps Timeline** | the places and trips your phone's Google Maps saved | [Google Maps Timeline](./connectors/google-timeline.md) |
+| **Instagram** | your posts, reels, stories, comments, likes, saved posts and direct messages | [Instagram](./connectors/instagram.md) |
+| **Threads** | your threads, replies and likes | [Threads](./connectors/threads.md) |
+| **X** | your posts, the deleted ones X keeps, your likes and your direct messages | [X](./connectors/x.md) |
 | **iPhone backup** | your WhatsApp, your iMessage and SMS texts with their attachments, and your phone's call history | WhatsApp, iMessage and Calls, as connectors of that iPhone |
 
 The row stays under **Imports** after an import, because you can bring in a newer export at any
@@ -38,6 +41,18 @@ one button opens the company's page. In short:
 | **ChatGPT export** | In ChatGPT, open **Settings** › **Data controls** and click **Export data**. | A few minutes. Download the zip within 24 hours. |
 | **Claude export** | In Claude, open **Settings** › **Privacy** and click **Export data**. | A few minutes. Download every file Claude's email offers. |
 | **Google Maps Timeline** | On your phone, open Google Maps › **Settings** › **Personal content** › **Export Timeline data**. | None. Save the file to Files. |
+| **Instagram** | In Accounts Center, open **Your information and permissions** › **Export your information** › **Create export**, and choose your Instagram profile. Choose **Export to device**, then **All available information**, date range **All time**, format **JSON** and media quality **High**. | Minutes to a few days. Download every zip from Instagram's email. |
+| **Threads** | The same as Instagram, in Accounts Center, choosing your Threads profile. | Minutes to a few days. Download the zip from Threads' email. |
+| **X** | On X, open **Settings** › **Your account** › **Download an archive of your data**, confirm your password, and press **Request archive**. | A day or more. Download the zip from X's email or notification. |
+
+Choose **JSON** for Instagram and Threads. A download in HTML can't be read: Lifestream says
+**This Instagram download is in HTML**, and you ask again. Instagram may split a large export into
+several zips. Hand over every one: only one of them names your profile, so Lifestream asks
+**Whose Instagram is this?** for the others.
+
+Drop each download on its own window. Instagram's export holds a folder named `threads`, but it is
+still Instagram's: dropped on the Threads window, Lifestream says **This file belongs to Instagram:
+drop it there.**
 
 To make an iPhone backup:
 
@@ -160,8 +175,8 @@ On the Mac that holds Lifestream, you or an agent can hand over a file in Termin
 lifestream import spotify ~/Downloads/my_spotify_data.zip
 ```
 
-The first word names the export: `google-takeout`, `spotify`, `chatgpt`, `claude` or
-`google-timeline`. Add `--account <account>` to say whose the export is. The command does not take
+The first word names the export: `google-takeout`, `spotify`, `chatgpt`, `claude`,
+`google-timeline`, `instagram`, `threads` or `x`. Add `--account <account>` to say whose the export is. The command does not take
 an iPhone backup. The import then shows in the window like any other.
 
 ## Next

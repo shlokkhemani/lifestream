@@ -59,7 +59,7 @@ final class LogsEngine: ShippingDomain {
                 }
             }
             for folder in try folders(of: root) where !root.days || (Self.modified(folder) ?? Int.min) >= askFrom {
-                try walk(folder, "", add)
+                try walk(folder, resolved: folder.resolvingSymlinksInPath(), prefix: "", add)
             }
         }
         return order.map { found[$0]! }
@@ -88,16 +88,30 @@ final class LogsEngine: ShippingDomain {
         return folders
     }
 
-    private func walk(_ folder: URL, _ prefix: String, _ add: (SessionLog) -> Void) throws {
+    private func walk(_ folder: URL, resolved: URL, prefix: String, _ add: (SessionLog) -> Void) throws {
         for name in try SessionLogShipper.names(in: folder) {
             let relative = prefix.isEmpty ? name : "\(prefix)/\(name)"
             let url = folder.appendingPathComponent(name)
-            if FileFacts.isDirectory(url.path) {
-                try walk(url, relative, add)
-            } else if let log = entry(relative, at: url) {
+            guard let status = FileFacts.entry(url.path) else { continue }
+            let kind = status.st_mode & S_IFMT
+            if kind == S_IFDIR {
+                let childResolved = resolved.appendingPathComponent(name, isDirectory: true)
+                if (try? road.admitDescendant(url, resolved: childResolved)) != nil {
+                    try walk(url, resolved: childResolved, prefix: relative, add)
+                }
+            } else if kind == S_IFREG, let log = regularEntry(relative, at: url, resolved: resolved.appendingPathComponent(name), status: status) {
                 add(log)
             }
         }
+    }
+
+    private func regularEntry(_ name: String, at url: URL, resolved: URL, status: stat) -> SessionLog? {
+        let isLog = StoreFiles.matches(match, name)
+        guard isLog || beside.map({ StoreFiles.matches($0, name) }) == true,
+              (try? road.admitDescendant(url, resolved: resolved)) != nil else { return nil }
+        let log = SessionLogShipper.log(named: name, at: url, status: status)
+        if isLog { return log }
+        return SessionLog(name: log.name, url: log.url, bytes: log.bytes, modifiedAt: log.modifiedAt, wholeOf: SessionLogShipper.session(of: name) + ".jsonl")
     }
 
     private func entry(_ name: String, at url: URL) -> SessionLog? {

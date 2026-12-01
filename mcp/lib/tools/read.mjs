@@ -50,7 +50,9 @@ async function routed(args, context) {
   const answer = await joinedPages(await context.read('/v1/read', args.cursor === undefined ? args : continued(args)), context);
   const images = /** @type {{ data: string, mimeType: string }[]} */ ([]);
   const json = /** @type {Record<string, unknown>} */ (pictured(withoutPending(answer), images));
-  return { ...told({ ...noteOf(readLines(answer)), ...json }, { links: recordLinks(answer), ...(answer.span === undefined ? {} : { span: answer.span }) }), images };
+  const opened = answer.what === 'refs' && Array.isArray(answer.opened) ? answer.opened : [answer];
+  const pending = opened.some((/** @type {any} */ each) => Array.isArray(each?.pending) && each.pending.length > 0);
+  return { ...told({ ...noteOf(readLines(answer)), ...json }, { links: recordLinks(answer), ...(answer.span === undefined ? {} : { span: answer.span }), ...(pending ? { pending: true } : {}) }), images };
 }
 
 export const PAGE_CHARS = 13_000;

@@ -294,4 +294,25 @@ describe("a golden day's episodes with one input changed", () => {
     expect(renamed.episodes.find((episode) => episode.id === "e3")?.row.name).toBe("Log book");
     expect(clocks(file, without(extras, "products"))).toEqual({ "example-gone": "16:00", "example-log": "16:00", "example-chat": "15:00" });
   });
+
+  it("a social line is named by its block's title rather than its product's row, titled by the network's name, or carries no product", () => {
+    const SOURCE = "x:1000000000000000001:export";
+    const start = Date.UTC(2031, 6, 3, 4, 0);
+    const atom = (n: number, at: number | null, text: string, record?: number): DayAtom => ({
+      n, family: "social", unit: `${SOURCE}/2031-07-03`, units: [`${SOURCE}/2031-07-03`], ...(at === null ? { accounts: ["1000000000000000001"] } : {}),
+      start_ms: at, end_ms: null, local_start: null, local_end: null, flags: at === null ? ["no_time"] : [], text,
+      ...(record === undefined ? {} : { record: { source: SOURCE, kind: "post", key: `180000000000000000${record}` } }),
+      block: { key: "x", title: "X" }, type: "social",
+    });
+    const file: EpisodesFile = {
+      day: "2031-07-03", zone: "UTC", window: { start_ms: start, end_ms: start + 86_400_000 },
+      coverage: [{ family: "social", sources: [{ source: SOURCE, read: "into" }] }],
+      atoms: [atom(1, start + 3_600_000, "Posted: \"Synthetic morning\" (photo)", 1), atom(2, null, "Liked 2 posts")],
+    };
+    const got = episodes(file, { sources: [], products: { x: { name: "X", row: "X posts", icon: "social" } } });
+    expect(got.episodes.map((episode) => [episode.kind, episode.family, episode.product, episode.row.name, episode.title])).toEqual([
+      ["other", "social", "x", "X posts", "Posted: \"Synthetic morning\" (photo)"],
+      ["other", "social", "x", "X posts", "Liked 2 posts"],
+    ]);
+  });
 });

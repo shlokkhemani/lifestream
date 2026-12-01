@@ -1,8 +1,13 @@
 import {
   daysOf, digest, GONE, isObject, textHead,
-  type DaySettings, type ExtractRow, type Instant, type Json, type Meeting as MeetingRead, type Note as NoteRead, type NotesAdapter, type SourceRow, type Version, type View,
+  type CallsAdapter, type DaySettings, type ExtractRow, type Instant, type Json, type JsonObject, type NotesAdapter, type Note as NoteRead, type Meeting as MeetingRead,
+  type SourceRow, type View,
 } from "@lifestreamprotocol/core";
-import { factId, OPS, type Change, type Collection, type DayFact, type DayInput, type DayLine, type DayProjection, type Extracted, type Family, type FamilyInput, type Given, type RecordRead, type RecordText, type Touched } from "../family.js";
+import { drawnFrom, factId, OPS, type Change, type Collection, type DayFact, type DayInput, type DayLine, type DayProjection, type Extracted, type Family, type FamilyInput, type Given, type Labels, type NameSpan, type RecordRead, type RecordText, type Touched } from "../family.js";
+import { callHandles, callRecord, callsReading, partyName } from "../calls/family.js";
+import { joinedCall } from "../calls/join.js";
+import type { Party } from "../shared/cast.js";
+import { labelInputs, type Books } from "../shared/labels.js";
 import { count, recordRead, recordText } from "../shared/text.js";
 
 export const NOTES_FAMILY = "notes";
@@ -32,6 +37,18 @@ export interface Meeting {
   people: string[];
   start_ms: number;
   end_ms: number | null;
+  call: MeetingCall | null;
+}
+
+export interface MeetingCall {
+  [member: string]: Json;
+  record: { source: string; kind: string; key: string };
+  handles: string[];
+  other: JsonObject | null;
+}
+
+export interface NotesSettings extends Books {
+  readonly calls: readonly Given<CallsAdapter>[];
 }
 
 interface Read {
@@ -40,25 +57,66 @@ interface Read {
   time: Instant | undefined;
 }
 
-export function notesFamily(given: readonly Given<NotesAdapter>[]): Family {
+export function notesFamily(settings: NotesSettings): (given: readonly Given<NotesAdapter>[]) => Family {
+  return (given) => notesOver(settings, given);
+}
+
+function notesOver(settings: NotesSettings, given: readonly Given<NotesAdapter>[]): Family {
   const byProduct = new Map(given.map((each) => [each.product, each.adapter]));
+  const calls = callsReading(settings.calls);
+  const borrows = given.length > 0 && settings.calls.length > 0;
   const adapterOf = (source: SourceRow | undefined, kind: string): NotesAdapter | undefined => {
     const adapter = source === undefined ? undefined : byProduct.get(source.product);
     return adapter?.kinds.includes(kind) === true ? adapter : undefined;
   };
-  const inputs: FamilyInput[] = given.map((each) => ({ sources: { product: [each.product] }, kinds: [...each.adapter.kinds], role: "evidence" }));
+  const callSources = { product: settings.calls.map((each) => each.product) };
+  const inputs: FamilyInput[] = [
+    ...given.map((each): FamilyInput => ({ sources: { product: [each.product] }, kinds: [...each.adapter.kinds], role: "evidence" })),
+    ...(borrows ? [{ sources: callSources, kinds: [...calls.kinds], role: "evidence" as const }, ...labelInputs(settings)] : []),
+  ];
+  const callOf = (view: View, time: Instant | undefined): MeetingCall | null => {
+    if (!borrows || time?.end_ms === undefined) return null;
+    const joined = joinedCall(view, calls, { start_ms: time.start_ms, end_ms: time.end_ms });
+    if (joined === null) return null;
+    const { source, kind, key } = callRecord(joined.unit, joined.call);
+    const [other, ...more] = joined.call.parties;
+    return { record: { source, kind, key }, handles: callHandles(joined.call), other: other === undefined || more.length > 0 ? null : other as unknown as JsonObject };
+  };
+  const meetingsOver = (view: View, changes: readonly Change[]): string[] => {
+    const spans = changes.flatMap((change) => [change.before, change.after].flatMap((version) => (version?.time === undefined ? [] : [version.time])));
+    const found = new Set<string>();
+    for (const source of view.sources({ product: [...byProduct.keys()] })) {
+      const adapter = byProduct.get(source.product)!;
+      for (const kind of adapter.kinds) {
+        for (const span of spans) {
+          for (const head of view.heads(source.id, kind, { start_ms: span.start_ms, end_ms: span.end_ms ?? span.start_ms })) {
+            const version = head.version === GONE ? undefined : view.version(head.version);
+            const read = version === undefined ? null : adapter.note({ source, version });
+            if (read?.shape !== "meeting") continue;
+            found.add(`${source.product}:${source.account}/${head.key}`);
+          }
+        }
+      }
+    }
+    return [...found];
+  };
 
   return {
     name: NOTES_FAMILY,
     type: "notes",
-    code: "3",
+    code: "4",
     inputs,
+    borrowed: { calls: settings.calls },
 
     touched(changes: readonly Change[], view: View): Touched[] {
-      return changes.flatMap((change): Touched[] => {
-        const source = view.source(change.record.source);
-        return adapterOf(source, change.record.kind) === undefined ? [] : [{ unit: `${source!.product}:${source!.account}/${change.record.key}` }];
-      });
+      const called = changes.filter((change) => borrows && calls.unitOf(view, change.record) !== null);
+      return [
+        ...changes.flatMap((change): Touched[] => {
+          const source = view.source(change.record.source);
+          return adapterOf(source, change.record.kind) === undefined ? [] : [{ unit: `${source!.product}:${source!.account}/${change.record.key}` }];
+        }),
+        ...meetingsOver(view, called).map((unit) => ({ unit })),
+      ];
     },
 
     extract(unit: string, view: View): Extracted | null {
@@ -79,6 +137,7 @@ export function notesFamily(given: readonly Given<NotesAdapter>[]): Family {
       if (shown.read.shape === "meeting") {
         const meeting: Meeting = {
           product: parsed.product, source: shown.source, key: parsed.key, title: shown.read.title, people: [...shown.read.people], start_ms: time.start_ms, end_ms: time.end_ms ?? null,
+          call: callOf(view, time),
         };
         return { content: meeting, start_ms: meeting.start_ms, end_ms: meeting.end_ms, reading: digest(meeting) };
       }
@@ -124,11 +183,17 @@ export function notesFamily(given: readonly Given<NotesAdapter>[]): Family {
           const meeting = extract.content;
           if (!daysOf(at(meeting.start_ms), input.settings).includes(input.day)) continue;
           const record = { source: meeting.source, kind, key: meeting.key };
-          const line = lines.push({ family: NOTES_FAMILY, unit: extract.unit, units: [extract.unit], start_ms: meeting.start_ms, end_ms: meeting.end_ms, text: meetingLine(meeting), record }) - 1;
+          const drawn = meeting.call === null ? {} : drawnFrom([extract.unit], [record, meeting.call.record]);
+          const shown = meetingLine(meeting, input.labels);
+          const line = lines.push({
+            family: NOTES_FAMILY, unit: extract.unit, units: [extract.unit], ...(shown.called ? drawn : {}), start_ms: meeting.start_ms, end_ms: meeting.end_ms, text: shown.text,
+            ...(shown.names.length === 0 ? {} : { names: shown.names }), record,
+          }) - 1;
           facts.push({
             of: "meetings", id: factId("meetings", extract.unit), time_ms: meeting.start_ms, start_ms: meeting.start_ms, end_ms: meeting.end_ms ?? meeting.start_ms,
             keys: { title: meeting.title }, measures: meeting.end_ms === null ? {} : { minutes: (meeting.end_ms - meeting.start_ms) / 60_000 },
-            who: [], from: { units: [extract.unit], record, alone: true }, lines: [line],
+            who: (meeting.call?.handles ?? []).map((handle) => ({ handle, role: "attendee" as const })),
+            from: { units: [extract.unit], record, ...(meeting.call === null ? { alone: true as const } : drawn) }, lines: [line],
           });
           continue;
         }
@@ -203,13 +268,19 @@ function parseUnit(unit: string): { product: string; account: string; key: strin
   return colon <= 0 || slash < 0 ? null : { product: unit.slice(0, colon), account: unit.slice(colon + 1, slash), key: unit.slice(slash + 1) };
 }
 
-function meetingLine(meeting: Meeting): string {
+function meetingLine(meeting: Meeting, labels: Labels): { text: string; names: NameSpan[]; called: boolean } {
+  const other = meeting.call?.other ?? null;
+  const party = other === null ? null : partyName(other as unknown as Party, labels);
+  const called = party !== null && !meeting.people.includes(party.name);
+  const people = called ? [party.name, ...meeting.people] : meeting.people;
   let text = `Meeting “${meeting.title}”`;
-  const named = meeting.people.slice(0, LINE_PEOPLE);
-  const more = meeting.people.length - named.length;
+  const named = people.slice(0, LINE_PEOPLE);
+  const more = people.length - named.length;
+  const start = text.length + " with ".length;
   if (named.length > 0) text += ` with ${more > 0 ? `${named.join(", ")} and ${more} more` : named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`}`;
   if (meeting.end_ms !== null) text += `, ${length(Math.round((meeting.end_ms - meeting.start_ms) / 60_000))}`;
-  return text;
+  const names = called && party.who !== null ? [{ start, end: start + party.name.length, who: party.who }] : [];
+  return { text, names, called };
 }
 
 function length(minutes: number): string {

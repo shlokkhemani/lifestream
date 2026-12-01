@@ -15,6 +15,7 @@ import type { PhoneAdapter } from "./phone.js";
 import type { PhotosAdapter } from "./photos.js";
 import type { Witness } from "./physical.js";
 import type { ScreenAdapter } from "./screen.js";
+import type { SocialAdapter } from "./social.js";
 import type { VoiceAdapter } from "./voice.js";
 import type { WebAdapter } from "./web.js";
 
@@ -99,6 +100,8 @@ export interface Adapters {
   phone?: PhoneAdapter;
   /** How its records serve as evidence of a machine's screen. */
   screen?: ScreenAdapter;
+  /** How its records become the owner's posts, stories, reposts, replies, comments, likes and bookmarks on a network. */
+  social?: SocialAdapter;
   /** How its records become address book cards. */
   labels?: LabelsAdapter;
   /** How its records that no other family reads become one plain line each. */

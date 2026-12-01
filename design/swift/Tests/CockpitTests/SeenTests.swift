@@ -217,6 +217,36 @@ final class SeenTests: XCTestCase {
         XCTAssertEqual(Self.read(Drawn(markdown, refs: refs), nil), "Person A left .", "the person's view draws it as before: nothing")
     }
 
+    func testTypedAndLegacyCitationsPreserveSeenSpanAlignmentAndModelText() {
+        let refs = [
+            "p0": AskRef("You", day: nil),
+            "i12": AskRef("Flight confirmation", day: "18 Nov"),
+            "w5": AskRef("Example Browser", day: "18 Nov"),
+            "g0": AskRef("Total payments", day: nil),
+            "g2": AskRef("Example Air", day: nil),
+            "r1": AskRef("Legacy note", day: "10 Nov"),
+            "r2": AskRef("Legacy message", day: "10 Nov"),
+        ]
+        let markdown = "😀 **Person A** booked [i12, w5] with Person B [p0] and [g0, g2] or [r1, r2].\n\nSources: [i12, w5]"
+        let spans = Self.placed(markdown, [("Person A", "[[Person 1]]"), ("Person B", "[[Person 2]]")])
+        let drawn = Drawn(markdown, refs: refs, seen: spans)
+        XCTAssertTrue(drawn.seeing)
+        XCTAssertEqual(Self.read(drawn, Self.shown(drawn, after: 0, on: true)),
+                       "😀 [[Person 1]] booked [i12, w5] with [[Person 2]] [p0] and [g0, g2] or [r1, r2].")
+        XCTAssertEqual(Self.read(drawn, Self.shown(drawn, after: 0, on: false)), Self.read(Drawn(markdown, refs: refs), nil))
+        XCTAssertEqual(drawn.model[.cite(0)], "[i12, w5]")
+        XCTAssertEqual(drawn.model[.cite(1)], "[p0]")
+        XCTAssertEqual(drawn.model[.cite(2)], "[g0, g2]")
+        XCTAssertEqual(drawn.model[.cite(3)], "[r1, r2]")
+        XCTAssertEqual(drawn.order[.span(0)], 0)
+        XCTAssertEqual(drawn.order[.cite(0)], 1)
+        XCTAssertEqual(drawn.order[.span(1)], 2)
+        XCTAssertEqual(drawn.order[.cite(1)], 3)
+        XCTAssertEqual(drawn.order[.cite(2)], 4)
+        XCTAssertEqual(drawn.order[.cite(3)], 5)
+        XCTAssertEqual(Drawn.copied(markdown), "😀 **Person A** booked with Person B and or.")
+    }
+
     private static func placed(_ text: String, _ pairs: [(String, String)]) -> [AskSeen.Span] {
         var from = text.startIndex
         return pairs.compactMap { words, said in

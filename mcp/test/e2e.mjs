@@ -17,14 +17,17 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createAssistantMessageEventStream, createFauxCore, createModels, createProvider, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai';
-import { createHandler, serve } from '../server.mjs';
+import { createHandler as openHandler, serve } from '../server.mjs';
 import { pendingFolder } from '../lib/ask/conversations.mjs';
 import { homeLinkFixture, minted, rowReady } from './asking.mjs';
 import { until } from './until.mjs';
 import { MAX_CHARS, NOTE } from '../lib/shape.mjs';
 import { FULL } from '../lib/tools/feedback.mjs';
-import { FAULT, INSTRUCTIONS, NOTE_IT, SKILL, UNREAD_ACCESS } from '../lib/tools.mjs';
+import { FAULT, NOTE_IT, UNREAD_ACCESS, V1_INSTRUCTIONS as INSTRUCTIONS, V1_SKILL as SKILL } from '../lib/tools.mjs';
 import { HIDE_FAILED, NOT_ANSWERING } from '../lib/hiding.mjs';
+
+/** @param {Parameters<typeof openHandler>[0]} options */
+const createHandler = options => openHandler({ version: 'v1', ...options });
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const TRANSCRIPT = fileURLToPath(new URL('./transcript.json', import.meta.url));
@@ -487,7 +490,7 @@ test('a note that is saved without the door, under another pass, when its pass i
   }
   const stranger = new Client({ name: 'lifestream-e2e-stdio', version: '1.0.0' });
   try {
-    await stranger.connect(new StdioClientTransport({ command: process.execPath, args: [SERVER, '--stdio'], env: { LIFESTREAM_PASS: 'synthetic-unknown-pass'.padEnd(43, 'u'), LIFESTREAM_DOOR: home.url }, stderr: 'pipe' }));
+    await stranger.connect(new StdioClientTransport({ command: process.execPath, args: [SERVER, '--stdio'], env: { LIFESTREAM_PASS: 'synthetic-unknown-pass'.padEnd(43, 'u'), LIFESTREAM_DOOR: home.url, LIFESTREAM_RETRIEVAL_VERSION: 'v1' }, stderr: 'pipe' }));
     assert.ok(String(stranger.getInstructions()).includes(`\n\n${UNREAD_ACCESS} The door refused: 401 PRINCIPAL_UNKNOWN`), String(stranger.getInstructions()).slice(-300));
     const refused = await call('feedback', said, stranger);
     assert.equal(refused.error, true);
@@ -504,7 +507,7 @@ test('an app that starts the server itself (Claude Desktop) needs a Node of its 
   await symlink(REPO, join(machine, 'current'));
   const desktop = new Client({ name: 'lifestream-e2e-stdio', version: '1.0.0' });
   try {
-    await desktop.connect(new StdioClientTransport({ command: process.execPath, args: [join(machine, 'current', 'mcp', 'server.mjs'), '--stdio'], env: { LIFESTREAM_PASS: home.tokens.agent, LIFESTREAM_DOOR: home.url, LIFESTREAM_MACHINE_DIR: home.ask.machine }, stderr: 'pipe' }));
+    await desktop.connect(new StdioClientTransport({ command: process.execPath, args: [join(machine, 'current', 'mcp', 'server.mjs'), '--stdio'], env: { LIFESTREAM_PASS: home.tokens.agent, LIFESTREAM_DOOR: home.url, LIFESTREAM_MACHINE_DIR: home.ask.machine, LIFESTREAM_RETRIEVAL_VERSION: 'v1' }, stderr: 'pipe' }));
     const { tools } = await desktop.listTools();
     assert.deepEqual(tools.map(tool => tool.name), (await agent.listTools()).tools.map(tool => tool.name));
     assert.deepEqual(desktop.getServerVersion(), agent.getServerVersion());
