@@ -10,12 +10,14 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from '
 import { callLine } from '../lib/ask/ask.mjs';
 import { openReadCache, peopleGave, readKey } from '../lib/ask/context.mjs';
 import { IMAGE_LEFT_OUT, IMAGE_TOKENS, LEFT_OUT, TOO_LITTLE, fitted } from '../lib/ask/reach.mjs';
+import { CANCELLED, STOPPED_BY_PERSON } from '../lib/errors.mjs';
 import { openWrapper, shownBy } from '../lib/hiding.mjs';
 import { read } from '../lib/tools/read.mjs';
 import { askOn, createHandler } from '../server.mjs';
 import { clockIn } from './fake/clock.mjs';
 import { openMemoryConversations } from './fake/conversations.mjs';
 import { fakeClaude, fakeCodex, ready } from './programs.mjs';
+import { until } from './until.mjs';
 
 /**
  * @param {string} name
@@ -286,12 +288,14 @@ const MODELS = {
   },
 };
 
-/** @param {Record<string, (body: any) => { status?: number, body: unknown }>} [overrides] */
+/** @typedef {(body: any, dropped: () => boolean) => { status?: number, body: unknown } | Promise<{ status?: number, body: unknown }>} Route */
+
+/** @param {Record<string, Route>} [overrides] */
 async function syntheticDoor(overrides = {}) {
   /** @type {{ method: string, path: string, body: any }[]} */
   const calls = [];
   const citation = fixture('citations').r3;
-  /** @type {Record<string, (body: any) => { status?: number, body: unknown }>} */
+  /** @type {Record<string, Route>} */
   const routes = {
     'GET /v1/me': () => ({ body: { id: 'reader-pass', kind: null, resource: null, turn: null } }),
     'GET /v1/models': () => ({ body: MODELS }),
@@ -323,7 +327,10 @@ async function syntheticDoor(overrides = {}) {
     calls.push({ method: String(request.method), path, body });
     const handler = routes[`${request.method} ${path}`];
     if (handler === undefined) return void response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 'NO_ROUTE', message: `no ${path}` }));
-    const out = handler(body);
+    let dropped = false;
+    response.once('close', () => { dropped = !response.writableFinished; });
+    const out = await handler(body, () => dropped);
+    if (dropped) return;
     response.writeHead(out.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(out.body));
   });
   await new Promise(done => server.listen(0, '127.0.0.1', () => done(undefined)));
@@ -441,6 +448,84 @@ test('Pi ask deduplicates same-turn repeat reads, skips last/failed/pending/code
     const turn2Reads = door.calls.slice(beforeTurn2).filter(call => call.path === '/v1/read').map(call => call.body.args);
     assert.equal(turn2Reads.filter(args => args.ref === 'r1').length, 1, 'new turn starts with fresh read cache');
     assert.equal(turn2Reads.filter(args => args.ref === 'r6').length, 1, 'photo r6 re-reads cleanly on new turn');
+  } finally {
+    await handler.close?.(5_000);
+    server.closeAllConnections();
+    await new Promise(done => server.close(() => done(undefined)));
+    await door.close();
+    rmSync(machine, { recursive: true, force: true });
+  }
+});
+
+test('Pi ask: a failed call is its own answer, its sibling in the round answers, and a script\'s call cancelled by its ended script never says the person stopped', async () => {
+  const faux = fauxProvider({ models: [{ id: 'faux-1', reasoning: true }] });
+  const models = createModels();
+  models.setProvider(faux.provider);
+  /** @param {string} ref */
+  const asked = ref => door.calls.some(call => call.path === '/v1/read' && call.body.args?.ref === ref);
+  const door = await syntheticDoor({
+    'POST /v1/read': async (body, dropped) => {
+      const ref = body.args?.ref;
+      if (ref === 'r99') return { status: 404, body: { code: 'NOT_FOUND', message: 'missing ref r99' } };
+      if (ref === 'r97') {
+        await until('the script\'s second read reached the door', () => asked('r98'));
+        return { status: 404, body: { code: 'NOT_FOUND', message: 'missing ref r97' } };
+      }
+      if (ref === 'r98') {
+        await until('the ended script dropped its read of r98', dropped);
+        return { body: {} };
+      }
+      return { body: { ...fixture('read-record'), ref } };
+    },
+  });
+  const machine = mkdtempSync(join(tmpdir(), 'lifestream-context-siblings-'));
+  /** @type {any[]} */
+  const traces = [];
+  const handler = createHandler({
+    door: door.url,
+    ask: {
+      reach: () => ({ models, model: { provider: faux.getModel().provider, modelId: faux.getModel().id } }),
+      machine,
+      now: () => Date.parse('2026-11-29T12:00:00Z'),
+      conversations: openMemoryConversations(),
+      titles: false,
+      trace: each => void traces.push(each),
+    },
+    log: () => undefined,
+  });
+  const server = createServer(handler);
+  await new Promise(done => server.listen(0, '127.0.0.1', () => done(undefined)));
+  const at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+  try {
+    /** @type {any[]} */
+    const toolReplies = [];
+    const failing = fauxToolCall('read', { ref: 'r99' });
+    const sibling = fauxToolCall('read', { ref: 'r1' });
+    faux.setResponses([
+      fauxAssistantMessage([failing, sibling], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('codemode', {
+        code: 'const [missing, held] = await Promise.all([tools.read({ ref: "r97" }), tools.read({ ref: "r98" })]); return missing + held;',
+      })], { stopReason: 'toolUse' }),
+      context => {
+        toolReplies.push(...context.messages.filter(message => message.role === 'toolResult'));
+        return fauxAssistantMessage('Answered [r1].');
+      },
+    ]);
+
+    const events = await postAsk(at, { question: 'Read r99 and r1.' });
+    assert.equal(events.find(event => event.type === 'done')?.message.end, 'done');
+
+    const failed = toolReplies.find(reply => reply.toolCallId === failing.id);
+    const answered = toolReplies.find(reply => reply.toolCallId === sibling.id);
+    assert.equal(failed?.isError, true, 'the failed call answers with its own error');
+    assert.match(failed?.content[0]?.text ?? '', /r99/u);
+    assert.equal(answered?.isError, false, 'the sibling of a failed call is answered, not stopped');
+    assert.notEqual(answered?.content[0]?.text, STOPPED_BY_PERSON);
+
+    const calls = /** @type {{ args: { ref?: string }, error?: string, answer?: string }[]} */ (traces[0]?.calls ?? []);
+    assert.deepEqual(calls.map(call => `${call.args.ref} ${call.error === undefined ? 'answered' : 'failed'}`).sort(), ['r1 answered', 'r97 failed', 'r98 failed', 'r99 failed']);
+    assert.equal(calls.find(call => call.args.ref === 'r98')?.error, CANCELLED, 'the call its ended script cancelled says so');
+    assert.ok(calls.every(call => call.error !== STOPPED_BY_PERSON && call.answer !== STOPPED_BY_PERSON), 'nobody stopped this answer');
   } finally {
     await handler.close?.(5_000);
     server.closeAllConnections();

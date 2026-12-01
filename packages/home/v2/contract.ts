@@ -462,6 +462,7 @@ export interface ParsedResolveRequest {
   readonly ids?: readonly string[];
   readonly types: readonly ResolveType[];
   readonly limit: number;
+  readonly time?: TimeWindow;
   readonly cursor?: ParsedCursor;
 }
 
@@ -755,13 +756,13 @@ function assertTimeExclusions(raw: Record<string, unknown>): void {
   const hasArrived = raw.arrived !== undefined;
 
   if (hasDate && (hasFrom || hasTo || hasLast || hasArrived)) {
-    v2Error("INVALID_ARGUMENT", "`date` cannot be combined with `from`, `to`, `last`, or `arrived`", { field: "date" });
+    v2Error("INVALID_ARGUMENT", "`date` cannot be combined with `from`, `to`, `last`, or `arrived`: send `date` alone for one day, or `from` and `to` without `date` for a span", { field: "date", example: "from: \"2026-11-01\", to: \"2026-11-30\"" });
   }
   if (hasLast && (hasFrom || hasTo || hasArrived)) {
-    v2Error("INVALID_ARGUMENT", "`last` cannot be combined with `from`, `to`, `date`, or `arrived`", { field: "last" });
+    v2Error("INVALID_ARGUMENT", "`last` cannot be combined with `from`, `to`, `date`, or `arrived`: send `last` alone for the time up to now, or `from` and `to` without `last`", { field: "last", example: "last: \"24h\"" });
   }
   if (hasArrived && (hasFrom || hasTo)) {
-    v2Error("INVALID_ARGUMENT", "`arrived` cannot be combined with `from`, `to`, `date`, or `last`", { field: "arrived" });
+    v2Error("INVALID_ARGUMENT", "`arrived` cannot be combined with `from`, `to`, `date`, or `last`: send `arrived` alone for what came in lately, or `from` and `to` without `arrived` for when it happened", { field: "arrived", example: "arrived: \"2h\"" });
   }
 }
 
@@ -932,8 +933,10 @@ function parseWhereValue(key: string, value: string, spec: CollectionKeySpec): W
   return { kind: "text", groups, exclude };
 }
 
-export function parseResolveRequest(rawInput: unknown): ParsedResolveRequest {
+export function parseResolveRequest(rawInput: unknown, ctx: ParseContext): ParsedResolveRequest {
   const raw = assertObjectWithKeys(rawInput, RESOLVE_KEYS, "resolve");
+  const timed = raw.date !== undefined || raw.from !== undefined || raw.to !== undefined;
+  const time = timed ? parseTimeWindow(raw, ctx, { anchorNowWhenUnset: false, requireBothBoundsOnRange: false }) : undefined;
   const queries = readStringArray(raw, "queries", { minItems: 1, maxItems: 10, minLength: 1, maxLength: 200 });
   if (queries !== undefined) {
     for (let i = 0; i < queries.length; i++) {
@@ -963,6 +966,7 @@ export function parseResolveRequest(rawInput: unknown): ParsedResolveRequest {
     ...(ids === undefined ? {} : { ids }),
     types,
     limit,
+    ...(time === undefined ? {} : { time }),
     ...(cursor === undefined ? {} : { cursor }),
   };
 }
@@ -1218,6 +1222,7 @@ export function parseCountRequest(rawInput: unknown, ctx: ParseContext): ParsedC
 
 export function parseReadRequest(rawInput: unknown, ctx: ParseContext): ParsedReadRequest {
   const raw = assertObjectWithKeys(rawInput, READ_KEYS, "read");
+  assertTimeExclusions(raw);
   const rawIds = readStringArray(raw, "ids", {
     minItems: 1,
     maxItems: 20,
@@ -1390,7 +1395,7 @@ export function validateCursorEcho(
     if (!canonicalEqual(comparableIncoming, comparableSaved)) {
       v2Error(
         "INVALID_ARGUMENT",
-        `cannot change \`${key}\` when continuing with \`cursor\`; pass \`cursor\` alone or echo the original filter unchanged`,
+        `cannot change \`${key}\` when continuing with \`cursor\`: send \`cursor\` alone to continue the same read, or send the new \`${key}\` without \`cursor\` to start a new one`,
         { field: key },
       );
     }

@@ -21,7 +21,7 @@ export const FILES: readonly ItemFile[] = [
 ];
 
 export const facebook = metaConnector({
-  product: "facebook", title: "Facebook", name: "facebook-export", activity: ACTIVITY, messages: `${ACTIVITY}/messages`, profile: PROFILE, accounts: profiles, files: FILES, unreadKinds: ["story"], posted: [], profiled: false,
+  product: "facebook", title: "Facebook", name: "facebook-export", activity: ACTIVITY, messages: `${ACTIVITY}/messages`, profile: PROFILE, accounts: profiles, files: FILES, posted: [], profiled: false,
 });
 
 function profiles(profile: JsonObject): string[] {

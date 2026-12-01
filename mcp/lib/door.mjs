@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DoorRefusal, ToolError } from './errors.mjs';
+import { DoorRefusal, ToolError, stoppedBy } from './errors.mjs';
 import { textHead } from './shape.mjs';
 
 
@@ -74,7 +74,7 @@ export function openDoor(options) {
           chunks.push(chunk);
         }
       } catch (error) {
-        if (signal?.aborted === true) throw new ToolError('Stopped: the person stopped this answer.', { cause: error });
+        if (signal?.aborted === true) throw stoppedBy(signal, error);
         log?.({ door: path, failed: GONE, cause: causeOf(error) });
         throw new ToolError(GONE, { cause: error });
       }

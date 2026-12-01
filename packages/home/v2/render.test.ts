@@ -72,6 +72,7 @@ describe("renderResolve", () => {
                 { label: "messages", count: 418, first_day: "2024-03-10", last_day: "2026-11-28" },
                 { label: "mails", count: 19, first_day: "2024-01-12", last_day: "2026-11-25" },
               ],
+              in_window: { span: "2026-11-01..2026-11-30", counts: [{ label: "calls", count: 12 }, { label: "messages", count: 200, more: true }] },
               total_threads: 3,
               threads: [
                 { handle: "c4", title: "Alex Rivera", source: "whatsapp", count: 312, last_day: "2026-11-28" },
@@ -87,6 +88,7 @@ describe("renderResolve", () => {
               name: "Alex Kim",
               contact_handles: ["+15550000088"],
               activity: [{ label: "messages", count: 9, first_day: "2025-01-14", last_day: "2025-02-01" }],
+              in_window: { span: "2026-11-01..2026-11-30", counts: [], last_day: "2025-02-01" },
               threads: [{ handle: "c21", title: "Alex Kim", source: "imessage", count: 9, last_day: "2025-02-01" }],
             },
           ],
@@ -107,10 +109,12 @@ describe("renderResolve", () => {
       '### "Alex" (2 of 32 people)',
       "- [p1] Alex Rivera (person · colleague) | +15550000012, alex@example.com",
       "  activity: 418 messages (2024-03-10..2026-11-28), 19 mails (2024-01-12..2026-11-25)",
+      "  in 2026-11-01..2026-11-30: 12 calls, 200+ messages",
       '  threads (top 2 of 3): [c4] "Alex Rivera" (whatsapp · 312 msgs · last 2026-11-28) | [c9] "Launch Crew" (whatsapp group · 89 msgs · last 2026-11-27)',
       '  call transcripts (1): [c30] "Alex Rivera" (mac-audio · 1 call · last 2026-11-18)',
       "- [p2] Alex Kim (person) | +15550000088",
       "  activity: 9 messages (2025-01-14..2025-02-01)",
+      "  in 2026-11-01..2026-11-30: no activity (last 2025-02-01)",
       '  threads (1): [c21] "Alex Kim" (imessage · 9 msgs · last 2025-02-01)',
       "",
       '### "Office" (1 place)',
@@ -118,6 +122,25 @@ describe("renderResolve", () => {
       "",
       '### "Hidden Name" (withheld for privacy: not searched)',
     ].join("\n"));
+  });
+});
+
+describe("renderResolve window lines", () => {
+  it("says a match the window count did not reach was not counted, never that its count stopped early", () => {
+    const text = renderResolve({
+      mode: "queries",
+      count: 2,
+      next_cursor: null,
+      sections: [{
+        label: "Kim",
+        matches: [
+          { type: "person", handle: "p1", name: "Kim Alpha", in_window: { span: "2026-11-13", counts: [{ label: "messages", count: 138, more: true }], partial: true } },
+          { type: "person", handle: "p2", name: "Kim Beta", in_window: { span: "2026-11-13", counts: [], uncounted: true } },
+        ],
+      }],
+    });
+    expect(text).toContain("  in 2026-11-13: 138+ messages (count stopped early)");
+    expect(text).toMatch(/Kim Beta[^\n]*\n {2}in 2026-11-13: not counted$/mu);
   });
 });
 
@@ -178,12 +201,50 @@ describe("renderSearch", () => {
     });
 
     expect(text).toContain(
-      'search "flight confirmation" | order: relevance | showing 3 threads/items (5 matched items, 2024-01-01..2026-11-29) | next_cursor: none | scanned_from: 2025-08-14 (capped; narrow from/to or add a rarer term) | semantic: unavailable | clamped_limit: 100\nnotice: more matched outside your access',
+      'search "flight confirmation" | order: relevance | showing 3 threads/items (5 matched items, 2024-01-01..2026-11-29) | next_cursor: none | scan stopped early: matches before 2025-08-14 may be missing; narrow from/to or add a rarer term | semantic: unavailable | clamped_limit: 100\nnotice: more matched outside your access',
     );
     expect(text).toContain("   14:01 [i11] Alex Rivera: Did we book the flight? (full)");
     expect(text).toContain("   14:02+00:00 (London) [i12] You: Yes, «flight» «confirmation» 6E-402. (full)");
     expect(text).toContain("2. [i19] mail · gmail · 2026-11-18 13:58 (+05:30 · Office, Bengaluru) | From: IndiGo <bookings@goindigo.example> | Subject: Booking «Confirmation» 6E-402 (1,840 chars)");
     expect(text).toContain('3. [w5] screen · Arc "MakeMyTrip — Flights BLR to DEL" (macbook-pro-0001) — 2026-11-18 13:52–13:57 (+05:30 · Office, Bengaluru · seen on screen)');
+  });
+
+  it("says what an ordered browse covered and left when it stopped early, and nothing of a cap when it did not", () => {
+    const capped = renderSearch({
+      order: "newest",
+      matched_items: 0,
+      scope_label: "2026-11-01..2026-12-01",
+      next_cursor: "cur_9",
+      scanned_from: "2026-11-30",
+      unscanned: { from: "2026-11-01", to: "2026-11-29", days: 29 },
+      hits: [],
+    });
+    expect(capped).toBe("search | order: newest | showing 0 threads/items (0 matched items, 2026-11-01..2026-12-01) | next_cursor: cur_9 | searched back to 2026-11-30 only; 2026-11-01..2026-11-29 (29 more days) not searched; next_cursor continues");
+
+    const insideOneDay = renderSearch({
+      order: "oldest",
+      matched_items: 0,
+      scope_label: "2026-11-13",
+      next_cursor: "cur_10",
+      scanned_from: "2026-11-13",
+      unscanned: { from: "2026-11-14", to: "2026-11-13", days: 0 },
+      hits: [],
+    });
+    expect(insideOneDay).toContain("| searched forward to 2026-11-13 only; the rest of 2026-11-13 not searched; next_cursor continues");
+
+    const unread = renderSearch({
+      order: "newest",
+      matched_items: 0,
+      scope_label: "2026-11-01..2026-11-30",
+      next_cursor: "cur_11",
+      unscanned: { from: "2026-11-01", to: "2026-11-30", days: 30 },
+      hits: [],
+    });
+    expect(unread).toContain("| scan stopped early; 2026-11-01..2026-11-30 (30 days) not searched; next_cursor continues");
+    expect(unread).not.toContain("searched back");
+
+    const complete = renderSearch({ order: "newest", matched_items: 3, scope_label: "2026-11-13", next_cursor: null, hits: [] });
+    expect(complete).toBe("search | order: newest | showing 0 threads/items (3 matched items, 2026-11-13) | next_cursor: none");
   });
 });
 

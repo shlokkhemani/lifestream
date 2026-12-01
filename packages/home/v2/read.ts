@@ -36,6 +36,7 @@ import {
   coerceSelfHandle,
   DEFAULT_AFTER_ITEMS,
   DEFAULT_BEFORE_ITEMS,
+  FAMILIES,
   v2Error,
   type ParsedReadRequest,
   type ReadOrder,
@@ -55,6 +56,7 @@ import {
   decodeArrivalMark,
   decodeGroupRowRef,
   encodeArrivalMark,
+  lineIdOfTargetKey,
   type ArrivalMarkPayload,
 } from "./handles.js";
 import {
@@ -116,6 +118,11 @@ const STANDALONE_DEFAULT_FULL_FAMILIES: ReadonlySet<string> = new Set([
   "calls",
   "phone",
 ]);
+const DAY_LINE_CHARS = 48;
+const DAY_PAGE_HEAD_CHARS = 300;
+const DAY_CHAT_LINES = 20;
+const DIGEST_MS = Number.MIN_SAFE_INTEGER;
+const HEADING_MS = Number.MIN_SAFE_INTEGER + 1;
 const SUMMARY_CATEGORY_ORDER = [
   "where",
   "health",
@@ -153,6 +160,7 @@ export type V2ReadTargetResolved =
       readonly handle: string;
       readonly family: V2Family;
       readonly unit?: string;
+      readonly lineId?: string;
       readonly slot?: number;
       readonly itemIdx?: number;
       readonly record?: RecordRef;
@@ -270,7 +278,21 @@ export interface ReadItemEntry {
   readonly episodeId?: number;
   readonly screen?: ReadScreenRun;
   readonly transcript?: "pending" | "none";
+  readonly unit?: string;
+  readonly lineId?: string;
+  readonly digest?: ReadDigest;
 }
+
+export interface DigestOpen {
+  readonly families?: readonly V2Family[];
+  readonly sources?: readonly string[];
+}
+
+export type ReadDigest =
+  | { readonly what: "chat"; readonly count: number }
+  | { readonly what: "call"; readonly count: number }
+  | { readonly what: "more chats"; readonly count: number; readonly open: DigestOpen }
+  | { readonly what: "lines"; readonly count: number; readonly open: DigestOpen };
 
 export interface ReadScreenRun {
   readonly app: string;
@@ -422,6 +444,7 @@ export interface WindowCursorContext {
   readonly people?: readonly string[];
   readonly people_mode?: "any" | "all";
   readonly place?: string;
+  readonly day_page?: { readonly budget: number };
 }
 
 export type ReadCursorState =
@@ -626,6 +649,10 @@ class PageFeed {
   add(text: string): void {
     this.#chars += text.length;
   }
+
+  addChars(chars: number): void {
+    this.#chars += chars;
+  }
 }
 
 function threadBoundaryOf(entry: Pick<ReadItemEntry, "day" | "slot" | "itemIdx" | "startMs">): JsonObject {
@@ -745,11 +772,13 @@ function resolveTargetFromLookup(
       slot = Number(unitMatch[1]);
       itemIdx = Number(unitMatch[2]);
     }
+    const lineId = lineIdOfTargetKey(entry.target_key);
     return {
       kind: "item",
       handle: coerced,
       family: meta.family as V2Family,
       ...(meta.unit === undefined ? {} : { unit: meta.unit }),
+      ...(lineId === undefined ? {} : { lineId }),
       ...(slot === undefined ? {} : { slot }),
       ...(itemIdx === undefined ? {} : { itemIdx }),
       ...(meta.record === undefined ? {} : { record: meta.record }),
@@ -869,7 +898,7 @@ function loadThreadDayItems(
         if ((atom.chat ?? atom.unit) !== threadKey) continue;
         const source = atom.record?.source ?? `${atom.family}:local:day`;
         const accounts = atom.accounts ?? (atom.record === undefined ? [] : [accountOf(atom.record.source)]);
-        if (!gateAllowsAtom(gate, atom.record, accounts, atom.start_ms)) {
+        if (!gateAllowsAtom(gate, atom.record, accounts, lineMs(atom, day, env.clock))) {
           outsideAccess = true;
           continue;
         }
@@ -1169,6 +1198,18 @@ function loadBlobImagesSlice(
   return { images, nextOffset: idx, omittedImages };
 }
 
+function atomOfTarget(doc: DayDocument, target: Extract<V2ReadTargetResolved, { kind: "item" }>): DayAtom | undefined {
+  const named = doc.atoms.filter((a) =>
+    (target.item !== undefined && a.item === target.item)
+    || (target.unit !== undefined && a.unit === target.unit)
+    || (target.record !== undefined && a.record !== undefined && a.record.source === target.record.source && a.record.kind === target.record.kind && a.record.key === target.record.key),
+  );
+  const exact = target.lineId === undefined ? undefined : named.find((a) => atomKeyId(a) === target.lineId);
+  const at = target.at_ms ?? null;
+  if (target.lineId !== undefined) return exact;
+  return named.find((a) => a.start_ms === at) ?? named[0];
+}
+
 function isRecordSealedViaIndexOrDay(
   ctx: ReadCtx,
   target: Extract<V2ReadTargetResolved, { kind: "item" }>,
@@ -1197,11 +1238,7 @@ function isRecordSealedViaIndexOrDay(
   if (day !== null) {
     const doc = env.readDayDoc(day);
     if (doc !== null) {
-      const atom = doc.atoms.find((a) =>
-        (target.record !== undefined && a.record !== undefined && a.record.source === target.record.source && a.record.kind === target.record.kind && a.record.key === target.record.key)
-        || (target.item !== undefined && a.item === target.item)
-        || (target.unit !== undefined && a.unit === target.unit),
-      );
+      const atom = atomOfTarget(doc, target);
       if (atom !== undefined && isAtomSealed(gate, atom, atom.chat ?? target.threadKey ?? undefined)) {
         return true;
       }
@@ -1279,7 +1316,7 @@ function executeFullIds(
       source = target.record.source;
       startMs = head.start_ms ?? startMs;
       if (day === null && startMs !== null) day = civilDay(startMs, env.clock);
-      if (!gateAllowsAtom(gate, target.record, [accountOf(target.record.source)], head.start_ms)) {
+      if (!gateAllowsAtom(gate, target.record, [accountOf(target.record.source)], head.start_ms ?? dayStartMs(day, env.clock))) {
         v2Error("OUTSIDE_ACCESS", `item ${target.handle} is outside your access`);
       }
       if (isRecordSealedViaIndexOrDay(ctx, target, day)) {
@@ -1332,7 +1369,7 @@ function executeFullIds(
       }
       const chosen = target.itemIdx !== undefined ? slices[target.itemIdx] : undefined;
       effectiveRecord = chosen?.record ?? target.record;
-      const effStartMs = chosen?.start_ms ?? unit.start_ms;
+      const effStartMs = chosen?.start_ms ?? unit.start_ms ?? dayStartMs(day, env.clock);
       if (!gateAllowsAtom(gate, effectiveRecord, accountsRestedOn(unit), effStartMs)) {
         v2Error("OUTSIDE_ACCESS", `item ${target.handle} is outside your access`);
       }
@@ -1352,16 +1389,12 @@ function executeFullIds(
       currentAtMs = effStartMs;
     } else if (target.day !== undefined) {
       const doc = env.readDayDoc(target.day);
-      const found = doc?.atoms.find((a) =>
-        (target.item !== undefined && a.item === target.item)
-        || (target.unit !== undefined && a.unit === target.unit)
-        || (target.record !== undefined && a.record !== undefined && a.record.source === target.record.source && a.record.kind === target.record.kind && a.record.key === target.record.key),
-      );
+      const found = doc === null ? undefined : atomOfTarget(doc, target);
       if (found === undefined) v2Error("ENTITY_NOT_FOUND", `item ${target.handle} was not found`);
       effectiveRecord = found.record ?? target.record;
       source = effectiveRecord?.source ?? target.source ?? `${found.family}:local:day`;
       const accounts = found.accounts ?? (effectiveRecord === undefined ? [] : [accountOf(effectiveRecord.source)]);
-      if (!gateAllowsAtom(gate, effectiveRecord, accounts, found.start_ms)) {
+      if (!gateAllowsAtom(gate, effectiveRecord, accounts, lineMs(found, target.day, env.clock))) {
         v2Error("OUTSIDE_ACCESS", `item ${target.handle} is outside your access`);
       }
       if (isAtomSealed(gate, found, found.chat ?? target.threadKey ?? undefined)) {
@@ -1590,7 +1623,7 @@ function executeEntityTarget(
           const source = atom.record?.source ?? `${atom.family}:local:day`;
           if (skipAsk && isAskSource(source, slugOf)) continue;
           const accounts = atom.accounts ?? (atom.record === undefined ? [] : [accountOf(atom.record.source)]);
-          if (!gateAllowsAtom(gate, atom.record, accounts, atom.start_ms)) {
+          if (!gateAllowsAtom(gate, atom.record, accounts, lineMs(atom, d, env.clock))) {
             outsideAccess = true;
             continue;
           }
@@ -2464,6 +2497,7 @@ interface DayEntryWithMedia {
   readonly entry: ReadItemEntry;
   readonly key: WindowKey;
   readonly imageRecord?: RecordRef;
+  readonly atom?: DayAtom;
 }
 
 function compareWindowKeys(a: WindowKey, b: WindowKey, descending: boolean): number {
@@ -2472,6 +2506,14 @@ function compareWindowKeys(a: WindowKey, b: WindowKey, descending: boolean): num
   if (a.dated !== b.dated) return a.dated ? -1 : 1;
   if (a.ms !== b.ms) return (a.ms < b.ms ? -1 : 1) * toward;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function dayStartMs(day: string | null, clock: DaySettings): number | null {
+  return day === null ? null : dayBounds(day, clock).start_ms;
+}
+
+function lineMs(atom: DayAtom, day: string, clock: DaySettings): number {
+  return atom.start_ms ?? dayBounds(day, clock).start_ms;
 }
 
 function atomKeyId(atom: DayAtom): string {
@@ -2503,6 +2545,7 @@ function loadWindowDayEntries(
     readonly stretches: { readonly clock: readonly TimeStretch[]; readonly date: readonly TimeStretch[] } | null;
     readonly order: ReadOrder | undefined;
     readonly collectMedia: boolean;
+    readonly headings?: boolean;
   },
 ): { readonly entries: DayEntryWithMedia[]; readonly isScheduled: boolean; readonly outsideAccess: boolean; readonly screenCut: boolean } {
   const { env, gate, lookup, slugOf } = ctx;
@@ -2513,7 +2556,8 @@ function loadWindowDayEntries(
 
   if (doc !== null) {
     for (const atom of doc.atoms) {
-      if (atom.flags.includes("heading")) continue;
+      const heading = atom.flags.includes("heading");
+      if (heading && opts.headings !== true) continue;
       const family = atom.family as V2Family;
       if (opts.familySet !== null && !opts.familySet.has(family)) continue;
       const source = atom.record?.source ?? `${family}:local:day`;
@@ -2530,7 +2574,7 @@ function loadWindowDayEntries(
       }
 
       const accounts = atom.accounts ?? (atom.record === undefined ? [] : [accountOf(atom.record.source)]);
-      if (!gateAllowsAtom(gate, atom.record, accounts, atom.start_ms)) {
+      if (!gateAllowsAtom(gate, atom.record, accounts, lineMs(atom, day, env.clock))) {
         outsideAccess = true;
         continue;
       }
@@ -2546,8 +2590,11 @@ function loadWindowDayEntries(
         if (!ok) continue;
       }
 
-      const refMs = atom.start_ms ?? dayBounds(day, env.clock).start_ms;
-      const key: WindowKey = { day, dated: dateOnly, ms: atom.start_ms ?? 0, id: atomKeyId(atom) };
+      const refMs = lineMs(atom, day, env.clock);
+      const lineId = atomKeyId(atom);
+      const key: WindowKey = heading
+        ? { day, dated: true, ms: HEADING_MS, id: lineId }
+        : { day, dated: dateOnly, ms: atom.start_ms ?? 0, id: lineId };
       const localPlace = placeLabelAt(atom.start_ms, day, dateOnly, env.presence);
       const entry: ReadItemEntry = {
         family,
@@ -2564,9 +2611,11 @@ function loadWindowDayEntries(
         ...(isScheduled ? { scheduled: true } : {}),
         ...(atom.record === undefined ? {} : { record: atom.record }),
         ...(atom.item === undefined ? {} : { item: atom.item }),
+        unit: atom.unit,
+        lineId,
       };
       const hasMedia = opts.collectMedia && (family === "photos" || (atom.pictures !== undefined && atom.pictures > 0)) && atom.record !== undefined;
-      entries.push({ entry, key, ...(hasMedia ? { imageRecord: atom.record } : {}) });
+      entries.push({ entry, key, atom, ...(hasMedia ? { imageRecord: atom.record } : {}) });
     }
   }
 
@@ -2626,12 +2675,249 @@ function buildWindowCursorContext(req: ParsedReadRequest, time: TimeWindow): Win
   };
 }
 
+function isDayPage(req: ParsedReadRequest, time: TimeWindow, cursorState: ReadCursorState | undefined): boolean {
+  const unfiltered = req.view === "items" && req.families === undefined && req.sources === undefined
+    && req.people === undefined && req.place === undefined && req.order !== "newest";
+  if (!unfiltered) return false;
+  if (cursorState !== undefined) return cursorState.kind === "window_items" && cursorState.window?.day_page !== undefined;
+  return time.source === "date";
+}
+
+function dayLineChars(entry: ReadItemEntry): number {
+  const open = entry.digest === undefined || !("open" in entry.digest) ? 0 : JSON.stringify(entry.digest.open).length;
+  return DAY_LINE_CHARS + entry.text.length + open;
+}
+
+function spanOf(entries: readonly ReadItemEntry[]): { readonly startMs: number | null; readonly endMs: number | null } {
+  let startMs: number | null = null;
+  let endMs: number | null = null;
+  for (const entry of entries) {
+    if (entry.startMs === null || entry.dateOnly) continue;
+    const end = entry.endMs ?? entry.startMs;
+    if (startMs === null || entry.startMs < startMs) startMs = entry.startMs;
+    if (endMs === null || end > endMs) endMs = end;
+  }
+  return { startMs, endMs };
+}
+
+function familyRank(family: string): number {
+  const at = (FAMILIES as readonly string[]).indexOf(family);
+  return at === -1 ? FAMILIES.length : at;
+}
+
+interface DayStream {
+  readonly family: string;
+  readonly slug: string;
+  readonly members: readonly DayEntryWithMedia[];
+}
+
+interface DayPageParts {
+  readonly headings: readonly DayEntryWithMedia[];
+  readonly calls: ReadonlyMap<string, readonly DayEntryWithMedia[]>;
+  readonly chats: ReadonlyMap<string, readonly DayEntryWithMedia[]>;
+  readonly streams: readonly DayStream[];
+}
+
+function partsOfDay(entries: readonly DayEntryWithMedia[]): DayPageParts {
+  const headings: DayEntryWithMedia[] = [];
+  const calls = new Map<string, DayEntryWithMedia[]>();
+  const chats = new Map<string, DayEntryWithMedia[]>();
+  const streams = new Map<string, { family: string; slug: string; members: DayEntryWithMedia[] }>();
+  const into = (map: Map<string, DayEntryWithMedia[]>, key: string, each: DayEntryWithMedia): void => {
+    const list = map.get(key) ?? [];
+    list.push(each);
+    map.set(key, list);
+  };
+  for (const each of entries) {
+    const { family, threadKey, sourceSlug } = each.entry;
+    if (each.atom?.flags.includes("heading") === true) headings.push(each);
+    else if (family === "callaudio" && threadKey !== undefined) into(calls, threadKey, each);
+    else if (family === "messages" && threadKey !== undefined) into(chats, threadKey, each);
+    else {
+      const key = `${family}\u0000${sourceSlug}`;
+      const stream = streams.get(key) ?? { family, slug: sourceSlug, members: [] };
+      stream.members.push(each);
+      streams.set(key, stream);
+    }
+  }
+  const ordered = [...streams.values()].sort((a, b) =>
+    familyRank(a.family) - familyRank(b.family)
+    || (a.family < b.family ? -1 : a.family > b.family ? 1 : 0)
+    || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  return { headings, calls, chats, streams: ordered };
+}
+
+function wholeStreams(streams: readonly DayStream[], summaries: readonly ReadItemEntry[], room: number): ReadonlySet<DayStream> {
+  const extra = streams.map((stream, at) => ({
+    stream,
+    extra: stream.members.reduce((sum, each) => sum + dayLineChars(each.entry), 0) - dayLineChars(summaries[at]!),
+  }));
+  extra.sort((a, b) => a.extra - b.extra);
+  const whole = new Set<DayStream>();
+  let left = room;
+  for (const { stream, extra: more } of extra) {
+    if (more > 0 && more > left) break;
+    whole.add(stream);
+    left -= more;
+  }
+  return whole;
+}
+
+function dayPageOf(
+  day: string,
+  entries: readonly DayEntryWithMedia[],
+  budget: number,
+  ctx: ReadCtx,
+): { readonly digests: readonly DayEntryWithMedia[]; readonly timeline: readonly DayEntryWithMedia[] } {
+  const { env, lookup } = ctx;
+  const dayOffset = offsetAt(dayBounds(day, env.clock).start_ms, env.presence, env.clock);
+  const parts = partsOfDay(entries);
+
+  const digestOf = (members: readonly DayEntryWithMedia[], family: V2Family, text: string, digest: ReadDigest, threadKey?: string): ReadItemEntry => {
+    const lines = members.map((each) => each.entry);
+    const { startMs, endMs } = spanOf(lines);
+    const slugs = [...new Set(lines.map((entry) => entry.sourceSlug))];
+    return {
+      family,
+      source: lines[0]?.source ?? `${family}:local:day`,
+      sourceSlug: slugs.join(", "),
+      day,
+      startMs,
+      endMs,
+      dateOnly: false,
+      localOffset: dayOffset,
+      ...(threadKey === undefined ? {} : { threadKey, threadTitle: lines[0]?.threadTitle ?? threadKey }),
+      text,
+      digest,
+    };
+  };
+
+  const callLines = [...parts.calls.entries()].map(([threadKey, members]) => {
+    const head = members.reduce((held, each) => {
+      const start = each.entry.startMs ?? Infinity;
+      const heldStart = held.entry.startMs ?? Infinity;
+      const longer = (each.entry.endMs ?? start) > (held.entry.endMs ?? heldStart);
+      return start < heldStart || (start === heldStart && longer) ? each : held;
+    });
+    return digestOf(members, "callaudio", head.entry.text, { what: "call", count: members.length - 1 }, threadKey);
+  }).sort((a, b) => (a.startMs ?? 0) - (b.startMs ?? 0));
+
+  const chatsByActivity = [...parts.chats.entries()].map(([threadKey, members]) => {
+    const timed = members.filter((each) => each.entry.startMs !== null);
+    return { threadKey, members, timed, startMs: spanOf(timed.map((each) => each.entry)).startMs };
+  }).sort((a, b) => b.timed.length - a.timed.length || (a.startMs ?? Infinity) - (b.startMs ?? Infinity));
+  const shown = chatsByActivity.length > DAY_CHAT_LINES ? chatsByActivity.slice(0, DAY_CHAT_LINES - 1) : chatsByActivity;
+  const chatLines = shown.map(({ threadKey, members, timed }) => {
+    const title = timed.length === 0
+      ? members[0]!.entry.text
+      : lookup.threadByKey(threadKey)?.title ?? timed[0]!.atom?.block?.title ?? "a chat";
+    return digestOf(timed.length === 0 ? members : timed, "messages", title, { what: "chat", count: timed.length }, threadKey);
+  });
+  const rest = chatsByActivity.slice(shown.length);
+  if (rest.length > 0) {
+    chatLines.push(digestOf(rest.flatMap(({ members }) => members), "messages", "", { what: "more chats", count: rest.length, open: { families: ["messages"] } }));
+  }
+
+  const streamsOfFamily = new Map<string, number>();
+  for (const stream of parts.streams) streamsOfFamily.set(stream.family, (streamsOfFamily.get(stream.family) ?? 0) + 1);
+  const summaries = parts.streams.map((stream) => {
+    const named = (FAMILIES as readonly string[]).includes(stream.family);
+    const open: DigestOpen = {
+      ...(named ? { families: [stream.family as V2Family] } : {}),
+      ...(!named || streamsOfFamily.get(stream.family)! > 1 ? { sources: [stream.slug] } : {}),
+    };
+    return digestOf(stream.members, stream.family as V2Family, "", { what: "lines", count: stream.members.length, open });
+  });
+
+  const fixed = [...callLines, ...chatLines, ...parts.headings.map((each) => each.entry)];
+  const room = budget - DAY_PAGE_HEAD_CHARS
+    - fixed.reduce((sum, entry) => sum + dayLineChars(entry), 0)
+    - summaries.reduce((sum, entry) => sum + dayLineChars(entry), 0);
+  const whole = wholeStreams(parts.streams, summaries, room);
+
+  const digestEntries = [...callLines, ...chatLines, ...summaries.filter((_, at) => !whole.has(parts.streams[at]!))];
+  const digests = digestEntries.map((entry, at) => ({
+    entry,
+    key: { day, dated: true, ms: DIGEST_MS, id: `digest\u0000${String(at).padStart(4, "0")}` },
+  }));
+  const timeline = [...parts.headings, ...parts.streams.filter((stream) => whole.has(stream)).flatMap((stream) => stream.members)]
+    .sort((a, b) => compareWindowKeys(a.key, b.key, false));
+  return { digests, timeline };
+}
+
+function executeDayPage(
+  req: ParsedReadRequest,
+  time: TimeWindow,
+  ctx: ReadCtx,
+  cursorState: ReadCursorState | undefined,
+): ReadResult {
+  const { env } = ctx;
+  const today = civilDay(env.nowMs, env.clock);
+  const day = time.from_day ?? civilDay(time.from_ms ?? env.nowMs, env.clock);
+  const held = env.listAvailableDays === undefined || env.listAvailableDays(day, day).includes(day);
+  const loaded = held
+    ? loadWindowDayEntries(day, today, time, ctx, {
+        familySet: null,
+        sourceSet: null,
+        skipAsk: excludesAsk(env, undefined),
+        peopleSets: null,
+        peopleIds: null,
+        peopleMode: req.people_mode,
+        stretches: null,
+        order: req.order,
+        collectMedia: false,
+        headings: true,
+      })
+    : { entries: [], isScheduled: day > today, outsideAccess: false, screenCut: false };
+  const resumed = cursorState?.kind === "window_items" ? cursorState : undefined;
+  const budget = resumed?.window?.day_page?.budget ?? req.max_chars;
+  const windowCtx: WindowCursorContext = { ...buildWindowCursorContext(req, time), day_page: { budget } };
+  const { digests, timeline } = dayPageOf(day, loaded.entries, budget, ctx);
+
+  const feed = new PageFeed(req.max_chars);
+  const items: ReadItemEntry[] = [];
+  const rows: JsonObject[] = [];
+  let firstKey: WindowKey | undefined;
+  let lastKey: WindowKey | undefined;
+  let nextCursorState: ReadCursorState | undefined;
+  for (const each of [...digests, ...timeline]) {
+    if (resumed !== undefined && compareWindowKeys(each.key, resumed.key, false) <= 0) continue;
+    if (feed.full) {
+      if (lastKey !== undefined) nextCursorState = windowCursor(lastKey, windowCtx);
+      break;
+    }
+    items.push(each.entry);
+    rows.push({ key: each.key, resume: "after", imageOffset: 0 });
+    feed.addChars(dayLineChars(each.entry));
+    firstKey ??= each.key;
+    lastKey = each.key;
+  }
+
+  return {
+    view: "items",
+    targetKind: "window",
+    ...(loaded.isScheduled ? { scheduled: true } : {}),
+    time,
+    items,
+    paging: {
+      grow: "forward",
+      rows,
+      ...(firstKey === undefined ? {} : { next: windowCursor(firstKey, windowCtx) }),
+    },
+    images: [],
+    omittedImages: 0,
+    ...(nextCursorState === undefined ? {} : { nextCursorState }),
+    outsideAccess: loaded.outsideAccess,
+  };
+}
+
 function executeWindowRead(
   req: ParsedReadRequest,
   time: TimeWindow,
   ctx: ReadCtx,
   cursorState: ReadCursorState | undefined,
 ): ReadResult {
+  if (isDayPage(req, time, cursorState)) return executeDayPage(req, time, ctx, cursorState);
   const { env, lookup } = ctx;
   const today = civilDay(env.nowMs, env.clock);
   const fromDay = time.from_day ?? (time.from_ms !== null ? civilDay(time.from_ms, env.clock) : today);

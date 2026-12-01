@@ -633,6 +633,28 @@ function stripUndefined(value: unknown): Json {
   return JSON.parse(JSON.stringify(value)) as Json;
 }
 
+const LINE_TARGET_PREFIX = "line:";
+
+export function lineTargetKey(line: {
+  readonly family: string;
+  readonly day: string;
+  readonly unit: string;
+  readonly startMs: number | null;
+  readonly lineId: string;
+}): string {
+  return `${LINE_TARGET_PREFIX}${line.family}\0${line.day}\0${line.unit}\0${line.startMs ?? ""}\0${line.lineId}`;
+}
+
+export function isLineTargetKey(targetKey: string): boolean {
+  return targetKey.startsWith(LINE_TARGET_PREFIX);
+}
+
+export function lineIdOfTargetKey(targetKey: string): string | undefined {
+  if (!isLineTargetKey(targetKey)) return undefined;
+  const id = targetKey.slice(targetKey.lastIndexOf("\0") + 1);
+  return id === "" ? undefined : id;
+}
+
 export function encodeGroupRowRef<T extends { readonly collection: string }>(descriptor: T): string {
   const payload = stripUndefined({ v: 2, ...descriptor });
   const encoded = Buffer.from(canonical(payload), "utf8").toString("base64url");

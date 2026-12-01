@@ -637,6 +637,14 @@ export interface LexicalScanOptions {
   readonly newestYearBudget?: number;
 }
 
+export interface UnitMatchWalk {
+  readonly match: string;
+  readonly fromSlot: number;
+  readonly toSlot: number;
+  readonly newest: boolean;
+  readonly limit: number;
+}
+
 export interface LexicalUnitHit {
   readonly slot: number;
   readonly rank: number;
@@ -713,6 +721,7 @@ export interface IndexV2Read {
     work: Work,
   ): TrackPlaysResult;
   scanUnits(opts: LexicalScanOptions, work: Work): LexicalScanResult;
+  walkUnitsMatching(opts: UnitMatchWalk, work: Work): { rows: SearchUnitRow[]; more: boolean };
   pointUnit(slot: number, work: Work): SearchUnitRow | undefined;
   walkThreadDays(threadKey: string, opts: { fromDay?: string; toDay?: string; newest?: boolean; limit: number }, work: Work): { rows: ThreadDayRow[]; more: boolean };
   lookupRecord(record: RecordRef, work: Work, limit?: number): { slot: number; item_idx: number; version: string }[];
@@ -1471,6 +1480,17 @@ export class IndexV2 implements QueueFile {
     const vectorModel = this.vectorModel();
     const vectorsDir = this.vectors;
     const vecCfg = this.#vectorConfig;
+    const unitYears = (opts: { readonly fromSlot?: number; readonly toSlot?: number; readonly fromYear?: string; readonly toYear?: string; readonly newest?: boolean }): string[] => {
+      const dir = opts.newest === false ? "ASC" : "DESC";
+      const allYears = db.prepare(`SELECT year FROM fts_shards WHERE kind = 'unit' ORDER BY year ${dir}`).pluck().all() as string[];
+      const fromYear = opts.fromYear ?? (opts.fromSlot !== undefined && opts.fromSlot >= TIMED ? civilDay(Math.floor(opts.fromSlot / 1000), clock).slice(0, 4) : undefined);
+      const toYear = opts.toYear ?? (opts.toSlot !== undefined && opts.toSlot >= TIMED && opts.toSlot < Number.MAX_SAFE_INTEGER ? civilDay(Math.floor(opts.toSlot / 1000), clock).slice(0, 4) : undefined);
+      return allYears.filter((year) => {
+        if (fromYear !== undefined && year !== "0000" && year < fromYear) return false;
+        if (toYear !== undefined && year !== "0000" && year > toYear) return false;
+        return true;
+      });
+    };
 
     return {
       clock,
@@ -1625,14 +1645,7 @@ export class IndexV2 implements QueueFile {
 
       scanUnits(opts, work) {
         const dir = opts.newest === false ? "ASC" : "DESC";
-        const allYears = db.prepare(`SELECT year FROM fts_shards WHERE kind = 'unit' ORDER BY year ${dir}`).pluck().all() as string[];
-        const derivedFromYear = opts.fromYear ?? (opts.fromSlot !== undefined && opts.fromSlot >= TIMED ? civilDay(Math.floor(opts.fromSlot / 1000), clock).slice(0, 4) : undefined);
-        const derivedToYear = opts.toYear ?? (opts.toSlot !== undefined && opts.toSlot >= TIMED && opts.toSlot < Number.MAX_SAFE_INTEGER ? civilDay(Math.floor(opts.toSlot / 1000), clock).slice(0, 4) : undefined);
-        const activeYears = allYears.filter((year) => {
-          if (derivedFromYear !== undefined && year !== "0000" && year < derivedFromYear) return false;
-          if (derivedToYear !== undefined && year !== "0000" && year > derivedToYear) return false;
-          return true;
-        });
+        const activeYears = unitYears(opts);
         const totalBudget = opts.budget ?? SCAN_BUDGET;
         const budgets = allocateShardBudgets(activeYears, totalBudget, opts.newestYearBudget ?? NEWEST_YEAR_BUDGET);
         const lo = opts.fromSlot ?? UNTIMED;
@@ -1666,6 +1679,48 @@ export class IndexV2 implements QueueFile {
         }
 
         return { hits, capped, scannedFrom, shardsScanned, rowsScanned };
+      },
+
+      walkUnitsMatching(opts, work) {
+        const dir = opts.newest ? "DESC" : "ASC";
+        const ahead = (a: number, b: number): number => (opts.newest ? b - a : a - b);
+        const years = unitYears({
+          fromSlot: opts.fromSlot,
+          ...(opts.fromSlot < TIMED ? {} : { toSlot: opts.toSlot }),
+          newest: opts.newest,
+        });
+        let rows: SearchUnitRow[] = [];
+        let more = false;
+        let seenTo: number | null | undefined;
+        for (const year of years) {
+          let lo = opts.fromSlot;
+          let hi = opts.toSlot;
+          if (rows.length >= opts.limit) {
+            const cut = rows[opts.limit - 1]!.slot;
+            if (opts.newest) lo = Math.max(lo, cut + 1);
+            else hi = Math.min(hi, cut - 1);
+            if (lo > hi) continue;
+          }
+          const table = unitFtsTableName(year);
+          const stmt = db.prepare(`SELECT u.* FROM ${table} f CROSS JOIN search_units u ON u.slot = f.rowid WHERE ${table} MATCH ? AND f.rowid >= ? AND f.rowid <= ? ORDER BY f.rowid ${dir} LIMIT ?`);
+          const walked = work.walk<SearchUnitRow>(stmt, [opts.match, lo, hi], opts.limit);
+          rows.push(...walked.rows);
+          rows.sort((a, b) => ahead(a.slot, b.slot));
+          if (walked.more) {
+            more = true;
+            const last = walked.rows.at(-1)?.slot ?? null;
+            if (seenTo === undefined || last === null || (seenTo !== null && ahead(last, seenTo) < 0)) seenTo = last;
+          }
+        }
+        if (seenTo !== undefined) {
+          const reached = seenTo;
+          rows = reached === null ? [] : rows.filter((row) => ahead(row.slot, reached) <= 0);
+        }
+        if (rows.length >= opts.limit) {
+          more = true;
+          rows = rows.slice(0, opts.limit);
+        }
+        return { rows, more };
       },
 
       pointUnit(slot, work) {

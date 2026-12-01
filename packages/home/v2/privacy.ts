@@ -92,9 +92,12 @@ const TIMELINE_DAYS_SPEC = wireArr(wireObj(["day", "weekday", "offset"], {
       item: wireObj(["kind", "handle", "time", "offset", "family", "source", "thread_handle", "transcript"], {
         place: "free", speaker: "speaker", text: "free",
       }),
+      digest: wireObj(["kind", "handle", "time_span", "offset", "family", "source", "open_families", "open_sources"], { text: "free" }),
     },
   }),
 }));
+
+const IN_WINDOW_SPEC = wireObj(["span", "last_day"], { counts: wireArr(wireObj(["label"])) });
 
 const RESOLVE_SPEC = wireObj(["mode", "next_cursor"], {
   sections: wireArr(wireObj(["kind"], {
@@ -107,11 +110,12 @@ const RESOLVE_SPEC = wireObj(["mode", "next_cursor"], {
           subtitle: "free",
           contact_handles: wireArr("handle_value"),
           activity: ACTIVITY_SPEC,
+          in_window: IN_WINDOW_SPEC,
           threads: RESOLVE_THREADS_SPEC,
           call_transcripts: RESOLVE_THREADS_SPEC,
           ai_threads: RESOLVE_THREADS_SPEC,
         }),
-        thread: wireObj(["type", "handle", "source", "unit_label", "first_day", "last_day"], { title: "free" }),
+        thread: wireObj(["type", "handle", "source", "unit_label", "first_day", "last_day"], { title: "free", in_window: IN_WINDOW_SPEC }),
         place: wireObj(["type", "handle", "kind_label", "first_day", "last_day"], { name: "free", subtitle: "free" }),
       },
     }),
@@ -120,6 +124,7 @@ const RESOLVE_SPEC = wireObj(["mode", "next_cursor"], {
 
 const SEARCH_SPEC = wireObj(["order", "group_by", "next_cursor", "scanned_from"], {
   query: "search_query",
+  unscanned: wireObj(["from", "to", "days"]),
   not_searched: wireArr("keep"),
   scope_label: "free",
   hits: wireArr({

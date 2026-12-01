@@ -44,6 +44,7 @@ import type { V2Gate } from "./gate.js";
 import {
   accountsRestedOn,
   canonicalHandle,
+  comboPairs,
   factAccountsOf,
   TALLY_MONTH_COLLECTIONS,
   type IndexV2Read,
@@ -68,11 +69,12 @@ const PERSON_FACT_COLLECTIONS: readonly V2Collection[] = ["calls", "callaudio", 
 export const LOOKUP_SQL = {
   crewsByHandle: "SELECT crew FROM crew_members WHERE handle = ? LIMIT ?",
   combosByKv: "SELECT combo FROM combo_keys WHERE of = ? AND key = ? AND kv_id = ? LIMIT ?",
-  factsByCrewOf: "SELECT of, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_crew WHERE crew = ? AND of = ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
-  factsByCrewOfMonth: "SELECT of, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_crew WHERE crew = ? AND of = ? AND time_ms >= ? AND time_ms <= ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
-  factsByCombo: "SELECT of, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_combo WHERE combo = ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
-  factsByComboMonth: "SELECT of, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_combo WHERE combo = ? AND time_ms >= ? AND time_ms <= ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
+  factsByCrewOf: "SELECT of, combo, crew, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_crew WHERE crew = ? AND of = ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
+  factsByCrewOfMonth: "SELECT of, combo, crew, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_crew WHERE crew = ? AND of = ? AND time_ms >= ? AND time_ms <= ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
+  factsByCombo: "SELECT of, combo, crew, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_combo WHERE combo = ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
+  factsByComboMonth: "SELECT of, combo, crew, time_ms, sort_key, source, day, accounts, record FROM fact INDEXED BY fact_combo WHERE combo = ? AND time_ms >= ? AND time_ms <= ? ORDER BY time_ms DESC, sort_key DESC LIMIT ?",
   unitsByThread: "SELECT slot, family, source, accounts, day, start_ms, end_ms, item_count FROM search_units INDEXED BY search_units_thread WHERE thread_key = ? ORDER BY day DESC, slot DESC LIMIT ?",
+  unitsByThreadDays: "SELECT slot, family, source, accounts, day, start_ms, end_ms, item_count FROM search_units INDEXED BY search_units_thread WHERE thread_key = ? AND day >= ? AND day <= ? ORDER BY day DESC, slot DESC LIMIT ?",
 } as const;
 
 export const LOOKUP_PLACES_SQL = {
@@ -190,12 +192,92 @@ interface ReachAcc {
 
 interface FactMonthRow {
   of: string;
+  combo: number;
+  crew: number;
   time_ms: number;
   sort_key: number;
   source: string;
   day: string;
   accounts: string | null;
   record: string | null;
+}
+
+export const FACT_KEYS_SQL = {
+  combo: "SELECT keys FROM combos WHERE id = ?",
+  kv: "SELECT val FROM fact_kv WHERE id = ?",
+  crew: "SELECT handles FROM crews WHERE id = ?",
+} as const;
+
+const SEAL_LOOKUP_ROWS = 3;
+
+export class FactKeys {
+  readonly #combos = new Map<number, ReadonlyMap<string, string>>();
+  readonly #chats = new Map<number, string | undefined>();
+  readonly #kvVals = new Map<number, string>();
+  readonly #crews = new Map<number, readonly string[]>();
+  readonly #comboStmt;
+  readonly #kvStmt;
+  readonly #crewStmt;
+
+  constructor(index: IndexV2Read, private readonly work: Work) {
+    this.#comboStmt = index.db.prepare(FACT_KEYS_SQL.combo);
+    this.#kvStmt = index.db.prepare(FACT_KEYS_SQL.kv);
+    this.#crewStmt = index.db.prepare(FACT_KEYS_SQL.crew);
+  }
+
+  kvVal(kvId: number): string {
+    const cached = this.#kvVals.get(kvId);
+    if (cached !== undefined) return cached;
+    const row = this.work.point<{ val: string }>(this.#kvStmt, [kvId]);
+    const val = row?.val ?? "";
+    this.#kvVals.set(kvId, val);
+    return val;
+  }
+
+  comboKeys(comboId: number): ReadonlyMap<string, string> {
+    const cached = this.#combos.get(comboId);
+    if (cached !== undefined) return cached;
+    const row = this.work.point<{ keys: string }>(this.#comboStmt, [comboId]);
+    const map = new Map<string, string>();
+    if (row !== undefined && row.keys !== "") {
+      for (const [k, kvId] of comboPairs(row.keys)) {
+        map.set(k, this.kvVal(kvId));
+      }
+    }
+    this.#combos.set(comboId, map);
+    return map;
+  }
+
+  chatOf(comboId: number): string | undefined {
+    const known = this.#combos.get(comboId);
+    if (known !== undefined) return known.get("chat");
+    if (this.#chats.has(comboId)) return this.#chats.get(comboId);
+    const row = this.work.point<{ keys: string }>(this.#comboStmt, [comboId]);
+    const kvId = row === undefined || row.keys === "" ? undefined : comboPairs(row.keys).find(([key]) => key === "chat")?.[1];
+    const chat = kvId === undefined ? undefined : this.kvVal(kvId);
+    this.#chats.set(comboId, chat);
+    return chat;
+  }
+
+  crewHandles(crewId: number): readonly string[] {
+    if (crewId === 0) return [];
+    const cached = this.#crews.get(crewId);
+    if (cached !== undefined) return cached;
+    const row = this.work.point<{ handles: string }>(this.#crewStmt, [crewId]);
+    const list = row === undefined || row.handles === "" ? [] : row.handles.split("\x1e");
+    this.#crews.set(crewId, list);
+    return list;
+  }
+}
+
+export function isFactSealed(
+  handles: readonly string[],
+  chatKey: string | undefined,
+  gate: V2Gate,
+): boolean {
+  if (!gate.hasSeal) return false;
+  if (chatKey !== undefined && chatKey !== "" && gate.isThreadSealed(chatKey)) return true;
+  return !gate.allowsHandles(handles);
 }
 
 function compareStr(a: string, b: string): number {
@@ -286,8 +368,9 @@ function reachFromAccMap(map: ReadonlyMap<string, ReachAcc>): EntityReach {
   return out;
 }
 
-function crewIdsForHandles(indexV2: IndexV2Read, handles: readonly EntityHandle[], work: Work): number[] {
+function crewIdsForHandles(indexV2: IndexV2Read, handles: readonly EntityHandle[], work: Work): { readonly crews: number[]; readonly more: boolean } {
   const crews = new Set<number>();
+  let more = false;
   const stmt = indexV2.db.prepare(LOOKUP_SQL.crewsByHandle);
   const canonicals = new Set<string>();
   for (const handle of handles) {
@@ -295,14 +378,157 @@ function crewIdsForHandles(indexV2: IndexV2Read, handles: readonly EntityHandle[
     if (handle.value.trim() !== "") canonicals.add(canonicalHandle(handle.value));
   }
   for (const h of canonicals) {
-    if (work.out || crews.size >= MAX_CREWS_PER_PERSON) break;
-    const { rows } = work.walk<{ crew: number }>(stmt, [h], MAX_CREWS_PER_HANDLE);
-    for (const row of rows) {
+    if (work.out || crews.size >= MAX_CREWS_PER_PERSON) {
+      more = true;
+      break;
+    }
+    const walked = work.walk<{ crew: number }>(stmt, [h], MAX_CREWS_PER_HANDLE);
+    if (walked.more) more = true;
+    for (const row of walked.rows) {
+      if (crews.size >= MAX_CREWS_PER_PERSON) {
+        more = true;
+        break;
+      }
       crews.add(row.crew);
-      if (crews.size >= MAX_CREWS_PER_PERSON) break;
     }
   }
-  return [...crews];
+  return { crews: [...crews], more };
+}
+
+interface Activity {
+  count: number;
+  firstDay: string | null;
+  lastDay: string | null;
+  lastMs: number;
+  withheld: boolean;
+  more: boolean;
+}
+
+type ActivityKey = { readonly crew: number } | { readonly combo: number };
+
+function activityIn(
+  indexV2: IndexV2Read,
+  of: V2Collection,
+  key: ActivityKey,
+  gate: V2Gate,
+  keys: FactKeys,
+  clock: DaySettings,
+  work: Work,
+  window?: ActivityWindow,
+): Activity {
+  const out: Activity = { count: 0, firstDay: null, lastDay: null, lastMs: 0, withheld: false, more: false };
+  const add = (n: number, firstDay: string, lastDay: string, lastMs: number): void => {
+    if (n <= 0) return;
+    out.count += n;
+    if (out.firstDay === null || firstDay < out.firstDay) out.firstDay = firstDay;
+    if (out.lastDay === null || lastDay > out.lastDay) out.lastDay = lastDay;
+    if (lastMs > out.lastMs) out.lastMs = lastMs;
+  };
+  const sealed = (row: { readonly combo: number; readonly crew: number }): boolean | undefined => {
+    if (!gate.hasSeal) return false;
+    if (!work.reserve(SEAL_LOOKUP_ROWS)) return undefined;
+    return isFactSealed(keys.crewHandles(row.crew), keys.chatOf(row.combo), gate);
+  };
+  const walkFacts = (fromMs: number | undefined, toMs: number | undefined, limit: number): { rows: FactMonthRow[]; more: boolean } => {
+    if ("crew" in key) {
+      return fromMs === undefined || toMs === undefined
+        ? work.walk<FactMonthRow>(indexV2.db.prepare(LOOKUP_SQL.factsByCrewOf), [key.crew, of], limit)
+        : work.walk<FactMonthRow>(indexV2.db.prepare(LOOKUP_SQL.factsByCrewOfMonth), [key.crew, of, fromMs, toMs], limit);
+    }
+    return work.walk<FactMonthRow>(indexV2.db.prepare(LOOKUP_SQL.factsByComboMonth), [key.combo, fromMs ?? Number.MIN_SAFE_INTEGER, toMs ?? Number.MAX_SAFE_INTEGER], limit);
+  };
+  const countFacts = (fromMs: number | undefined, toMs: number | undefined): boolean => {
+    const walked = walkFacts(fromMs, toMs, MAX_FACT_ROWS);
+    if (walked.more) out.more = true;
+    for (const row of walked.rows) {
+      if (row.of !== of) continue;
+      const seal = sealed(row);
+      if (seal === undefined) {
+        out.more = true;
+        return false;
+      }
+      if (seal) continue;
+      if (!accountsAllowedAt(gate, factAccountsOf(row.accounts, row.record), row.source, row.time_ms)) {
+        out.withheld = true;
+        continue;
+      }
+      add(1, row.day, row.day, row.time_ms);
+    }
+    return true;
+  };
+
+  const tallied = TALLY_MONTH_COLLECTIONS.has(of);
+  if (!gate.allowsFamily(COLLECTION_FAMILY[of])) {
+    if (window === undefined) {
+      out.withheld = tallied
+        ? indexV2.walkTallyMonths({ of, ...key, limit: 1 }, work).rows.length > 0
+        : walkFacts(undefined, undefined, 1).rows.length > 0;
+    }
+    return out;
+  }
+  if (!tallied) {
+    countFacts(window?.fromMs, window?.toMs);
+    return out;
+  }
+
+  const walked = indexV2.walkTallyMonths({
+    of,
+    ...key,
+    ...(window === undefined ? {} : { fromMonth: civilDay(window.fromMs, clock).slice(0, 7), toMonth: civilDay(window.toMs, clock).slice(0, 7) }),
+    limit: MAX_TALLY_ROWS,
+  }, work);
+  if (walked.more) out.more = true;
+  const byMonth = new Map<string, TallyMonthRow[]>();
+  for (const row of walked.rows) {
+    const list = byMonth.get(row.month) ?? [];
+    list.push(row);
+    byMonth.set(row.month, list);
+  }
+  for (const [month, monthRows] of byMonth) {
+    const rows: TallyMonthRow[] = [];
+    for (const row of monthRows) {
+      const seal = sealed(row);
+      if (seal === undefined) {
+        out.more = true;
+        return out;
+      }
+      if (!seal) rows.push(row);
+    }
+    if (rows.length === 0) continue;
+    const bounds = monthBoundsMs(month, clock);
+    if (bounds === null) {
+      if (window !== undefined) continue;
+      for (const row of rows) {
+        if (!accountsAllowedAt(gate, row.accounts, row.source, row.u)) {
+          out.withheld = true;
+          continue;
+        }
+        add(row.n, civilDay(row.t, clock), civilDay(row.u, clock), row.u);
+      }
+      continue;
+    }
+    const verdicts = rows.map((row) => classifyTallyMonthRow(gate, row, bounds));
+    const whole = window === undefined || (bounds.startMs >= window.fromMs && bounds.endMs <= window.toMs);
+    if (whole && !verdicts.includes("boundary")) {
+      rows.forEach((row, at) => {
+        if (verdicts[at] === "denied") out.withheld = true;
+        else add(row.n, civilDay(row.t, clock), civilDay(row.u, clock), row.u);
+      });
+      continue;
+    }
+    if (verdicts.every((verdict) => verdict === "denied")) {
+      out.withheld = true;
+      continue;
+    }
+    if (work.out) {
+      out.more = true;
+      break;
+    }
+    const fromMs = window === undefined ? bounds.startMs : Math.max(bounds.startMs, window.fromMs);
+    const toMs = window === undefined ? bounds.endMs : Math.min(bounds.endMs, window.toMs);
+    if (!countFacts(fromMs, toMs)) break;
+  }
+  return out;
 }
 
 function comboIdsForKv(indexV2: IndexV2Read, of: string, key: string, value: string, work: Work): number[] {
@@ -343,85 +569,25 @@ export function recomputeThreadActivity(
   let withheld = false;
   let budgetExhausted = false;
 
-  if (kind === "messages" && TALLY_MONTH_COLLECTIONS.has("messages")) {
-    const famAllowed = gate.allowsFamily("messages");
+  if (kind === "messages") {
     const combos = comboIdsForKv(indexV2, "messages", "chat", threadKey, work);
     if (work.out) budgetExhausted = true;
-    const factComboMonthStmt = indexV2.db.prepare(LOOKUP_SQL.factsByComboMonth);
+    const keys = new FactKeys(indexV2, work);
     for (const combo of combos) {
       if (work.out) {
         budgetExhausted = true;
         break;
       }
-      const { rows } = indexV2.walkTallyMonths({ of: "messages", combo, limit: MAX_TALLY_ROWS }, work);
+      const seen = activityIn(indexV2, "messages", { combo }, gate, keys, clock, work);
       if (work.out) budgetExhausted = true;
-      const byMonth = new Map<string, TallyMonthRow[]>();
-      for (const row of rows) {
-        const list = byMonth.get(row.month) ?? [];
-        list.push(row);
-        byMonth.set(row.month, list);
+      if (seen.withheld) {
+        withheld = true;
+        gate.noteWithheld("grant");
       }
-      for (const [month, monthRows] of byMonth) {
-        if (!famAllowed) {
-          withheld = true;
-          gate.noteWithheld("grant");
-          continue;
-        }
-        const bounds = monthBoundsMs(month, clock);
-        if (bounds === null) {
-          for (const row of monthRows) {
-            if (!accountsAllowedAt(gate, row.accounts, row.source, row.u)) {
-              withheld = true;
-              gate.noteWithheld("grant");
-              continue;
-            }
-            count += row.n;
-            const fDay = civilDay(row.t, clock);
-            const lDay = civilDay(row.u, clock);
-            if (firstDay === null || fDay < firstDay) firstDay = fDay;
-            if (lastDay === null || lDay > lastDay) lastDay = lDay;
-            if (row.u > lastMs) lastMs = row.u;
-          }
-          continue;
-        }
-        const decisions = monthRows.map((row) => ({ row, verdict: classifyTallyMonthRow(gate, row, bounds) }));
-        const hasBoundary = decisions.some((d) => d.verdict === "boundary");
-        if (!hasBoundary) {
-          for (const { row, verdict } of decisions) {
-            if (verdict === "denied") {
-              withheld = true;
-              gate.noteWithheld("grant");
-              continue;
-            }
-            count += row.n;
-            const fDay = civilDay(row.t, clock);
-            const lDay = civilDay(row.u, clock);
-            if (firstDay === null || fDay < firstDay) firstDay = fDay;
-            if (lastDay === null || lDay > lastDay) lastDay = lDay;
-            if (row.u > lastMs) lastMs = row.u;
-          }
-          continue;
-        }
-        if (work.out) {
-          budgetExhausted = true;
-          break;
-        }
-        const walked = work.walk<FactMonthRow>(factComboMonthStmt, [combo, bounds.startMs, bounds.endMs], MAX_FACT_ROWS);
-        if (work.out) budgetExhausted = true;
-        for (const fRow of walked.rows) {
-          if (fRow.of !== "messages") continue;
-          const accs = factAccountsOf(fRow.accounts, fRow.record);
-          if (!accountsAllowedAt(gate, accs, fRow.source, fRow.time_ms)) {
-            withheld = true;
-            gate.noteWithheld("grant");
-            continue;
-          }
-          count += 1;
-          if (firstDay === null || fRow.day < firstDay) firstDay = fRow.day;
-          if (lastDay === null || fRow.day > lastDay) lastDay = fRow.day;
-          if (fRow.time_ms > lastMs) lastMs = fRow.time_ms;
-        }
-      }
+      count += seen.count;
+      if (seen.firstDay !== null && (firstDay === null || seen.firstDay < firstDay)) firstDay = seen.firstDay;
+      if (seen.lastDay !== null && (lastDay === null || seen.lastDay > lastDay)) lastDay = seen.lastDay;
+      if (seen.lastMs > lastMs) lastMs = seen.lastMs;
     }
     if (count > 0 || withheld || budgetExhausted) {
       return { count, firstDay, lastDay, lastMs, withheld, budgetExhausted };
@@ -458,6 +624,117 @@ export function recomputeThreadActivity(
   }
 
   return { count, firstDay, lastDay, lastMs, withheld, budgetExhausted };
+}
+
+export interface ActivityWindow {
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+export interface WindowCount {
+  readonly label: string;
+  readonly count: number;
+  readonly more: boolean;
+}
+
+export interface WindowActivity {
+  readonly counts: readonly WindowCount[];
+  readonly total: number;
+  readonly partial: boolean;
+}
+
+class WindowTally {
+  readonly #counts = new Map<string, { count: number; more: boolean }>();
+
+  add(label: string, count: number, more = false): void {
+    if (count <= 0 && !more) return;
+    const held = this.#counts.get(label) ?? { count: 0, more: false };
+    held.count += count;
+    held.more ||= more;
+    this.#counts.set(label, held);
+  }
+
+  has(label: string): boolean {
+    return this.#counts.has(label);
+  }
+
+  done(partial: boolean): WindowActivity {
+    const counts = [...this.#counts.entries()]
+      .sort(([a], [b]) => compareStr(a, b))
+      .map(([label, { count, more }]) => ({ label, count, more }));
+    return { counts, total: counts.reduce((sum, each) => sum + each.count, 0), partial };
+  }
+}
+
+export function windowActivityOf(
+  entity: EntityRecord,
+  threads: readonly EntityThread[],
+  indexV2: IndexV2Read,
+  gate: V2Gate,
+  clock: DaySettings,
+  work: Work,
+  window: ActivityWindow,
+): WindowActivity {
+  const tally = new WindowTally();
+  const keys = new FactKeys(indexV2, work);
+  if (entity.type === "thread") {
+    const threadKey = entity.entity_id.startsWith("thread:") ? entity.entity_id.slice("thread:".length) : entity.entity_id;
+    const kind = entity.thread?.kind ?? "messages";
+    const combos = kind === "messages" ? comboIdsForKv(indexV2, "messages", "chat", threadKey, work) : [];
+    for (const combo of combos) {
+      if (work.out) break;
+      const seen = activityIn(indexV2, "messages", { combo }, gate, keys, clock, work, window);
+      tally.add(kind, seen.count, seen.more);
+    }
+    const unitsHideNoMember = combos.length === 0 && !gate.hasSeal;
+    if (unitsHideNoMember) countThreadUnits(indexV2, threadKey, kind, gate, clock, work, window, tally);
+    return tally.done(work.out || (combos.length === 0 && gate.hasSeal));
+  }
+  if (!isPersonEntityType(entity.type)) return tally.done(false);
+  const { crews, more: moreCrews } = crewIdsForHandles(indexV2, entity.handles, work);
+  const byFacts: readonly string[] = crews.length === 0 ? [] : [...PERSON_TALLY_COLLECTIONS, ...PERSON_FACT_COLLECTIONS];
+  for (const col of [...PERSON_TALLY_COLLECTIONS, ...PERSON_FACT_COLLECTIONS]) {
+    if (!gate.allowsFamily(COLLECTION_FAMILY[col])) continue;
+    for (const crew of crews) {
+      if (work.out) break;
+      const seen = activityIn(indexV2, col, { crew }, gate, keys, clock, work, window);
+      tally.add(col, seen.count, seen.more);
+    }
+  }
+  const counted = new Set<string>([...byFacts, ...threads.map((thread) => thread.kind).filter((kind) => tally.has(kind))]);
+  for (const thread of threads) {
+    if (work.out) break;
+    if (counted.has(thread.kind)) continue;
+    countThreadUnits(indexV2, thread.thread_key, thread.kind, gate, clock, work, window, tally);
+  }
+  return tally.done(work.out || moreCrews);
+}
+
+function countThreadUnits(
+  indexV2: IndexV2Read,
+  threadKey: string,
+  label: string,
+  gate: V2Gate,
+  clock: DaySettings,
+  work: Work,
+  window: ActivityWindow,
+  tally: WindowTally,
+): void {
+  const stmt = indexV2.db.prepare(LOOKUP_SQL.unitsByThreadDays);
+  const walked = work.walk<Pick<SearchUnitRow, "slot" | "family" | "source" | "accounts" | "day" | "start_ms" | "end_ms" | "item_count">>(
+    stmt,
+    [threadKey, civilDay(window.fromMs, clock), civilDay(window.toMs, clock)],
+    MAX_UNIT_ROWS,
+  );
+  let n = 0;
+  for (const row of walked.rows) {
+    if (!gate.allowsFamily(row.family)) continue;
+    const atMs = row.end_ms ?? row.start_ms;
+    if (atMs !== null && (atMs < window.fromMs || atMs > window.toMs)) continue;
+    if (!gate.allowsAccounts(accountsRestedOn(row), atMs, false)) continue;
+    n += row.item_count;
+  }
+  tally.add(label, n, walked.more);
 }
 
 export function recomputeEntityUnderNarrowAccess(
@@ -511,108 +788,27 @@ export function recomputeEntityUnderNarrowAccess(
   let visibleLastMs = 0;
 
   if (isPersonEntityType(entity.type)) {
-    const crews = crewIdsForHandles(indexV2, entity.handles, work);
-    if (work.out) budgetExhausted = true;
-    const factCrewMonthStmt = indexV2.db.prepare(LOOKUP_SQL.factsByCrewOfMonth);
-
-    for (const col of PERSON_TALLY_COLLECTIONS) {
+    const { crews, more: moreCrews } = crewIdsForHandles(indexV2, entity.handles, work);
+    if (work.out || moreCrews) budgetExhausted = true;
+    const keys = new FactKeys(indexV2, work);
+    for (const col of [...PERSON_TALLY_COLLECTIONS, ...PERSON_FACT_COLLECTIONS]) {
       if (work.out) {
         budgetExhausted = true;
         break;
       }
-      const fam = COLLECTION_FAMILY[col];
-      const famAllowed = gate.allowsFamily(fam);
       for (const crew of crews) {
         if (work.out) {
           budgetExhausted = true;
           break;
         }
-        const { rows } = indexV2.walkTallyMonths({ of: col, crew, limit: MAX_TALLY_ROWS }, work);
+        const seen = activityIn(indexV2, col, { crew }, gate, keys, clock, work);
         if (work.out) budgetExhausted = true;
-        const byMonth = new Map<string, TallyMonthRow[]>();
-        for (const row of rows as readonly TallyMonthRow[]) {
-          const list = byMonth.get(row.month) ?? [];
-          list.push(row);
-          byMonth.set(row.month, list);
+        if (seen.withheld) {
+          withheld = true;
+          gate.noteWithheld("grant");
         }
-        for (const [month, monthRows] of byMonth) {
-          if (!famAllowed) {
-            withheld = true;
-            gate.noteWithheld("grant");
-            continue;
-          }
-          const bounds = monthBoundsMs(month, clock);
-          if (bounds === null) {
-            for (const row of monthRows) {
-              if (!accountsAllowedAt(gate, row.accounts, row.source, row.u)) {
-                withheld = true;
-                gate.noteWithheld("grant");
-                continue;
-              }
-              addReachAcc(reachAcc, col, row.n, civilDay(row.t, clock), civilDay(row.u, clock));
-              if (row.u > visibleLastMs) visibleLastMs = row.u;
-            }
-            continue;
-          }
-          const decisions = monthRows.map((row) => ({ row, verdict: classifyTallyMonthRow(gate, row, bounds) }));
-          const hasBoundary = decisions.some((d) => d.verdict === "boundary");
-          if (!hasBoundary) {
-            for (const { row, verdict } of decisions) {
-              if (verdict === "denied") {
-                withheld = true;
-                gate.noteWithheld("grant");
-                continue;
-              }
-              addReachAcc(reachAcc, col, row.n, civilDay(row.t, clock), civilDay(row.u, clock));
-              if (row.u > visibleLastMs) visibleLastMs = row.u;
-            }
-            continue;
-          }
-          if (work.out) {
-            budgetExhausted = true;
-            break;
-          }
-          const walked = work.walk<FactMonthRow>(factCrewMonthStmt, [crew, col, bounds.startMs, bounds.endMs], MAX_FACT_ROWS);
-          if (work.out) budgetExhausted = true;
-          for (const fRow of walked.rows) {
-            const accs = factAccountsOf(fRow.accounts, fRow.record);
-            if (!accountsAllowedAt(gate, accs, fRow.source, fRow.time_ms)) {
-              withheld = true;
-              gate.noteWithheld("grant");
-              continue;
-            }
-            addReachAcc(reachAcc, col, 1, fRow.day, fRow.day);
-            if (fRow.time_ms > visibleLastMs) visibleLastMs = fRow.time_ms;
-          }
-        }
-      }
-    }
-
-    const factStmt = indexV2.db.prepare(LOOKUP_SQL.factsByCrewOf);
-    for (const col of PERSON_FACT_COLLECTIONS) {
-      if (work.out) {
-        budgetExhausted = true;
-        break;
-      }
-      const fam = COLLECTION_FAMILY[col];
-      const famAllowed = gate.allowsFamily(fam);
-      for (const crew of crews) {
-        if (work.out) {
-          budgetExhausted = true;
-          break;
-        }
-        const { rows } = work.walk<FactMonthRow>(factStmt, [crew, col], MAX_FACT_ROWS);
-        if (work.out) budgetExhausted = true;
-        for (const row of rows) {
-          const accs = factAccountsOf(row.accounts, row.record);
-          if (!famAllowed || !accountsAllowedAt(gate, accs, row.source, row.time_ms)) {
-            withheld = true;
-            gate.noteWithheld("grant");
-            continue;
-          }
-          addReachAcc(reachAcc, col, 1, row.day, row.day);
-          if (row.time_ms > visibleLastMs) visibleLastMs = row.time_ms;
-        }
+        if (seen.firstDay !== null && seen.lastDay !== null) addReachAcc(reachAcc, col, seen.count, seen.firstDay, seen.lastDay);
+        if (seen.lastMs > visibleLastMs) visibleLastMs = seen.lastMs;
       }
     }
 

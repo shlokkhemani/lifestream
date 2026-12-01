@@ -348,7 +348,7 @@ function scopeColumns(columns: readonly string[], expr: string): string {
   return `${prefix} : (${expr})`;
 }
 
-function formatTagsAnchor(tagsFilter?: string): string {
+export function formatTagsAnchor(tagsFilter?: string): string {
   const trimmed = tagsFilter?.trim() ?? "";
   if (trimmed === "") return "tags_col : zall";
   return /\s/u.test(trimmed) ? `tags_col : (${trimmed})` : `tags_col : ${trimmed}`;

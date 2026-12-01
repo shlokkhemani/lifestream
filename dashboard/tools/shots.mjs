@@ -199,11 +199,11 @@ const boxesOf = section => `(() => {
   return boxes;
 })()`;
 
-if (kit) {
+if (kit && named.length === 0) {
   await shootKit();
   process.exit(0);
 }
-if (settingsShots) {
+if (settingsShots || kit) {
   await shootSettings();
   process.exit(0);
 }

@@ -10,7 +10,8 @@ import { threadRankScore, type EntityThreadInput } from "../directory.js";
 import type { IndexedDay } from "../search-index.js";
 import { openPeopleDb } from "../test/people-db.js";
 import { assertWalk, Work } from "../work.js";
-import { parseResolveRequest, V2Error } from "./contract.js";
+import { parseCountRequest, parseResolveRequest, V2Error } from "./contract.js";
+import { executeCount } from "./count.js";
 import { openV2Gate } from "./gate.js";
 import { IndexV2 } from "./index-db.js";
 import {
@@ -19,10 +20,12 @@ import {
   resolveFilterPerson,
   resolveFilterPlace,
   type AmbiguousCandidate,
+  type ResolvedEntityMatch,
 } from "./resolve.js";
 
 const CLOCK: DaySettings = { zone: "UTC", day_start_hour: 0 };
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
+const PARSE = { now_ms: NOW, settings: CLOCK };
 
 function makeHandleMap(entries: readonly (readonly [string, V2HandleEntry["meta"]])[]): Map<string, V2HandleEntry> {
   return new Map(
@@ -38,6 +41,28 @@ function makeHandleMap(entries: readonly (readonly [string, V2HandleEntry["meta"
       },
     ]),
   );
+}
+
+function windowCounts(window: ResolvedEntityMatch["window"]): (string | number)[][] | "uncounted" | null {
+  if (window === undefined) return null;
+  if (window === "uncounted") return "uncounted";
+  return window.counts.map((c) => [c.label, c.count]);
+}
+
+function messageFact(id: string, at: number, chat: string, who: readonly string[], account: string): DayFileFact {
+  return {
+    id,
+    family: "messages",
+    of: "messages",
+    time_ms: at,
+    start_ms: at,
+    end_ms: at,
+    keys: { chat, direction: "received", product: account.split(":")[0]!, searchable: "yes" },
+    who: who.map((handle, n) => ({ handle, role: n === 0 ? "sender" : "receiver" })),
+    measures: {},
+    lines: [],
+    from: { units: [`u-${id}`], record: { source: `${account}:mac`, kind: "message", key: id }, accounts: [account] },
+  };
 }
 
 function makeAccess(allow: Access["allow"]): Access {
@@ -216,7 +241,7 @@ describe("v2 resolve engine", () => {
       const req = parseResolveRequest({
         queries: ["Alex", "Office", "me"],
         ids: ["p0", "l2"],
-      });
+      }, PARSE);
       const res = executeResolve(req, {
         peopleDb,
         placesDb,
@@ -290,7 +315,7 @@ describe("v2 resolve engine", () => {
     ]);
 
     try {
-      const req = parseResolveRequest({ queries: ["Jordan"], limit: 2 });
+      const req = parseResolveRequest({ queries: ["Jordan"], limit: 2 }, PARSE);
       const page1 = executeResolve(req, { peopleDb, placesDb });
       expect(page1.sections[0]!.matches.map((m) => m.entity.entity_id)).toEqual([
         "person:jordan-lee",
@@ -360,19 +385,19 @@ describe("v2 resolve engine", () => {
     });
 
     try {
-      const res = executeResolve(parseResolveRequest({ queries: ["Morgan"] }), { peopleDb, placesDb: openPeopleDb([]), gate });
+      const res = executeResolve(parseResolveRequest({ queries: ["Morgan"] }, PARSE), { peopleDb, placesDb: openPeopleDb([]), gate });
       expect(res.sections[0]!.matches.map((m) => m.entity.entity_id)).toEqual(["person:morgan-open"]);
       expect(res.withheld).toBe(false);
 
       const threadOnly = executeResolve(
-        parseResolveRequest({ queries: ["Morgan"], types: ["thread"] }),
+        parseResolveRequest({ queries: ["Morgan"], types: ["thread"] }, PARSE),
         { peopleDb, gate },
       );
       expect(threadOnly.sections[0]!.matches).toEqual([]);
       expect(threadOnly.withheld).toBe(false);
 
       expect(() =>
-        executeResolve(parseResolveRequest({ ids: ["p2"] }), {
+        executeResolve(parseResolveRequest({ ids: ["p2"] }, PARSE), {
           peopleDb,
           gate,
           handles: makeHandleMap([["p2", { kind: "person", entity_id: "person:morgan-sealed", title: "Morgan Sealed" }]]),
@@ -499,7 +524,7 @@ describe("v2 resolve engine", () => {
     try {
       index.snapshot((read) => {
         const res = executeResolve(
-          parseResolveRequest({ queries: ["Casey"], types: ["person"] }),
+          parseResolveRequest({ queries: ["Casey"], types: ["person"] }, PARSE),
           { peopleDb, indexV2: read, clock: CLOCK, gate: narrowGate, work: new Work(20_000, false) },
         );
         expect(res.withheld).toBe(true);
@@ -525,14 +550,14 @@ describe("v2 resolve engine", () => {
     ]);
     try {
       const ok = executeResolve(
-        parseResolveRequest({ queries: ["Riley"], types: ["person"] }),
+        parseResolveRequest({ queries: ["Riley"], types: ["person"] }, PARSE),
         { peopleDb, placesDb: null },
       );
       expect(ok.sections[0]!.matches).toHaveLength(1);
 
       let caught: unknown;
       try {
-        executeResolve(parseResolveRequest({ queries: ["Office"] }), { peopleDb, placesDb: null });
+        executeResolve(parseResolveRequest({ queries: ["Office"] }, PARSE), { peopleDb, placesDb: null });
       } catch (err) {
         caught = err;
       }
@@ -656,26 +681,26 @@ describe("v2 resolve engine", () => {
       nowMs: NOW,
     });
     try {
-      const res = executeResolve(parseResolveRequest({ queries: ["Alex"], types: ["person", "thread"] }), { peopleDb, gate });
+      const res = executeResolve(parseResolveRequest({ queries: ["Alex"], types: ["person", "thread"] }, PARSE), { peopleDb, gate });
       expect(res.withheld).toBe(false);
       expect(res.sections[0]!.matches.map((m) => m.entity.entity_id)).toEqual([
         "person:alex-allowed",
         "thread:wa:alex-group",
       ]);
 
-      const threadOnly = executeResolve(parseResolveRequest({ queries: ["Alex"], types: ["thread"] }), { peopleDb, gate });
+      const threadOnly = executeResolve(parseResolveRequest({ queries: ["Alex"], types: ["thread"] }, PARSE), { peopleDb, gate });
       expect(threadOnly.withheld).toBe(false);
       expect(threadOnly.sections[0]!.matches.map((m) => m.entity.entity_id)).toEqual([
         "thread:wa:alex-allowed-dm",
         "thread:wa:alex-group",
       ]);
 
-      const selfRes = executeResolve(parseResolveRequest({ ids: ["p0"] }), { peopleDb, gate });
+      const selfRes = executeResolve(parseResolveRequest({ ids: ["p0"] }, PARSE), { peopleDb, gate });
       expect(selfRes.ids[0]!.entity.entity_id).toBe("person:self");
 
       let hiddenThreadErr: unknown;
       try {
-        executeResolve(parseResolveRequest({ ids: ["c9"] }), {
+        executeResolve(parseResolveRequest({ ids: ["c9"] }, PARSE), {
           peopleDb,
           gate,
           handles: makeHandleMap([
@@ -771,7 +796,7 @@ describe("v2 resolve engine", () => {
     try {
       let missingIndexErr: unknown;
       try {
-        executeResolve(parseResolveRequest({ queries: ["Sam"], types: ["person"] }), { peopleDb, indexV2: null, gate: timeGate });
+        executeResolve(parseResolveRequest({ queries: ["Sam"], types: ["person"] }, PARSE), { peopleDb, indexV2: null, gate: timeGate });
       } catch (err) {
         missingIndexErr = err;
       }
@@ -781,7 +806,7 @@ describe("v2 resolve engine", () => {
 
       index.snapshot((read) => {
         const boundaryRes = executeResolve(
-          parseResolveRequest({ queries: ["Sam"], types: ["person"] }),
+          parseResolveRequest({ queries: ["Sam"], types: ["person"] }, PARSE),
           { peopleDb, indexV2: read, clock: CLOCK, gate: timeGate },
         );
         expect(boundaryRes.withheld).toBe(true);
@@ -793,7 +818,7 @@ describe("v2 resolve engine", () => {
 
         const tinyWork = new Work(1, false);
         const exhaustedRes = executeResolve(
-          parseResolveRequest({ ids: ["p1"] }),
+          parseResolveRequest({ ids: ["p1"] }, PARSE),
           {
             peopleDb,
             indexV2: read,
@@ -868,17 +893,171 @@ describe("v2 resolve engine", () => {
       ],
     );
     try {
-      const drRes = executeResolve(parseResolveRequest({ queries: ["Dr"] }), { peopleDb, placesDb: openPeopleDb([]) });
+      const drRes = executeResolve(parseResolveRequest({ queries: ["Dr"] }, PARSE), { peopleDb, placesDb: openPeopleDb([]) });
       const ids = drRes.sections[0]!.matches.map((m) => m.entity.entity_id);
       expect(ids).toEqual(["person:dr-alice", "person:dr-bob"]);
 
-      const aliceRes = executeResolve(parseResolveRequest({ queries: ["Alice"] }), { peopleDb, placesDb: openPeopleDb([]) });
+      const aliceRes = executeResolve(parseResolveRequest({ queries: ["Alice"] }, PARSE), { peopleDb, placesDb: openPeopleDb([]) });
       expect(aliceRes.sections[0]!.matches.map((m) => m.entity.entity_id)).toEqual([
         "person:dr-alice",
         "person:alice-chen",
       ]);
     } finally {
       peopleDb.close();
+    }
+  });
+
+  it("ranks two same-name people by their activity in the question's window and labels each, under the access rule", () => {
+    const { index, cleanup } = makeIndexV2();
+    const OPEN = "whatsapp:+15550000001";
+    const CLOSED = "imessage:person-a@example.com";
+    const february = Date.parse("2026-02-11T10:00:00Z");
+    const thirteenth = Date.parse("2026-11-13T10:00:00Z");
+    const message = (id: string, at: number, who: string, account: string): DayFileFact => ({
+      id,
+      family: "messages",
+      of: "messages",
+      time_ms: at,
+      start_ms: at,
+      end_ms: at,
+      keys: { chat: `chat:${who}`, direction: "received", product: account.split(":")[0]!, searchable: "yes" },
+      who: [{ handle: who, role: "sender" }],
+      measures: {},
+      lines: [],
+      from: { units: [`u-${id}`], record: { source: `${account}:mac`, kind: "message", key: id }, accounts: [account] },
+    });
+    const dayOf = (day: string, facts: DayFileFact[]): IndexedDay => ({ inputs: "in-1", mtime_us: 1, atoms: [], facts: { window: dayBounds(day, CLOCK), facts } });
+    index.day("2026-02-11", dayOf("2026-02-11", [message("old-1", february, "phone:+15550000071", OPEN)]));
+    index.day("2026-11-13", dayOf("2026-11-13", [
+      message("new-1", thirteenth, "phone:+15550000072", OPEN),
+      message("new-2", thirteenth + 60_000, "phone:+15550000072", OPEN),
+      message("new-3", thirteenth + 120_000, "phone:+15550000072", CLOSED),
+    ]));
+    const peopleDb = openPeopleDb([
+      {
+        entity_id: "person:sam-old",
+        type: "person",
+        name: "Sam Ortiz",
+        handles: [{ id: "phone:+15550000071", kind: "phone", value: "+15550000071", account: OPEN }],
+        reach: { messages: [1, "2026-02-11", "2026-02-11"] },
+        last_ms: february,
+        score: 9,
+      },
+      {
+        entity_id: "person:sam-new",
+        type: "person",
+        name: "Sam Patel",
+        handles: [{ id: "phone:+15550000072", kind: "phone", value: "+15550000072", account: OPEN }],
+        reach: { messages: [3, "2026-11-13", "2026-11-13"] },
+        last_ms: thirteenth,
+        score: 2,
+      },
+    ]);
+    const ctx = { now_ms: NOW, settings: CLOCK };
+    const order = (res: ReturnType<typeof executeResolve>) => res.sections[0]!.matches.map((m) => [m.entity.entity_id, windowCounts(m.window)]);
+    try {
+      index.snapshot((read) => {
+        expect(order(executeResolve(parseResolveRequest({ queries: ["Sam"], types: ["person"] }, ctx), { peopleDb, indexV2: read, clock: CLOCK, nowMs: NOW }))).toEqual([
+          ["person:sam-old", null],
+          ["person:sam-new", null],
+        ]);
+        const onDay = executeResolve(parseResolveRequest({ queries: ["Sam"], types: ["person"], date: "2026-11-13" }, ctx), { peopleDb, indexV2: read, clock: CLOCK, nowMs: NOW });
+        expect(order(onDay)).toEqual([
+          ["person:sam-new", [["messages", 3]]],
+          ["person:sam-old", []],
+        ]);
+        expect(onDay.window).toMatchObject({ fromDay: "2026-11-13", toDay: "2026-11-13" });
+        const overMonth = executeResolve(parseResolveRequest({ queries: ["Sam"], types: ["person"], from: "2026-11-01", to: "2026-11-30" }, ctx), { peopleDb, indexV2: read, clock: CLOCK, nowMs: NOW });
+        expect(order(overMonth)[0]![0]).toBe("person:sam-new");
+        const narrow = openV2Gate({ access: makeAccess([{ reach: { account: OPEN, but: [] }, window: null, until_ms: null }]), peopleDb, nowMs: NOW });
+        expect(order(executeResolve(parseResolveRequest({ queries: ["Sam"], types: ["person"], date: "2026-11-13" }, ctx), { peopleDb, indexV2: read, clock: CLOCK, nowMs: NOW, gate: narrow, work: new Work(20_000, false) }))).toEqual([
+          ["person:sam-new", [["messages", 2]]],
+          ["person:sam-old", []],
+        ]);
+      });
+    } finally {
+      peopleDb.close();
+      cleanup();
+    }
+  });
+
+  it("never counts a hidden chat's messages in a window, for a person or for me, and agrees with count", () => {
+    const { index, cleanup } = makeIndexV2();
+    const ACCOUNT = "whatsapp:+15550000001";
+    const ME = "phone:+15550000001";
+    const PAT = "phone:+15550000081";
+    const at = Date.parse("2026-11-13T10:00:00Z");
+    index.day("2026-11-13", {
+      inputs: "in-sealed",
+      mtime_us: 1,
+      atoms: [],
+      facts: {
+        window: dayBounds("2026-11-13", CLOCK),
+        facts: [
+          ...[0, 1, 2].map((i) => messageFact(`hidden-${i}`, at + i * 60_000, "wa-hidden-group", [PAT, ME], ACCOUNT)),
+          messageFact("open-0", at + 10 * 60_000, "wa-pat-dm", [PAT, ME], ACCOUNT),
+        ],
+      },
+    });
+    const peopleDb = openPeopleDb([
+      { entity_id: "person:self", type: "person", is_self: true, name: "Owner Self", handles: [{ id: ME, kind: "phone", value: "+15550000001" }], score: 10 },
+      { entity_id: "person:pat", type: "person", name: "Pat Example", handles: [{ id: PAT, kind: "phone", value: "+15550000081" }], reach: { messages: [4, "2026-11-13", "2026-11-13"] }, score: 5 },
+    ]);
+    const sealed = openV2Gate({ peopleDb, sealedThreads: ["wa-hidden-group"], nowMs: NOW });
+    const inWindow = (res: ReturnType<typeof executeResolve>) => windowCounts((res.sections[0]?.matches[0] ?? res.ids[0])!.window);
+    try {
+      index.snapshot((read) => {
+        const env = { peopleDb, indexV2: read, clock: CLOCK, nowMs: NOW };
+        const onDay = (gate?: ReturnType<typeof openV2Gate>) => executeResolve(parseResolveRequest({ queries: ["Pat"], types: ["person"], date: "2026-11-13" }, PARSE), { ...env, ...(gate === undefined ? {} : { gate }) });
+        expect(inWindow(onDay())).toEqual([["messages", 4]]);
+        expect(inWindow(onDay(sealed))).toEqual([["messages", 1]]);
+        expect(inWindow(executeResolve(parseResolveRequest({ queries: ["Pat"], types: ["person"], from: "2026-11-01", to: "2026-11-30" }, PARSE), { ...env, gate: sealed }))).toEqual([["messages", 1]]);
+        expect(inWindow(executeResolve(parseResolveRequest({ ids: ["me"], date: "2026-11-13" }, PARSE), { ...env, gate: sealed }))).toEqual([["messages", 1]]);
+        const counted = executeCount(parseCountRequest({ collection: "messages", date: "2026-11-13" }, PARSE), { index: read, work: new Work(100_000, false), clock: CLOCK, nowMs: NOW, gate: sealed, peopleDb });
+        expect(counted.matchedFacts).toBe(1);
+      });
+    } finally {
+      peopleDb.close();
+      cleanup();
+    }
+  });
+
+  it("keeps the name order for matches the window count could not reach and says they were not counted", () => {
+    const { index, cleanup } = makeIndexV2();
+    const ACCOUNT = "whatsapp:+15550000001";
+    const at = Date.parse("2026-11-13T01:00:00Z");
+    const people = ["alpha", "beta", "gamma"].map((name, n) => ({ name, phone: `phone:+1555000009${n}` }));
+    index.day("2026-11-13", {
+      inputs: "in-busy",
+      mtime_us: 1,
+      atoms: [],
+      facts: {
+        window: dayBounds("2026-11-13", CLOCK),
+        facts: people.flatMap(({ name, phone }) => Array.from({ length: 300 }, (_, i) => messageFact(`${name}-${i}`, at + i * 60_000, `wa-${name}`, [phone], ACCOUNT))),
+      },
+    });
+    const peopleDb = openPeopleDb(people.map(({ name, phone }, n) => ({
+      entity_id: `person:kim-${name}`,
+      type: "person" as const,
+      name: `Kim ${name}`,
+      handles: [{ id: phone, kind: "phone", value: phone.slice("phone:".length) }],
+      reach: { messages: [300, "2026-11-13", "2026-11-13"] as const },
+      score: 9 - n,
+    })));
+    try {
+      index.snapshot((read) => {
+        const res = executeResolve(
+          parseResolveRequest({ queries: ["Kim"], types: ["person"], date: "2026-11-13" }, PARSE),
+          { peopleDb, indexV2: read, clock: CLOCK, nowMs: NOW, work: new Work(300, false) },
+        );
+        const matches = res.sections[0]!.matches;
+        expect(matches.map((m) => m.entity.entity_id)).toEqual(["person:kim-alpha", "person:kim-beta", "person:kim-gamma"]);
+        expect(matches[0]!.window).not.toBe("uncounted");
+        expect(matches.slice(1).map((m) => m.window)).toEqual(["uncounted", "uncounted"]);
+      });
+    } finally {
+      peopleDb.close();
+      cleanup();
     }
   });
 });

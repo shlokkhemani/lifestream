@@ -156,13 +156,14 @@ interface PrintedPage {
 
 interface PagePrinter {
   print(req: ParsedReadRequest, env: ReadEnv, state?: ReadCursorState): Promise<PrintedPage>;
+  handles(list: readonly string[]): Map<string, V2HandleEntry>;
   close(): void;
 }
 
 function linesOf(block: V2ReadData): string[] {
   if (block.kind === "context") return block.days.flatMap((day) => day.items.map((item) => item.text));
   if (block.kind === "items" || block.kind === "group" || block.kind === "entity") {
-    return (block.days ?? []).flatMap((day) => day.entries.map((entry) => (entry.kind === "item" ? entry.text : `${entry.app} ${entry.title}`)));
+    return (block.days ?? []).flatMap((day) => day.entries.map((entry) => (entry.kind === "screen" ? `${entry.app} ${entry.title}` : entry.text)));
   }
   return [];
 }
@@ -220,6 +221,7 @@ function openPagePrinter(): PagePrinter {
         ...(next === undefined ? {} : { next }),
       };
     },
+    handles: (list) => new Map(ledger.v2Handles.lookupByHandles(scope, list).entries.map((entry) => [entry.handle, entry])),
     close: () => ledger.close(),
   };
 }
@@ -416,7 +418,7 @@ describe("pages decided where the text is final", () => {
       const { env, end } = makeEnv(index);
 
       const printed: string[] = [];
-      let page = await printer.print({ ...parseReadRequest({ date: day }, PARSE_CTX), max_chars: 600 }, env);
+      let page = await printer.print({ ...parseReadRequest({ date: day, families: ["calendar"] }, PARSE_CTX), max_chars: 600 }, env);
       let pages = 1;
       for (;;) {
         expect(page.text).not.toContain("truncated");
@@ -446,7 +448,7 @@ describe("pages decided where the text is final", () => {
       writeDayDoc(day, atoms);
       const { env, end } = makeEnv(index);
 
-      const first = await printer.print({ ...parseReadRequest({ date: day }, PARSE_CTX), max_chars: 600 }, env);
+      const first = await printer.print({ ...parseReadRequest({ date: day, families: ["calendar"] }, PARSE_CTX), max_chars: 600 }, env);
       expect(first.next).toBeDefined();
       const seen = first.lines.length;
       expect(seen).toBeLessThan(texts.length);
@@ -2618,6 +2620,370 @@ describe("a window read across days whose budget runs out on a day's screen", ()
       }
     } finally {
       screenDb.close();
+      index.close();
+    }
+  });
+});
+
+describe("a day's first page: each stream whole while it fits its share, else one line that opens it", () => {
+  const DAY = "2026-11-20";
+  const at = (hh: number, mm = 0, day = DAY): number => Date.parse(`${day}T00:00:00Z`) + (hh * 60 + mm) * 60_000;
+  const HEALTH = "apple-health:user-a";
+  const CHAT_ACCOUNT = "whatsapp:+15550000001";
+
+  function lineAtom(n: number, fields: Partial<DayAtom> & Pick<DayAtom, "family" | "unit" | "text">): DayAtom {
+    return {
+      n,
+      units: [fields.unit],
+      start_ms: null,
+      end_ms: null,
+      local_start: null,
+      local_end: null,
+      flags: [],
+      ...fields,
+    };
+  }
+
+  function atomsOf(list: readonly (Partial<DayAtom> & Pick<DayAtom, "family" | "unit" | "text">)[]): DayAtom[] {
+    return list.map((fields, i) => lineAtom(i + 1, fields));
+  }
+
+  function busyDay(samples = 300): DayAtom[] {
+    const atoms: (Partial<DayAtom> & Pick<DayAtom, "family" | "unit" | "text">)[] = [];
+    atoms.push({ family: "health", unit: "vitals-day", text: "Heart rate 61 today against 65 over the 3 days before", flags: ["heading"] });
+    atoms.push({ family: "physical", unit: "stay-home", text: "At Place Alpha", start_ms: at(0), end_ms: at(8) });
+    atoms.push({ family: "physical", unit: "stay-home", text: "Walking at Place Alpha", start_ms: at(6), end_ms: at(6, 20) });
+    atoms.push({ family: "physical", unit: "stay-gym", text: "At Gym Beta", start_ms: at(10), end_ms: at(11, 30) });
+    atoms.push({
+      family: "health", unit: "workout-1", text: "workout — weightlifting, 70 min", start_ms: at(10, 5), end_ms: at(11, 15),
+      record: { source: "whoop:person-a@example.com:cloud", kind: "workout", key: "w-1" },
+    });
+    atoms.push({
+      family: "calendar", unit: "event-1", text: "Event Planning sync", start_ms: at(23, 30), end_ms: at(23, 59),
+      record: { source: "google-calendar:person-a@example.com:cloud", kind: "event", key: "ev-1" },
+    });
+    for (let i = 0; i < samples; i++) {
+      atoms.push({ family: "health", unit: `hr-${i}`, text: `hr 70–76 avg 72 sample ${i}`, start_ms: at(0, i * 4), end_ms: at(0, i * 4 + 2), block: { key: "health/heart", title: "Heart rate" } });
+    }
+    for (let i = 0; i < 6; i++) {
+      atoms.push({
+        family: "messages", unit: "chat-a", text: `Alex Rivera: synthetic note ${i}`, start_ms: at(9, i), end_ms: null, chat: "chat-a",
+        block: { key: "chat-a", title: "Alex Rivera" }, record: { source: "whatsapp:+15550000001:mac", kind: "msg", key: `a-${i}` },
+      });
+    }
+    for (let i = 0; i < 2; i++) {
+      atoms.push({
+        family: "messages", unit: "chat-b", text: `Sam Lee: synthetic reply ${i}`, start_ms: at(20, i), end_ms: null, chat: "chat-b",
+        block: { key: "chat-b", title: "Sam Lee" }, record: { source: "whatsapp:+15550000001:mac", kind: "msg", key: `b-${i}` },
+      });
+    }
+    atoms.push({ family: "messages", unit: "chat-c", text: "Group Gamma · 14 messages", chat: "chat-c", flags: ["no_time"], block: { key: "chat-c", title: "You were quiet in" } });
+    const call = { key: "callaudio:call-1", title: "Call with Sam Lee" };
+    for (let i = 0; i < 3; i++) {
+      atoms.push({
+        family: "callaudio", unit: "call-1", text: `Sam Lee: synthetic turn ${i}`, start_ms: at(18, 16 + i * 5), end_ms: at(18, 18 + i * 5), chat: call.key, block: call,
+        record: { source: "mac-audio:macbook-pro-0001:local", kind: "part", key: `p-${i}` }, item: `part-${i}`,
+      });
+    }
+    atoms.push({
+      family: "callaudio", unit: "call-1", text: "Call with Sam Lee, 20 min: Planning", start_ms: at(18, 16), end_ms: at(18, 36), chat: call.key, block: call,
+      record: { source: "mac-audio:macbook-pro-0001:local", kind: "part", key: "p-0" }, item: "stretch-1",
+    });
+    for (let i = 0; i < 60; i++) {
+      atoms.push({ family: "screen", unit: `sitting-${i}`, text: `Did: drafted synthetic document part ${i} ${"x".repeat(200)}`, start_ms: at(12, i), end_ms: at(12, i + 1) });
+    }
+    for (let i = 0; i < 3; i++) {
+      atoms.push({
+        family: "mail", unit: `mail-${i}`, text: `Receipt ${i} from example-shop`, start_ms: at(7, i * 10), end_ms: null,
+        record: { source: "gmail:person-a@example.com:cloud", kind: "mailmsg", key: `m-${i}` },
+      });
+    }
+    atoms.push({
+      family: "plain", unit: "commit-1", text: "Pushed a synthetic commit", start_ms: at(15), end_ms: null,
+      record: { source: "github:person-a:cloud", kind: "commit", key: "c-1" },
+    });
+    return atomsOf(atoms);
+  }
+
+  it("prints a line per call and chat, a line for each stream over its share, then every stream that fits whole in time order", async () => {
+    const index = openFreshIndex();
+    const printer = openPagePrinter();
+    try {
+      writeDayDoc(DAY, busyDay());
+      const { env, end } = makeEnv(index);
+      const page = await printer.print(parseReadRequest({ date: DAY, view: "items" }, PARSE_CTX), env);
+      expect(page.next).toBeUndefined();
+      expect(page.text.length).toBeLessThanOrEqual(12_000);
+      if (page.block.kind !== "items") throw new Error(`expected an items block, got ${page.block.kind}`);
+      const entries = page.block.days.flatMap((day) => day.entries);
+      const kinds = entries.map((entry) => entry.kind);
+      expect(kinds.lastIndexOf("digest")).toBeLessThan(kinds.indexOf("item"));
+
+      const digests = entries.flatMap((entry) => (entry.kind === "digest" ? [entry] : []));
+      expect(digests.map((entry) => entry.text)).toEqual([
+        "Call with Sam Lee, 20 min: Planning · 3 transcript lines",
+        "Alex Rivera · 6 messages",
+        "Sam Lee · 2 messages",
+        "Group Gamma · 14 messages (you were quiet)",
+        "60 lines",
+        "300 lines",
+      ]);
+      expect(digests.slice(0, 4).every((entry) => entry.handle !== undefined && /^c\d+$/u.test(entry.handle))).toBe(true);
+      expect(digests.slice(4).map((entry) => [entry.family, entry.open_families, entry.open_sources])).toEqual([
+        ["screen", ["screen"], undefined],
+        ["health", ["health"], ["health"]],
+      ]);
+
+      expect(page.lines.slice(digests.length)).toEqual([
+        "Heart rate 61 today against 65 over the 3 days before",
+        "At Place Alpha",
+        "Walking at Place Alpha",
+        "Receipt 0 from example-shop",
+        "Receipt 1 from example-shop",
+        "Receipt 2 from example-shop",
+        "At Gym Beta",
+        "workout — weightlifting, 70 min",
+        "Pushed a synthetic commit",
+        "Event Planning sync",
+      ]);
+      expect(page.text).toContain("summarised (");
+      expect(page.text).toContain("timeline:");
+      expect(page.text).toContain('(read this day with families ["screen"])');
+      expect(page.text).toContain('(read this day with families ["health"] and sources ["health"])');
+      expect(page.text).not.toContain("Did: drafted");
+      expect(page.text).not.toContain("hr 70–76");
+      expect(page.text).not.toContain("synthetic note");
+      expect(page.text).not.toContain("synthetic turn");
+      expect(page.text.match(/Call with Sam Lee/gu)).toHaveLength(1);
+      end();
+    } finally {
+      printer.close();
+      index.close();
+    }
+  });
+
+  it("prints a light day whole: three health samples are three lines, never a summary", () => {
+    const index = openFreshIndex();
+    try {
+      writeDayDoc(DAY, atomsOf([
+        { family: "physical", unit: "stay-home", text: "At Place Alpha", start_ms: at(0), end_ms: at(8) },
+        ...[0, 1, 2].map((i) => ({ family: "health", unit: `hr-${i}`, text: `hr sample ${i}`, start_ms: at(9, i), end_ms: at(9, i + 1) })),
+      ]));
+      const { env, end } = makeEnv(index);
+      const res = executeRead(parseReadRequest({ date: DAY }, PARSE_CTX), env);
+      expect(res.items!.every((item) => item.digest === undefined)).toBe(true);
+      expect(res.items!.map((item) => item.text)).toEqual(["At Place Alpha", "hr sample 0", "hr sample 1", "hr sample 2"]);
+      end();
+    } finally {
+      index.close();
+    }
+  });
+
+  it("keeps every explicit filter as it was: a family named lists its lines whole", () => {
+    const index = openFreshIndex();
+    try {
+      writeDayDoc(DAY, busyDay());
+      const { env, end } = makeEnv(index);
+      const health = executeRead(parseReadRequest({ date: DAY, families: ["health"] }, PARSE_CTX), env);
+      expect(health.items!.every((item) => item.digest === undefined)).toBe(true);
+      expect(health.items!.filter((item) => item.text.startsWith("hr 70–76"))).toHaveLength(300);
+      expect(health.items!.some((item) => item.text.startsWith("Heart rate 61"))).toBe(false);
+      const samples = executeRead(parseReadRequest({ date: DAY, families: ["health"], sources: ["health"] }, PARSE_CTX), env);
+      expect(samples.items!.every((item) => item.text.startsWith("hr 70–76"))).toBe(true);
+      const newest = executeRead(parseReadRequest({ date: DAY, order: "newest" }, PARSE_CTX), env);
+      expect(newest.items!.every((item) => item.digest === undefined)).toBe(true);
+      const summary = executeRead(parseReadRequest({ date: DAY, view: "summary" }, PARSE_CTX), env);
+      expect(summary.daySummaries).toHaveLength(1);
+      end();
+    } finally {
+      index.close();
+    }
+  });
+
+  it("resumes a page cut inside the summaries with the rest of them, then the timeline, each line once", async () => {
+    const index = openFreshIndex();
+    const printer = openPagePrinter();
+    try {
+      const title = (i: number): string => `Chat ${String(i).padStart(2, "0")} ${"with a long synthetic title ".repeat(3).trim()}`;
+      const chats = Array.from({ length: 30 }, (_, i) => [8, 9].map((hh) => ({
+        family: "messages", unit: `chat-${i}`, text: `Synthetic hello ${hh}`, start_ms: at(hh, i), end_ms: null, chat: `chat-${i}`,
+        block: { key: `chat-${i}`, title: title(i) }, record: { source: "whatsapp:+15550000001:mac", kind: "msg", key: `q-${i}-${hh}` },
+      }))).flat();
+      writeDayDoc(DAY, [
+        ...atomsOf([
+          { family: "health", unit: "vitals-day", text: "Heart rate 61 today", flags: ["heading"] },
+          ...chats,
+          ...Array.from({ length: 60 }, (_, i) => ({ family: "screen", unit: `sitting-${i}`, text: `Did: synthetic screen work ${i}`, start_ms: at(12, i), end_ms: at(12, i + 1) })),
+        ]),
+        ...[0, 1, 2].map((i) => shortAtom(DAY, 500 + i, i, `event-${i}`)),
+      ]);
+      const { env, end } = makeEnv(index);
+
+      const pagesOf: string[][] = [];
+      let page = await printer.print({ ...parseReadRequest({ date: DAY }, PARSE_CTX), max_chars: 2_000 }, env);
+      for (;;) {
+        expect(page.text.length).toBeLessThanOrEqual(2_000);
+        pagesOf.push([...page.lines]);
+        if (page.next === undefined || pagesOf.length > 20) break;
+        expect(page.next.state).toMatchObject({ kind: "window_items", window: { day_page: { budget: 2_000 } } });
+        page = await printer.print(cursorRequest(page.next, 2_000), env, page.next.state);
+      }
+      expect(pagesOf.length).toBeGreaterThan(1);
+      expect(pagesOf[0]).not.toContain("11 more chats");
+      expect(pagesOf.flat()).toEqual([
+        ...Array.from({ length: 19 }, (_, i) => `${title(i)} · 2 messages`),
+        "11 more chats",
+        "3 lines",
+        "60 lines",
+        "Heart rate 61 today",
+      ]);
+      end();
+    } finally {
+      printer.close();
+      index.close();
+    }
+  });
+
+  it("gives every line its own handle, and each handle opens its own line, a place's stay and its walk as two", async () => {
+    const index = openFreshIndex();
+    const printer = openPagePrinter();
+    try {
+      writeDayDoc(DAY, busyDay(24));
+      const { env, end } = makeEnv(index);
+      const page = await printer.print(parseReadRequest({ date: DAY, families: ["physical", "health"] }, PARSE_CTX), env);
+      if (page.block.kind !== "items") throw new Error(`expected an items block, got ${page.block.kind}`);
+      const items = page.block.days.flatMap((day) => day.entries).flatMap((entry) => (entry.kind === "item" ? [entry] : []));
+      expect(items.length).toBe(28);
+      expect(new Set(items.map((entry) => entry.handle)).size).toBe(items.length);
+
+      const dayPage = await printer.print(parseReadRequest({ date: DAY }, PARSE_CTX), env);
+      if (dayPage.block.kind !== "items") throw new Error(`expected an items block, got ${dayPage.block.kind}`);
+      const heading = dayPage.block.days.flatMap((day) => day.entries).find((entry) => entry.kind === "item" && entry.text.startsWith("Heart rate 61"));
+      const opened = [...items, ...(heading?.kind === "item" ? [heading] : [])];
+      expect(opened).toHaveLength(29);
+
+      const handles = printer.handles(opened.map((entry) => entry.handle));
+      for (const entry of opened) {
+        const res = executeRead(parseReadRequest({ ids: [entry.handle], view: "full" }, PARSE_CTX), { ...env, handles });
+        expect(res.fullBlocks?.map((block) => block.text)).toEqual([entry.text]);
+      }
+      end();
+    } finally {
+      printer.close();
+      index.close();
+    }
+  });
+
+  it("gives two lines of one unit at one time, and a heading beside an untimed line of its unit, a handle each", async () => {
+    const index = openFreshIndex();
+    const printer = openPagePrinter();
+    try {
+      writeDayDoc(DAY, atomsOf([
+        { family: "health", unit: "vitals-day", text: "Heart rate 61 today", flags: ["heading"] },
+        { family: "health", unit: "vitals-day", text: "Resting heart rate 58", flags: ["no_time"] },
+        { family: "physical", unit: "stay-home", text: "At Place Alpha", start_ms: at(0), end_ms: at(8) },
+        { family: "physical", unit: "stay-home", text: "Left Place Alpha", start_ms: at(0), end_ms: at(0, 5) },
+      ]));
+      const { env, end } = makeEnv(index);
+      const page = await printer.print(parseReadRequest({ date: DAY }, PARSE_CTX), env);
+      if (page.block.kind !== "items") throw new Error(`expected an items block, got ${page.block.kind}`);
+      const items = page.block.days.flatMap((day) => day.entries).flatMap((entry) => (entry.kind === "item" ? [entry] : []));
+      expect(items.map((entry) => entry.text).sort()).toEqual(["At Place Alpha", "Heart rate 61 today", "Left Place Alpha", "Resting heart rate 58"]);
+      expect(new Set(items.map((entry) => entry.handle)).size).toBe(4);
+
+      const handles = printer.handles(items.map((entry) => entry.handle));
+      for (const entry of items) {
+        const res = executeRead(parseReadRequest({ ids: [entry.handle], view: "full" }, PARSE_CTX), { ...env, handles });
+        expect(res.fullBlocks?.map((block) => block.text)).toEqual([entry.text]);
+      }
+      end();
+    } finally {
+      printer.close();
+      index.close();
+    }
+  });
+
+  it("says a line's handle is not found once its line is gone from the day, never opening another line of its unit", async () => {
+    const index = openFreshIndex();
+    const printer = openPagePrinter();
+    try {
+      const lines = (second: string) => atomsOf([
+        { family: "physical", unit: "stay-home", text: "At Place Alpha", start_ms: at(0), end_ms: at(8) },
+        { family: "physical", unit: "stay-home", text: second, start_ms: at(0), end_ms: at(0, 5) },
+      ]);
+      writeDayDoc(DAY, lines("Left Place Alpha"));
+      const { env, end } = makeEnv(index);
+      const page = await printer.print(parseReadRequest({ date: DAY }, PARSE_CTX), env);
+      if (page.block.kind !== "items") throw new Error(`expected an items block, got ${page.block.kind}`);
+      const left = page.block.days.flatMap((day) => day.entries).find((entry) => entry.kind === "item" && entry.text === "Left Place Alpha");
+      if (left?.kind !== "item") throw new Error("expected the line printed");
+      const handles = printer.handles([left.handle]);
+
+      writeDayDoc(DAY, lines("Left Place Alpha by car"));
+      expect(() => executeRead(parseReadRequest({ ids: [left.handle], view: "full" }, PARSE_CTX), { ...env, handles })).toThrow(/not found/u);
+      end();
+    } finally {
+      printer.close();
+      index.close();
+    }
+  });
+
+  it("opens a line's handle for a reader narrowed to its account though its unit holds a colon", async () => {
+    const index = openFreshIndex();
+    const printer = openPagePrinter();
+    try {
+      writeDayDoc(DAY, atomsOf([
+        { family: "health", unit: `apple-health/sample:user-a:iphone/hr-1`, text: "hr 64 at ten", start_ms: at(10), end_ms: at(10, 5), accounts: [HEALTH] },
+      ]));
+      const gate = openV2Gate({ access: makeAccess([{ reach: { account: HEALTH, but: [] }, window: null, until_ms: null }]), nowMs: NOW_MS });
+      const { env, end } = makeEnv(index, { gate });
+      const page = await printer.print(parseReadRequest({ date: DAY }, PARSE_CTX), env);
+      if (page.block.kind !== "items") throw new Error(`expected an items block, got ${page.block.kind}`);
+      const line = page.block.days.flatMap((day) => day.entries).find((entry) => entry.kind === "item");
+      if (line?.kind !== "item") throw new Error("expected the line printed");
+      const handles = printer.handles([line.handle]);
+      expect(gate.allowsEntry(handles.get(line.handle)!)).toBe(true);
+      const res = executeRead(parseReadRequest({ ids: [line.handle], view: "full" }, PARSE_CTX), { ...env, handles });
+      expect(res.fullBlocks?.map((block) => block.text)).toEqual(["hr 64 at ten"]);
+      end();
+    } finally {
+      printer.close();
+      index.close();
+    }
+  });
+
+  it("holds a day's untimed lines, its headings among them, to the reader's window at the day's start", () => {
+    const index = openFreshIndex();
+    try {
+      const EARLY = "2026-10-10";
+      const dayOf = (day: string): DayAtom[] => atomsOf([
+        { family: "health", unit: "vitals-day", text: `Heart rate 58 on ${day}`, flags: ["heading"], accounts: [HEALTH] },
+        { family: "health", unit: "hr-1", text: `hr sample on ${day}`, start_ms: at(10, 0, day), end_ms: at(10, 5, day), accounts: [HEALTH] },
+        { family: "messages", unit: "chat-q", text: `Group Gamma on ${day} · 14 messages`, chat: "chat-q", flags: ["no_time"], accounts: [CHAT_ACCOUNT], block: { key: "chat-q", title: "You were quiet in" } },
+      ]);
+      writeDayDoc(EARLY, dayOf(EARLY));
+      writeDayDoc(DAY, dayOf(DAY));
+      const since = { since_ms: Date.parse("2026-11-01T00:00:00Z") };
+      const gate = openV2Gate({
+        access: makeAccess([
+          { reach: { account: HEALTH, but: [] }, window: since, until_ms: null },
+          { reach: { account: CHAT_ACCOUNT, but: [] }, window: since, until_ms: null },
+        ]),
+        nowMs: NOW_MS,
+      });
+      const { env, end } = makeEnv(index, { gate });
+
+      const early = executeRead(parseReadRequest({ date: EARLY }, PARSE_CTX), env);
+      expect(early.items).toEqual([]);
+      expect(early.outsideAccess).toBe(true);
+      const earlyChats = executeRead(parseReadRequest({ date: EARLY, families: ["messages"] }, PARSE_CTX), env);
+      expect(earlyChats.items).toEqual([]);
+      expect(earlyChats.outsideAccess).toBe(true);
+
+      const late = executeRead(parseReadRequest({ date: DAY }, PARSE_CTX), env);
+      expect(late.items!.map((item) => item.text).sort()).toEqual([`Group Gamma on ${DAY} · 14 messages`, `Heart rate 58 on ${DAY}`, `hr sample on ${DAY}`]);
+      end();
+    } finally {
       index.close();
     }
   });

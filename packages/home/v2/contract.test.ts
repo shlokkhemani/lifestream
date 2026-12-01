@@ -109,7 +109,7 @@ describe("schemas.json and catalog sync", () => {
     expect(props("read").families?.items?.enum).toEqual([...FAMILIES]);
     expect(props("read").people_mode?.enum).toEqual([...PEOPLE_MODES]);
 
-    expectV2Error(() => parseResolveRequest({ queries: ["Person A"], bogus: true }));
+    expectV2Error(() => parseResolveRequest({ queries: ["Person A"], bogus: true }, CTX));
     expectV2Error(() => parseSearchRequest({ query: "hello", bogus: true }, CTX));
     expectV2Error(() => parseCountRequest({ collection: "payments", bogus: true }, CTX));
     expectV2Error(() => parseReadRequest({ date: "2026-11-20", bogus: true }, CTX));
@@ -151,17 +151,23 @@ describe("handles and resolve parsing", () => {
   });
 
   it("validates resolve inputs and rejects unknown keys or empty requests", () => {
-    expectV2Error(() => parseResolveRequest({}));
-    expectV2Error(() => parseResolveRequest({ queries: ["Person A"], unknown: 1 }));
-    expectV2Error(() => parseResolveRequest({ queries: ["   "] }));
-    expectV2Error(() => parseResolveRequest({ ids: ["i12"] }));
-    expectV2Error(() => parseResolveRequest({ cursor: "mark_abc" }));
+    expectV2Error(() => parseResolveRequest({}, CTX));
+    expectV2Error(() => parseResolveRequest({ queries: ["Person A"], unknown: 1 }, CTX));
+    expectV2Error(() => parseResolveRequest({ queries: ["   "] }, CTX));
+    expectV2Error(() => parseResolveRequest({ ids: ["i12"] }, CTX));
+    expectV2Error(() => parseResolveRequest({ cursor: "mark_abc" }, CTX));
 
-    const parsed = parseResolveRequest({ queries: ["Person A", "Office"], ids: ["me", "c4"], limit: 5 });
+    const parsed = parseResolveRequest({ queries: ["Person A", "Office"], ids: ["me", "c4"], limit: 5 }, CTX);
     expect(parsed.queries).toEqual(["Person A", "Office"]);
     expect(parsed.ids).toEqual(["p0", "c4"]);
     expect(parsed.types).toEqual(["person", "thread", "place"]);
     expect(parsed.limit).toBe(5);
+    expect(parsed.time).toBeUndefined();
+
+    expect(parseResolveRequest({ queries: ["Person A"], date: "2026-11-13" }, CTX).time).toMatchObject({ source: "date", from_day: "2026-11-13", to_day: "2026-11-13" });
+    expect(parseResolveRequest({ queries: ["Person A"], from: "2026-11-01", to: "2026-11-30" }, CTX).time).toMatchObject({ source: "range", from_day: "2026-11-01", to_day: "2026-11-30" });
+    expectV2Error(() => parseResolveRequest({ queries: ["Person A"], date: "2026-11-13", from: "2026-11-01" }, CTX));
+    expectV2Error(() => parseResolveRequest({ queries: ["Person A"], last: "2h" }, CTX));
   });
 });
 
@@ -175,6 +181,11 @@ describe("time windows, mutual exclusions, and search parsing", () => {
     expectV2Error(() => parseReadRequest({ date: "2026-11-20", arrived: "1h" }, CTX));
     expectV2Error(() => parseReadRequest({ last: "2h", arrived: "1h" }, CTX));
     expectV2Error(() => parseReadRequest({ from: "2026-11-20", arrived: "1h" }, CTX));
+    const both = expectV2Error(() => parseReadRequest({ date: "2026-11-13", from: "2026-11-01" }, CTX));
+    expect(both.message).toBe("`date` cannot be combined with `from`, `to`, `last`, or `arrived`: send `date` alone for one day, or `from` and `to` without `date` for a span");
+    expect(both.details.example).toBe('from: "2026-11-01", to: "2026-11-30"');
+    expect(expectV2Error(() => parseReadRequest({ last: "2h", from: "2026-11-20" }, CTX)).message).toContain(": send `last` alone");
+    expect(expectV2Error(() => parseReadRequest({ arrived: "1h", to: "2026-11-20" }, CTX)).message).toContain(": send `arrived` alone");
   });
 
   it("parses date, civil-day ranges with inclusive end-of-day, ISO timestamps, and now", () => {
@@ -415,6 +426,8 @@ describe("validateCursorEcho raw-key enforcement", () => {
 
     expectV2Error(() => validateCursorEcho({ cursor: "cur_1", include_history: false }, saved, "ram"));
     expectV2Error(() => validateCursorEcho({ cursor: "cur_1", families: ["mail"] }, saved, "ram"));
+    expect(expectV2Error(() => validateCursorEcho({ cursor: "cur_1", view: "items" }, saved, "ram")).message)
+      .toBe("cannot change `view` when continuing with `cursor`: send `cursor` alone to continue the same read, or send the new `view` without `cursor` to start a new one");
   });
 
   it("ignores echoed arrived on mark_ cursors while rejecting mutated filters", () => {
