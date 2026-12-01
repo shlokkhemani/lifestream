@@ -11,7 +11,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createModels, fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai';
-import { askOn, createHandler } from '../server.mjs';
+import { askOn, createHandler as openHandler } from '../server.mjs';
+/** @param {Parameters<typeof openHandler>[0]} options */
+const createHandler = options => openHandler({ version: 'v1', ...options });
 import { ERASED, pendingFolder } from '../lib/ask/conversations.mjs';
 import { EARLIER_PHOTO, VOICE_LINE } from '../lib/ask/prompt.mjs';
 import { modelText } from '../lib/ask/seen.mjs';

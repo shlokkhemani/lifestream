@@ -1,0 +1,474 @@
+{
+  "resolve": {
+    "name": "resolve",
+    "description": "Resolve one or more names, nicknames, phone numbers, email addresses, chat titles, or saved place names (`Home`, `Office`) to canonical entity handles (`p1` person/bot/business, `c4` chat/thread, `l2` saved place) with activity spans and top threads. Batch multiple names in `queries` in a single call. Skip `resolve` for plain topics, merchants, apps, or cities/countries (pass cities/countries directly to `place` on `search`/`count`/`read`).",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "queries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "1 to 10 names, handles, phone numbers, emails, group titles, or saved place names to resolve at once."
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:me|self|myself|p0|[pcl][1-9][0-9]*)$"
+          },
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "1 to 10 existing entity handles (pN, cN, lN, or \"me\") to inspect in full."
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "person",
+              "thread",
+              "place"
+            ]
+          },
+          "minItems": 1,
+          "description": "Optional entity types to restrict lookup (default: all three)."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25,
+          "default": 10,
+          "description": "Max matches returned per query."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Continuation cursor from next_cursor."
+        }
+      }
+    }
+  },
+  "search": {
+    "name": "search",
+    "description": "Search across all life records and screen activity using hybrid keyword + semantic ranking. Clusters same-day matches per thread by default and inlines short items (`≤ 300` chars). Supports \"exact phrases\", `-excluded` terms, and uppercase `OR` in `query`, or omit `query` to browse by filters (`people`, `thread`, `place`, `families`, `sources`, `date`/`from`/`to`).",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Keywords or natural-language phrase. Supports \"exact phrases\", -exclude, and uppercase OR. Omit for filter-only browse."
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "messages",
+              "mail",
+              "calls",
+              "callaudio",
+              "calendar",
+              "notes",
+              "ai",
+              "web",
+              "screen",
+              "photos",
+              "health",
+              "money",
+              "physical",
+              "listening",
+              "voice",
+              "phone",
+              "social"
+            ]
+          },
+          "minItems": 1
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Source slugs from the catalog (e.g. [\"whatsapp\", \"gmail\"])."
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "Person handles (pN), \"me\", 1:1 thread handles (cN), or unambiguous names."
+        },
+        "people_mode": {
+          "enum": [
+            "any",
+            "all"
+          ],
+          "default": "any",
+          "description": "\"any\" matches items involving any listed person; \"all\" requires every listed person."
+        },
+        "thread": {
+          "type": "string",
+          "pattern": "^[ciw][1-9][0-9]*$",
+          "description": "Restrict search to a single thread handle (cN or wN; item iN coerces to its thread)."
+        },
+        "place": {
+          "type": "string",
+          "description": "Place handle (lN) or place/city/country name (supports OR and -exclude)."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Single civil day YYYY-MM-DD."
+        },
+        "from": {
+          "type": "string",
+          "description": "Start civil day YYYY-MM-DD, ISO timestamp, or \"now\" (inclusive). Without `to`, includes all future/upcoming items."
+        },
+        "to": {
+          "type": "string",
+          "description": "End civil day YYYY-MM-DD (end-of-day inclusive), ISO timestamp, or \"now\"."
+        },
+        "last": {
+          "type": "string",
+          "description": "Recent window ending now (`5m`..`7d`, e.g. \"2h\", \"7d\")."
+        },
+        "order": {
+          "enum": [
+            "relevance",
+            "newest",
+            "oldest"
+          ],
+          "description": "Defaults to \"relevance\" when `query` is set, else \"newest\"."
+        },
+        "group_by": {
+          "enum": [
+            "thread",
+            "none"
+          ],
+          "default": "thread",
+          "description": "\"thread\" clusters matches per (thread, civil day); \"none\" lists every matching item separately."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "description": "Max results per page (1..100; values >100 clamp to 100 with a header note)."
+        },
+        "cursor": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "count": {
+    "name": "count",
+    "description": "Compute exact counts, sums, averages, mins, maxes, first/last occurrences, or contiguous day streaks over a structured `collection` from the catalog. Every output row ends with a `[gN]` or `[iN]` handle that `read` can open to inspect the underlying items. Never estimate numbers by counting `search` hits—always use `count`.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "enum": [
+            "messages",
+            "mails",
+            "calls",
+            "callaudio",
+            "events",
+            "meetings",
+            "stays",
+            "screen_time",
+            "plays",
+            "payments",
+            "days",
+            "workouts",
+            "social"
+          ],
+          "description": "Collection to aggregate (see catalog for each collection's keys, enum values, and measures). Required unless resuming with cursor."
+        },
+        "measure": {
+          "type": "string",
+          "description": "Single numeric measure on the collection (omit for `count`, or for `first`/`last` by occurrence time)."
+        },
+        "measures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 4,
+          "description": "Optional 1 to 4 numeric measures on the same collection evaluated in one pass (each uses `op` or its catalog default op)."
+        },
+        "op": {
+          "enum": [
+            "count",
+            "sum",
+            "avg",
+            "min",
+            "max",
+            "first",
+            "last"
+          ],
+          "description": "Aggregation operation. Defaults to \"count\" without `measure`; with `measure`, defaults to \"sum\" if summable, else \"avg\" (or \"last\" for `balance`)."
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 2,
+          "description": "1 or 2 grouping dimensions: time buckets (day, week, month, year, weekday, hour), collection keys (\"thread\" aliases \"chat\"), \"person\", place keys (place, city, region, country); OR [\"streak\"] alone for unbroken day runs; OR [\"item\"] alone to list individual facts."
+        },
+        "where": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Filter by collection key values (e.g. {\"payee\": \"uber OR ola\", \"direction\": \"debit\"}). Closed-set enum keys match exact values; open-text keys match whole words or trailing `prefix*` (`=value` forces exact whole string, `-` excludes, `OR` for alternatives)."
+        },
+        "query": {
+          "type": "string",
+          "description": "Optional full-text filter matched against individual item text."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Filter to specific provider source slugs (e.g. [\"hdfc\"], [\"whoop\"])."
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "people_mode": {
+          "enum": [
+            "any",
+            "all"
+          ],
+          "default": "any"
+        },
+        "thread": {
+          "type": "string",
+          "pattern": "^[ci][1-9][0-9]*$",
+          "description": "Thread handle (cN; item iN coerces to its thread) on collections with key `chat` (`messages`, `calls`)."
+        },
+        "place": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "from": {
+          "type": "string",
+          "description": "Start civil day YYYY-MM-DD, ISO timestamp, or \"now\" (inclusive). Without `to`, includes all future/upcoming items."
+        },
+        "to": {
+          "type": "string",
+          "description": "End civil day YYYY-MM-DD (end-of-day inclusive), ISO timestamp, or \"now\"."
+        },
+        "last": {
+          "type": "string",
+          "description": "Recent window ending now (`5m`..`7d`)."
+        },
+        "min_value": {
+          "type": "number",
+          "description": "Pre-aggregation lower bound on `measure` (major currency units for `payments`)."
+        },
+        "max_value": {
+          "type": "number",
+          "description": "Pre-aggregation upper bound on `measure` (major currency units for `payments`)."
+        },
+        "order": {
+          "enum": [
+            "value_desc",
+            "value_asc",
+            "time_asc",
+            "time_desc"
+          ],
+          "description": "Defaults to \"value_desc\" for grouped counts/sums, \"time_asc\" when grouped solely by time."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50
+        },
+        "cursor": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "read": {
+    "name": "read",
+    "description": "Read items, threads, entities, count groups, or time windows at controllable detail. Pass `ids` (1–20 handles of any kind), `thread` (`cN` or `wN`), or a time window (`date`, `from` + `to`, `last`, or `arrived`—optionally filtered by `families`, `sources`, `people`, or `place`). Supports bidirectional pagination (`prev_cursor` and `next_cursor`) and four orthogonal `view` modes: \"summary\" (multi-day, weekly, or thread digest), \"items\" (chronological timeline), \"context\" (bidirectional neighborhood around matched items), and \"full\" (exact full record text—paginated via `next_cursor` if `> max_chars`—plus edit history and up to `max_images` photo attachments).",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:me|self|myself|p0|g0|[pcliwg][1-9][0-9]*)$"
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "1 to 20 handles (iN, cN, wN, pN, lN, gN) to open. Coalesces nearby items from the same thread automatically."
+        },
+        "thread": {
+          "type": "string",
+          "pattern": "^[ciw][1-9][0-9]*$",
+          "description": "Open a messaging chat, AI conversation, call transcript, or screen episode (passing an item iN coerces to its thread)."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Read one full civil day YYYY-MM-DD."
+        },
+        "from": {
+          "type": "string",
+          "description": "Start civil day YYYY-MM-DD or ISO timestamp (requires `to` unless `thread` is set)."
+        },
+        "to": {
+          "type": "string",
+          "description": "End civil day YYYY-MM-DD, ISO timestamp, or \"now\" (requires `from` or `thread`)."
+        },
+        "last": {
+          "type": "string",
+          "description": "Live recent window ending now (`5m`..`7d`, e.g. \"45m\", \"3h\", \"24h\"); always includes source sync freshness."
+        },
+        "arrived": {
+          "type": "string",
+          "description": "Items that arrived at the home in the last `10m`..`24h` (or \"1d\"), returning a `mark_…` token for incremental polling."
+        },
+        "view": {
+          "enum": [
+            "summary",
+            "items",
+            "context",
+            "full"
+          ],
+          "description": "Defaults: `ids` -> \"context\" (\"full\" for standalone notes/mails/photos); `thread` -> \"items\"; `date` or ≤48h span/`last` -> \"items\"; >48h span/`last` -> \"summary\"."
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Items (or minutes for screen) before each anchor in `context` view (default: 15 items / 10 min)."
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Items (or minutes for screen) after each anchor in `context` view (default: 30 items / 10 min)."
+        },
+        "order": {
+          "enum": [
+            "chronological",
+            "newest",
+            "oldest"
+          ],
+          "description": "Bare `thread` reads latest page in chronological display order (identical across chats, AI, calls, and screen); explicit spans read `chronological` unless overridden."
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "messages",
+              "mail",
+              "calls",
+              "callaudio",
+              "calendar",
+              "notes",
+              "ai",
+              "web",
+              "screen",
+              "photos",
+              "health",
+              "money",
+              "physical",
+              "listening",
+              "voice",
+              "phone",
+              "social"
+            ]
+          },
+          "minItems": 1
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "Filter time-window reads to items involving specific person handles (pN) or names."
+        },
+        "people_mode": {
+          "enum": [
+            "any",
+            "all"
+          ],
+          "default": "any"
+        },
+        "place": {
+          "type": "string",
+          "description": "Filter time-window reads by place handle (lN) or place/city/country."
+        },
+        "include_history": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include prior edited versions on `full` record reads."
+        },
+        "max_chars": {
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 16000,
+          "default": 12000,
+          "description": "Response text character budget enforced by the Door (capped at 16,000 so external agent harnesses never middle-truncate outputs)."
+        },
+        "max_images": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 6,
+          "description": "Max native photo image blocks attached per `read` call (emits `next_cursor` automatically whenever images are omitted)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Pass `prev_cursor`, `next_cursor`, or `mark_…` cursor to continue reading."
+        }
+      }
+    }
+  }
+}

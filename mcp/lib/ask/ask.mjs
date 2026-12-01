@@ -3,17 +3,17 @@ import { randomBytes } from 'node:crypto';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { Type } from '@earendil-works/pi-ai';
 import { CodemodeSandbox } from '@earendil-works/pi-codemode';
-import { createRegistry, defineExtension, defineTool, Harness, MemoryStorage, ProviderDoc, watchEvents } from '@earendil-works/pi-durable';
+import { createRegistry, defineExtension, defineTool, Harness, hook, MemoryStorage, ProviderDoc, ToolTask, watchEvents } from '@earendil-works/pi-durable';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
-import { z } from 'zod';
 import { GONE } from '../door.mjs';
 import { DoorRefusal, ToolError, argumentError } from '../errors.mjs';
 import { HidingFailed, openWrapper } from '../hiding.mjs';
-import { named } from '../pieces.mjs';
+import { CITED_BLOCK, HANDLE_ATOM, named } from '../pieces.mjs';
 import { BUILDING, compactCatalog } from './catalog.mjs';
-import { ASK_TOOLS, FAULT, fault, unfit } from '../tools.mjs';
+import { ASK_TOOLS, defaultVersion, FAULT, fault, jsonSchemaOf, probeV2Catalog, unfit, v2AskTools, V2_CATALOG_BUILDING } from '../tools.mjs';
 import { agents } from './agents.mjs';
 import { CHAT_ERASED, ERASED, modelsRead, openConversations, RESTARTED, serverCall, VOICE_TITLE } from './conversations.mjs';
+import { openReadCache, peopleGave, runsOf } from './context.mjs';
 import { openHandles } from './handles.mjs';
 import { ClaudeError, NoClaude } from './claude.mjs';
 import { CodexError, NoCodex } from './codex.mjs';
@@ -34,7 +34,7 @@ import { textHead } from '../shape.mjs';
  * @typedef {{ default: MenuRow | null, rows: MenuRow[], local: { label: string, rows: MenuRow[] } | null, more: { words: string, use: string, work: string | null }, off: MenuRow | null }} ModelMenu
  * @typedef {{ connections: { id: string, kind: 'plan' | 'key' | 'runner' | 'address', name: string, line: string | null }[], uses: { chat: { value: string | null, thinking: string | null, fits: string[], menu: ModelMenu } }, models: Record<string, Row> }} ModelsRead
  * @typedef {'door' | 'claude' | 'codex'} WayName
- * @typedef {(row: Row) => { models: Models, model: Model }} Reach
+ * @typedef {(row: Row, onPruned?: import('./reach.mjs').OnPruned) => { models: Models, model: Model }} Reach
  * @typedef {import('@earendil-works/pi-durable').AgentEvent} AgentEvent
  * @typedef {import('@earendil-works/pi-durable').SubmissionRecord} SubmissionRecord
  * @typedef {import('./conversations.mjs').Message} Message
@@ -42,10 +42,11 @@ import { textHead } from '../shape.mjs';
  * @typedef {import('./conversations.mjs').Conversation} Conversation
  * @typedef {import('./conversations.mjs').Step} Step
  * @typedef {import('./agents.mjs').AccessChange} AccessChange
- * @typedef {Step & { failed: string, called?: string, gave?: string[], found?: number | string }} Taken
+ * @typedef {Step & { failed: string, called?: string, gave?: string[], labeled?: string, found?: number | string }} Taken
  * @typedef {ReturnType<typeof openHandles>} Handles
+ * @typedef {import('./context.mjs').ReadCache} ReadCache
  * @typedef {Omit<ReturnType<typeof openConversations>, 'erase'>} Conversations
- * @typedef {{ input: number, output: number, cache_read: number }} Tokens
+ * @typedef {{ input: number, output: number, cache_read: number, peak_context: number, last_context: number }} Tokens
  * @typedef {{ type: 'chat', chat: string, n: number, level: string, audio?: string } | { type: 'step', call: number, name: string, words: string, said?: string } | { type: 'step', call: number, words: string, ms: number, error?: string } | { type: 'ref', handle: string, cited: import('./conversations.mjs').Cited } | { type: 'text', delta: string } | { type: 'waiting', words: string } | { type: 'words', words: string } | { type: 'done', message: Told } | { type: 'title', chat: string, title: string } | { type: 'error', error: Failure, message: string } | { type: 'access', change: AccessChange }} AskEvent
  * @typedef {Ended | 'erased'} Failure
  * @typedef {'login' | 'door' | 'model' | 'restart'} Ended
@@ -58,7 +59,7 @@ import { textHead } from '../shape.mjs';
  * @typedef {ReturnType<typeof import('./codex.mjs').openCodex>} Codex
  * @typedef {ReturnType<typeof import('./claude.mjs').openClaude>} Claude
  * @typedef {import('../home-clock.mjs').HomeClock} Home
- * @typedef {{ chat: string, level: string, epoch: number | null, turn: Turn, door: Door, home: Home, today: string, asked: string, question: string, images: Image[], messages: Earlier[], handles: Handles, wrapper: Wrapper, picked: Picked, steps: Taken[], tools: string }} Asking
+ * @typedef {{ chat: string, level: string, epoch: number | null, turn: Turn, door: Door, home: Home, today: string, asked: string, question: string, images: Image[], messages: Earlier[], handles: Handles, wrapper: Wrapper, reads: ReadCache, picked: Picked, steps: Taken[], tools: string }} Asking
  * @typedef {ReturnType<typeof openWrapper>} Wrapper
  * @typedef {Message & { images?: Image[] }} Earlier
  * @typedef {{ note: string, seconds: number } | { audio: string }} VoiceAsked
@@ -69,8 +70,8 @@ import { textHead } from '../shape.mjs';
  * @typedef {{ end: 'done' | 'stopped' | 'failed', tokens: Tokens, model?: string, error?: { error: Ended, message: string } }} Answered
  * @typedef {{ answer: (asking: Asking) => Promise<Answered>, close: () => Promise<void>, alive: () => boolean }} Context
  * @typedef {{ open: (asking: Asking) => Promise<Context>, title: (asked: string, picked: Picked, signal: AbortSignal) => Promise<string | null>, said: (error: unknown) => string | null }} Way
- * @typedef {{ follow: ReturnType<typeof streamFollowing>, door: Door, handles: Handles, wrapper: Wrapper, signal: AbortSignal }} Bound
- * @typedef {Context & { readonly turn: Bound | null }} ClaudeContext
+ * @typedef {{ follow: ReturnType<typeof streamFollowing>, door: Door, handles: Handles, wrapper: Wrapper, reads: ReadCache, home: Home, today: string, signal: AbortSignal }} Bound
+ * @typedef {Context & { readonly turn: Bound | null, readonly toolkit: Toolkit }} ClaudeContext
  * @typedef {{ context: Context, handles: Handles, wrapper: Wrapper, shown: string[], level: string, epoch: number | null, model: string, thinking: string, clock: string, day: string, at: number, idle?: number, timer?: NodeJS.Timeout }} Live
  * @typedef {{ data: string, mimeType: string }} Image
  * @typedef {{ text: string, images: Image[], error: boolean }} ToolAnswer
@@ -80,14 +81,15 @@ import { textHead } from '../shape.mjs';
 const MODELS_ROUTE = '/v1/models';
 const ALONE = 'Answer alone, with the record\'s tools: never start, message or wait on other agents, never ask the person for input before you answer, and never edit files.';
 const CATALOG_MS = 60 * 60_000;
+const CATALOG_MAX = 64;
 const context = BACKGROUND_CONTEXT;
 const CHAT = /^[0-9]{13}-[0-9a-f]{6}$/u;
 const MAX_TITLE = 200;
-const RANGED = /([ \t]*)\[(r[1-9][0-9]*(?:\s*(?:[-–—]|to)\s*r?[1-9][0-9]*)?(?:\s*,\s*r[1-9][0-9]*(?:\s*(?:[-–—]|to)\s*r?[1-9][0-9]*)?)*)\]/gu;
+const RANGE_ATOM = '(?:[pcliwgr][1-9][0-9]*\\s*(?:[-–—]|to)\\s*[pcliwgr]?[1-9][0-9]*)';
+const RANGED = new RegExp(`([ \\t]*)\\[((?:${RANGE_ATOM}|${HANDLE_ATOM})(?:\\s*,\\s*(?:${RANGE_ATOM}|${HANDLE_ATOM}))*)\\]`, 'gu');
 const PROVIDER_CITE = /[ \t]*\uE200[^\uE201]*\uE201/gu;
-const RANGE = /^r([1-9][0-9]*)\s*(?:[-–—]|to)\s*r?([1-9][0-9]*)$/u;
-const CITED = /\[(r[1-9][0-9]*(?:\s*,\s*r[1-9][0-9]*)*)\]/gu;
-const CITING = /\[[r0-9 \t,\-–—to]*$/u;
+const RANGE = /^([pcliwgr])([1-9][0-9]*)\s*(?:[-–—]|to)\s*([pcliwgr])?([1-9][0-9]*)$/u;
+const CITING = /\[[pcliwgr0-9 \t,\-–—to]*$/u;
 const PROVIDER_CITING = /[ \t]*\uE200[^\uE201]*$/u;
 const SPACES = /[ \t]+$/u;
 const SENTENCE_END = /[.!?…]\s+/u;
@@ -95,6 +97,7 @@ const PARAGRAPH_BREAK = /\n[ \t]*\n\s*/gu;
 const THINKING = 'medium';
 const MOST_LIVE = 12;
 const LIVE_MS = 60 * 60_000;
+const RESET_CONTEXT_TOKENS = 35_000;
 const LISTED_MS = 2_000;
 const ENDED_CALL = 'The question this call was part of has ended: its answer is dropped.';
 /**
@@ -111,10 +114,19 @@ function within(promise, ms, otherwise) {
   return Promise.race([promise, new Promise(done => { late = setTimeout(() => done(otherwise), ms); })]).finally(() => clearTimeout(late));
 }
 
-const TOOLKIT = [...ASK_TOOLS, agents].map(tool => {
-  const schema = z.toJSONSchema(z.object(tool.inputSchema), { target: 'draft-7' });
-  return { tool: /** @type {import('../hiding.mjs').Tool} */ (tool), schema, parameters: Type.Unsafe(schema) };
-});
+/**
+ * @param {readonly any[]} tools
+ */
+function toolkitOf(tools) {
+  return [...tools, agents].map(tool => {
+    const schema = jsonSchemaOf(tool);
+    return { tool: /** @type {import('../hiding.mjs').Tool} */ (tool), schema, parameters: Type.Unsafe(schema) };
+  });
+}
+
+const V1_TOOLKIT = toolkitOf(ASK_TOOLS);
+
+/** @typedef {typeof V1_TOOLKIT} Toolkit */
 const IMAGES = /** @type {const} */ ({
   claude: { count: 100, tokens: 3_025 },
   codex: { count: 1_500, tokens: 2_765 },
@@ -137,9 +149,38 @@ const NOT_KEPT = 'Lifestream couldn\'t keep this conversation\'s privacy level: 
 const READY_POLL_MS = 2_000;
 const LONGEST_PLACEHOLDER = 32;
 
-/** @param {{ reach?: Reach, codex?: Codex, claude?: Claude, memory: Memory, machine: string, door: string, now?: () => number, liveMs?: number, listedMs?: number | null, putMs?: number, retryMs?: number, log: (line: Record<string, unknown>) => void, conversations?: Conversations, trace?: (trace: import('./trace.mjs').TurnTrace) => void, titles?: boolean, prompt?: typeof askPrompt }} options */
-export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach = row => doorModels(row, { door: doorUrl, machine }), now = Date.now, liveMs = LIVE_MS, listedMs = LISTED_MS, putMs, retryMs, log,
-  conversations: given, trace, titles = true, prompt: promptOf = askPrompt }) {
+/** @param {{ reach?: Reach, codex?: Codex, claude?: Claude, memory: Memory, machine: string, door: string, now?: () => number, liveMs?: number, resetTokens?: number, listedMs?: number | null, putMs?: number, retryMs?: number, log: (line: Record<string, unknown>) => void, conversations?: Conversations, trace?: (trace: import('./trace.mjs').TurnTrace) => void, titles?: boolean, prompt?: typeof askPrompt, version?: import('../tools.mjs').RetrievalVersion }} options */
+export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach = (row, onPruned) => doorModels(row, { door: doorUrl, machine, onPruned }), now = Date.now, liveMs = LIVE_MS, resetTokens = RESET_CONTEXT_TOKENS, listedMs = LISTED_MS, putMs, retryMs, log,
+  conversations: given, trace, titles = true, prompt: promptOf = askPrompt, version }) {
+  const configured = defaultVersion(version);
+  const v2Toolkit = toolkitOf(v2AskTools());
+  /** @type {Map<string, { at: number, result: Promise<{ mode: 'v1' | 'v2', catalog: string }> }>} */
+  const catalogs = new Map();
+  /** @type {Map<string, Promise<Settled>>} */
+  const claimed = new Map();
+  /** @type {Map<string, number>} */
+  const admissions = new Map();
+  /** @type {Map<string, number>} */
+  const waiters = new Map();
+  /** @type {WeakSet<Wrapper>} */
+  const downgraded = new WeakSet();
+  /** @param {string} id */
+  const clearAdmission = id => {
+    if (!claimed.has(id) && (waiters.get(id) ?? 0) === 0) admissions.delete(id);
+  };
+  /** @param {string} id */
+  const enterWait = id => {
+    waiters.set(id, (waiters.get(id) ?? 0) + 1);
+  };
+  /** @param {string} id */
+  const leaveWait = id => {
+    const left = (waiters.get(id) ?? 1) - 1;
+    if (left > 0) waiters.set(id, left);
+    else {
+      waiters.delete(id);
+      clearAdmission(id);
+    }
+  };
   const conversations = given ?? openConversations({ machine, door: doorUrl, now, log, putMs, retryMs, onLetGo: (conversation, n) => {
     const running = conversation.running;
     if (n !== null) {
@@ -148,15 +189,11 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       running.stopping.abort();
       return;
     }
+    admissions.delete(conversation.chat);
+    waiters.delete(conversation.chat);
     running?.erase();
     if (conversation.live !== null) void dropLive(conversation, conversation.live);
   } });
-  /** @type {Map<string, { at: number, text: Promise<string> }>} */
-  const catalogs = new Map();
-  /** @type {Map<string, Promise<Settled>>} */
-  const claimed = new Map();
-  /** @type {Map<string, number>} */
-  const admissions = new Map();
   const starters = openStarters({ memory, any: door => conversations.any(door), now });
   const sandbox = new CodemodeSandbox();
   let closing = false;
@@ -176,10 +213,10 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
 
   /**
    * @param {Asking} asking
-   * @param {{ catalog: string, you: string | null }} quoted
+   * @param {{ mode: 'v1' | 'v2', catalog: string, you: string | null }} quoted
    */
-  const promptFor = (asking, { catalog, you }) => {
-    const text = promptOf(asking.home, catalog, you);
+  const promptFor = (asking, { mode, catalog, you }) => {
+    const text = promptOf(asking.home, catalog, you, mode);
     if (trace !== undefined) {
       prompts.set(asking.wrapper, text);
       tracing.get(asking.wrapper)?.prompted(text);
@@ -211,41 +248,65 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     await live.context.close().catch(() => undefined);
   };
 
-  /** @param {Asking} asking */
+  /**
+   * @param {Asking} asking
+   * @returns {Promise<{ mode: 'v1' | 'v2', catalog: string }>}
+   */
   const catalogText = asking => {
     for (const [held, { at }] of catalogs) if (now() - at >= CATALOG_MS) catalogs.delete(held);
-    const key = `${asking.chat} ${asking.level} ${asking.epoch}`;
+    const key = `${asking.chat} ${asking.level} ${asking.epoch} ${asking.picked.modelId} ${configured}`;
     const kept = catalogs.get(key);
-    if (kept !== undefined) return kept.text;
-    const door = asking.door.forModel();
-    const text = compactCatalog(args => asking.wrapper.route(door, '/v1/count', args));
-    catalogs.set(key, { at: now(), text });
-    text.then(said => { if (said === BUILDING) catalogs.delete(key); }, () => catalogs.delete(key));
-    return text;
+    if (kept !== undefined) return kept.result;
+    let transient = false;
+    const result = (async () => {
+      if (configured !== 'v1') {
+        const probed = await probeV2Catalog(asking.door.forModel(asking.chat), {
+          version: configured,
+          params: { to: asking.picked.modelId },
+        });
+        if (probed.transient) transient = true;
+        if (probed.mode === 'v2') return { mode: /** @type {const} */ ('v2'), catalog: probed.catalog ?? '' };
+      }
+      const door = asking.door.forModel();
+      const catalog = await compactCatalog(args => asking.wrapper.route(door, '/v1/count', args));
+      return { mode: /** @type {const} */ ('v1'), catalog };
+    })();
+    while (catalogs.size >= CATALOG_MAX) {
+      const oldest = catalogs.keys().next().value;
+      if (oldest === undefined) break;
+      catalogs.delete(oldest);
+    }
+    catalogs.set(key, { at: now(), result });
+    result.then(
+      ({ catalog }) => { if (transient || catalog === BUILDING || catalog === V2_CATALOG_BUILDING) catalogs.delete(key); },
+      () => catalogs.delete(key),
+    );
+    return result;
   };
 
   /**
    * @param {Asking} asking
-   * @returns {Promise<{ catalog: string, you: string | null }>}
+   * @returns {Promise<{ mode: 'v1' | 'v2', catalog: string, you: string | null }>}
    */
   const homeQuoted = async asking => {
-    const [catalog, you] = await Promise.all([catalogText(asking), youOf(asking.door)]);
+    const [{ mode, catalog }, you] = await Promise.all([catalogText(asking), youOf(asking.door)]);
     const given = you === null ? [] : [you.name, you.full, ...you.also];
     const sent = /** @type {string[]} */ (given.filter(each => each !== null));
     const back = await asking.wrapper.text(asking.door, sent.map(each => named(each, you?.id).pieces));
     const [name = null, full = null, ...also] = given.map(each => (each === null ? null : back.shift() ?? null));
-    return { catalog, you: you === null ? null : youLine(name, full, /** @type {string[]} */ (also.filter(each => each !== null))) };
+    return { mode, catalog, you: you === null ? null : youLine(name, full, /** @type {string[]} */ (also.filter(each => each !== null))) };
   };
 
   /**
-   * @param {{ tool: (typeof TOOLKIT)[number]['tool'] }} entry
+   * @param {{ tool: Toolkit[number]['tool'] }} entry
    * @param {unknown} args
    * @param {Door} door
-   * @param {{ handles: Handles, wrapper: Wrapper }} veil
+   * @param {{ handles: Handles, wrapper: Wrapper, home: Home, today: string }} veil
    * @param {() => boolean} [current]
    * @param {string} [via]
+   * @param {{ reads: ReadCache, callId?: string }} [dedupe]
    */
-  const runTool = async ({ tool }, args, door, { handles, wrapper }, current = () => true, via) => {
+  const runTool = async ({ tool }, args, door, { handles, wrapper, home, today }, current = () => true, via, dedupe) => {
     const traced = trace === undefined ? undefined : tracing.get(wrapper)?.call(tool.name, args, via);
     let ran;
     /** @type {unknown} */
@@ -253,6 +314,12 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     try {
       const misfit = unfit(tool, args);
       if (misfit !== null) throw argumentError(misfit);
+      if (!current()) throw new Error(ENDED_CALL);
+      const repeated = tool.name === 'read' && dedupe !== undefined ? dedupe.reads.hit(args, today, home) : null;
+      if (repeated !== null) {
+        traced?.answered({ text: repeated.text, images: [] });
+        return { text: repeated.text, images: [], found: undefined, gave: repeated.gave };
+      }
       ran = await wrapper.run(tool, /** @type {Record<string, unknown>} */ (args ?? {}), {
         door: door.forModel(), seen: handles.seen, outbound: async link => { await door.post('/v1/outbound', { link }); },
         chat: chats.get(wrapper), changed: (/** @type {AccessChange} */ change) => changes.get(wrapper)?.(change),
@@ -264,6 +331,14 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       });
       if (!current()) throw new Error(ENDED_CALL);
     } catch (error) {
+      const cause = error instanceof ToolError && 'noted' in error ? /** @type {ToolError & { noted?: unknown }} */ (error).noted : error;
+      if (tool.route?.startsWith('/v2/') && cause instanceof DoorRefusal && cause.status === 403 && cause.body?.gate === 'privacy') {
+        downgraded.add(wrapper);
+        const id = chats.get(wrapper);
+        if (id !== undefined) {
+          for (const key of catalogs.keys()) if (key.startsWith(`${id} `)) catalogs.delete(key);
+        }
+      }
       traced?.failed(error);
       throw error;
     }
@@ -273,8 +348,10 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     }
     traced?.answered(ran);
     const gave = handles.ran(ran);
+    if (tool.name === 'read' && dedupe !== undefined) dedupe.reads.remember(args, today, home, ran, gave, dedupe.callId);
     const called = windowCalled(tool.name, args, ran.span);
-    return { text: ran.text, images: ran.images, found: ran.found, gave, ...(called === undefined ? {} : { called }) };
+    const labeled = tool.name === 'search_people' ? peopleGave(ran.text) : undefined;
+    return { text: ran.text, images: ran.images, found: ran.found, gave, ...(labeled === undefined ? {} : { labeled }), ...(called === undefined ? {} : { called }) };
   };
 
   /**
@@ -305,25 +382,38 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     said: () => null,
     async open(asking) {
       const { chat, door, messages, picked } = asking;
-      const veil = { handles: asking.handles, wrapper: asking.wrapper };
-      const prompt = promptFor(asking, await homeQuoted(asking));
       let reading = door;
-      const tools = TOOLKIT.map(({ tool, parameters }) => defineTool({
+      let reads = asking.reads;
+      const veil = { handles: asking.handles, wrapper: asking.wrapper, home: asking.home, today: asking.today };
+      /** @type {Set<string>} */
+      const nested = new Set();
+      const quoted = await homeQuoted(asking);
+      const prompt = promptFor(asking, quoted);
+      const toolkit = quoted.mode === 'v2' ? v2Toolkit : V1_TOOLKIT;
+      const tools = toolkit.map(({ tool, parameters }) => defineTool({
         name: tool.name,
         description: tool.description,
         parameters,
-        execute: async (args, _api, call) => {
-          const { text, images, found, gave, called } = await runTool({ tool }, args, call.abortSignal === undefined ? reading : reading.during(call.abortSignal), veil);
+        execute: async (args, api, call) => {
+          const script = nested.delete(api.callId);
+          const { text, images, found, gave, labeled, called } = await runTool(
+            { tool }, args, call.abortSignal === undefined ? reading : reading.during(call.abortSignal), veil,
+            undefined, undefined, script ? undefined : { reads, callId: api.callId },
+          );
           return {
             output: [{ type: /** @type {const} */ ('text'), text }, ...images.map(image => ({ type: /** @type {const} */ ('image'), ...image }))],
-            details: { gave, ...(found === undefined ? {} : { found }), ...(called === undefined ? {} : { called }) },
+            details: { gave, ...(labeled === undefined ? {} : { labeled }), ...(found === undefined ? {} : { found }), ...(called === undefined ? {} : { called }) },
           };
         },
       }));
       const registry = createRegistry();
-      registry.install(defineExtension({ name: 'lifestream', tools }));
+      registry.install(defineExtension({
+        name: 'lifestream',
+        tools,
+        hooks: [hook(ToolTask, { beforeTool: call => { if (call.parent !== undefined) nested.add(call.id); return undefined; } })],
+      }));
       registry.install(createCodemodeExtension({ sandbox, models: false }));
-      const { models, model } = reach(picked.row);
+      const { models, model } = reach(picked.row, id => reads.forget(id));
       const pi = await Harness.open(new MemoryStorage(), { models, registry, settings: { toolExecution: 'parallel', compaction: { enabled: false } } }, context);
       const api = models.getModel(model.provider, model.modelId)?.api ?? 'unknown';
       const conversation = await pi.createConversation({
@@ -343,6 +433,8 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
         async answer(asking) {
           const { turn } = asking;
           reading = asking.door;
+          reads = asking.reads;
+          nested.clear();
           const follow = following(turn, asking.steps, asking.handles, asking.today.slice(0, 4));
           const events = await watchEvents(pi, conversation.id, context);
           follow.begin(events.snapshot);
@@ -392,11 +484,13 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       said: error => error instanceof NoCodex ? downloading('chatgpt') : error instanceof CodexError ? CODEX_EXITED : null,
       async open(asking) {
         const { chat, messages, picked } = asking;
-        const prompt = promptFor(asking, await homeQuoted(asking));
+        const quoted = await homeQuoted(asking);
+        const prompt = promptFor(asking, quoted);
+        const toolkit = quoted.mode === 'v2' ? v2Toolkit : V1_TOOLKIT;
         const started = await client.request('thread/start', {
           model: picked.value, ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only',
           baseInstructions: prompt, developerInstructions: ALONE,
-          dynamicTools: TOOLKIT.map(({ tool, schema }) => ({ type: 'function', name: tool.name, description: tool.description, inputSchema: schema })),
+          dynamicTools: toolkit.map(({ tool, schema }) => ({ type: 'function', name: tool.name, description: tool.description, inputSchema: schema })),
         });
         const thread = String(started.thread.id);
         /** @type {import('./codex.mjs').Listener | null} */
@@ -443,9 +537,11 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
               const params = message.params ?? {};
               switch (message.method) {
                 case 'item/tool/call': return follow.call(String(params.tool ?? ''), params.arguments, async signal => {
-                  const entry = TOOLKIT.find(each => each.tool.name === params.tool);
+                  const entry = toolkit.find(each => each.tool.name === params.tool);
                   if (entry === undefined) throw new Error(`No tool ${params.tool}.`);
-                  return runTool(entry, params.arguments, asking.door.during(signal), asking, undefined, typeof params.callId === 'string' ? params.callId : undefined);
+                  const callId = typeof params.callId === 'string' ? params.callId : undefined;
+                  const script = callId !== undefined && callId.startsWith('exec-');
+                  return runTool(entry, params.arguments, asking.door.during(signal), asking, undefined, callId, script ? undefined : { reads: asking.reads, callId });
                 }).then(codexAnswer);
                 case 'item/started':
                   if (params.item?.type === 'agentMessage') follow.message();
@@ -456,7 +552,10 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
                   return undefined;
                 case 'thread/tokenUsage/updated': {
                   const last = params.tokenUsage?.last;
-                  if (last !== undefined && last !== null) follow.used({ input: Number(last.inputTokens ?? 0), output: Number(last.outputTokens ?? 0), cache_read: Number(last.cachedInputTokens ?? 0) });
+                  if (last !== undefined && last !== null) {
+                    const input = Number(last.inputTokens ?? 0);
+                    follow.used({ input, output: Number(last.outputTokens ?? 0), cache_read: Number(last.cachedInputTokens ?? 0), peak_context: input, last_context: input });
+                  }
                   return undefined;
                 }
                 case 'warning':
@@ -558,7 +657,9 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       said: error => error instanceof NoClaude ? downloading('claude') : error instanceof ClaudeError ? CLAUDE_EXITED : null,
       async open(asking) {
         const { chat, picked, tools } = asking;
-        const prompt = promptFor(asking, await homeQuoted(asking));
+        const quoted = await homeQuoted(asking);
+        const prompt = promptFor(asking, quoted);
+        const toolkit = quoted.mode === 'v2' ? v2Toolkit : V1_TOOLKIT;
         const bearer = randomBytes(32).toString('base64url');
         const process_ = client.conversation({ chat, model: picked.value, effort: picked.thinking === '' ? null : picked.thinking, prompt, tools, bearer, keyed: conversations.keyed() });
         /** @type {Bound | null} */
@@ -578,6 +679,9 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
           get turn() {
             return bound;
           },
+          get toolkit() {
+            return toolkit;
+          },
           alive: () => process_.alive,
           close,
           async answer(asking) {
@@ -585,7 +689,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
             const follow = streamFollowing(turn, asking.steps, asking.handles, asking.today.slice(0, 4));
             const question = fresh ? replayed(asking.messages, sentOf(asking)) : { text: sentOf(asking), images: [] };
             fresh = false;
-            bound = { follow, door: asking.door, handles: asking.handles, wrapper: asking.wrapper, signal: turn.stopping.signal };
+            bound = { follow, door: asking.door, handles: asking.handles, wrapper: asking.wrapper, reads: asking.reads, home: asking.home, today: asking.today, signal: turn.stopping.signal };
             const stop = () => void close();
             if (turn.stopping.signal.aborted) stop();
             else turn.stopping.signal.addEventListener('abort', stop, { once: true });
@@ -628,8 +732,8 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
   /** @type {Record<WayName, Way>} */
   const ways = { door: throughDoor, codex: throughCodex(/** @type {Codex} */ (codex)), claude: throughClaude(/** @type {Claude} */ (claude)) };
 
-  /** @param {{ conversation: Conversation, turn: Turn, door: Door, home: Home, question: string, asked: Message, note: string | null, earlier: import('./conversations.mjs').Read | null, handles: Handles, wrapper: Wrapper, privacy: Privacy, started: number, release: () => void, picked: Picked, moved: string | null, session: Live | null, tools: string, tracer: import('./trace.mjs').Tracer | null }} given */
-  const run = async ({ conversation, turn, door: asker, home, question, asked, note, earlier, handles, wrapper, privacy, started, release, picked, moved, session, tools, tracer }) => {
+  /** @param {{ conversation: Conversation, turn: Turn, door: Door, home: Home, question: string, asked: Message, note: string | null, earlier: import('./conversations.mjs').Read | null, handles: Handles, wrapper: Wrapper, reads: ReadCache, privacy: Privacy, started: number, release: () => void, picked: Picked, moved: string | null, session: Live | null, tools: string, tracer: import('./trace.mjs').Tracer | null }} given */
+  const run = async ({ conversation, turn, door: asker, home, question, asked, note, earlier, handles, wrapper, reads, privacy, started, release, picked, moved, session, tools, tracer }) => {
     const { chat, n } = turn;
     const door = asker.during(turn.stopping.signal);
     const answering = answerStart(turn, now);
@@ -640,7 +744,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       many: texts => wrapper.many(asker, texts),
       cited: async text => {
         const kept = await wrapper.words(asker, text);
-        return { text: kept.text, refs: citedOf(kept.refs, kept.citations) };
+        return { text: kept.text, refs: { ...seededRefsIn(kept.text, handles), ...citedOf(kept.refs, kept.citations) } };
       },
     }, handles, log);
     changes.set(wrapper, change => {
@@ -649,7 +753,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     });
     const messages = earlier?.messages ?? [];
     /** @type {Asking} */
-    const asking = { chat, level: privacy.level, epoch: privacy.epoch, turn: voice.turn, door, home, today, asked: askedLine(asked.at_ms, home), question, images: [], messages, handles, wrapper, picked, steps: [], tools };
+    const asking = { chat, level: privacy.level, epoch: privacy.epoch, turn: voice.turn, door, home, today, asked: askedLine(asked.at_ms, home), question, images: [], messages, handles, wrapper, reads, picked, steps: [], tools };
     const way = ways[picked.way];
     let live = session;
     const shown = session?.shown ?? [];
@@ -668,18 +772,26 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
         const [earlierTexts, facts] = await Promise.all([live === null ? earlierOf(conversation, messages, picked, door, photos.length, home) : null, photoFacts(photos)]);
         const pieces = questionPieces(said.words, asked.voice !== undefined, photos, photo => facts.get(photo), home.zone);
         const pictures = photos.map(photo => ({ picture: photo, tags: /** @type {const} */ (true) }));
-        const hidden = await readAgain(wrapper, () => wrapper.pictured(door, [pieces, ...pictures, ...(earlierTexts?.texts ?? [])]));
-        asking.question = typeof hidden.texts[0] === 'string' ? hidden.texts[0] : '';
+        const hidden = await readAgain(wrapper, async () => {
+          /** @type {import('../hiding.mjs').HiddenText[][]} */
+          const rebuilt = [];
+          if (earlierTexts !== null) {
+            for (const batch of earlierTexts.batches) rebuilt.push((await wrapper.pictured(door, batch)).texts);
+          }
+          const current = await wrapper.pictured(door, [pieces, ...pictures]);
+          return { current, rebuilt };
+        });
+        asking.question = typeof hidden.current.texts[0] === 'string' ? hidden.current.texts[0] : '';
         /** @type {(string | null)[]} */
         const drawn = [];
-        asking.images = hidden.texts.slice(1, 1 + photos.length).map(made => {
+        asking.images = hidden.current.texts.slice(1, 1 + photos.length).map(made => {
           if (made === undefined || typeof made === 'string' || !('jpeg' in made)) throw new PhotoUnmade(typeof made === 'object' && made !== null && 'cannot' in made ? made.cannot : 'not made');
           drawn.push(made.drew ? made.jpeg : null);
           return { data: made.jpeg, mimeType: 'image/jpeg' };
         });
-        sent = Array.isArray(hidden.spans) ? { asked: askedOf(pieces, said.words, asked.voice !== undefined, hidden.spans[0] ?? []), pictures: drawn } : null;
+        sent = Array.isArray(hidden.current.spans) ? { asked: askedOf(pieces, said.words, asked.voice !== undefined, hidden.current.spans[0] ?? []), pictures: drawn } : null;
         if (earlierTexts !== null) {
-          asking.messages = earlierTexts.rebuild(hidden.texts.slice(1 + photos.length));
+          asking.messages = earlierTexts.rebuild(hidden.rebuilt);
           shown.splice(0, shown.length, ...asking.messages.flatMap(message => message.role === 'user' ? [message.text] : [tracedText(message)]));
         }
         for (const message of asking.messages) if (message.role === 'user') handles.heard(message.text);
@@ -698,7 +810,8 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     } finally {
       if (live !== null) {
         const same = levelOf(picked.row, { level: levelKey(wrapper.level()) }) === live.level && wrapper.epoch() === live.epoch;
-        if (answered?.end === 'done' && live.context.alive() && same && !conversation.erased) holdLive(conversation, { ...live, at: now() });
+        const compact = (answered?.tokens.last_context ?? 0) <= resetTokens;
+        if (answered?.end === 'done' && live.context.alive() && same && compact && !conversation.erased && !downgraded.has(wrapper)) holdLive(conversation, { ...live, at: now() });
         else await dropLive(conversation, live);
       }
     }
@@ -711,7 +824,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     const written = voice.written();
     const kept = await restoredAnswer(written, wrapper, asker);
     const steps = await restoredSteps(asking.steps, wrapper, asker);
-    const refs = voice.shown(citedOf(kept.refs, kept.citations));
+    const refs = voice.shown({ ...seededRefsIn(kept.text, handles), ...citedOf(kept.refs, kept.citations) });
     if (kept.marks.length > 0) conversation.marks.set(n, kept.marks.map(({ placeholder: _placeholder, ...mark }) => mark));
     /** @type {Answered} */
     const ended = turn.unkept ? { ...outcome, end: 'failed', error: { error: 'door', message: UNKEPT } } : outcome;
@@ -736,7 +849,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     const told = await conversations.finish(conversation, earlier?.title ?? (spoken === '' ? VOICE_TITLE : opening(spoken)), reply, seen === null ? [] : sent?.pictures ?? []);
     turn.send({ type: 'done', message: told });
     release();
-    log({ ask: ended.end, ms: reply.ms, steps: steps.length, tokens: ended.tokens, ...(kept.unknown.length === 0 ? {} : { unknown: kept.unknown.length }) });
+    log({ ask: ended.end, ms: reply.ms, steps: steps.length, tokens: ended.tokens, session: session !== null ? 'warm' : earlier === null ? 'new' : 'rebuilt', ...(kept.unknown.length === 0 ? {} : { unknown: kept.unknown.length }) });
     if (titles && ended.end === 'done' && earlier === null) {
       const said = await titleOf(asking.question, written, turn.stopping.signal, picked);
       const title = said === null ? null : await wrapper.many(asker, [said]).then(([back]) => back ?? null, () => null);
@@ -801,36 +914,43 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       Promise.all(messages.map(message => message.role === 'user' && message.voice !== undefined ? spokenOf(door, message) : null)),
       photoFacts(messages.flatMap(message => message.role === 'user' ? message.photos ?? [] : [])),
     ]);
-    /** @type {unknown[]} */
-    const texts = [];
-    /** @param {string} text */
-    const hide = text => texts.push([{ text, free: true }]) - 1;
+    /** @type {unknown[][]} */
+    const batches = [];
     const places = messages.map((message, index) => {
       const marks = message.role === 'assistant' ? conversation.marks.get(message.n) : undefined;
       const spoken = spokenWords[index];
       const words = message.voice === undefined ? message.text : spoken !== null && spoken !== undefined && 'words' in spoken ? spoken.words : '';
-      const text = texts.push(message.role === 'user' ? questionPieces(words, message.voice !== undefined, message.photos ?? [], photo => facts.get(photo), home.zone)
-        : [{ text: words, free: true, ...(marks === undefined ? {} : { known: marks }) }]) - 1;
-      const pictures = (message.photos ?? []).map((photo, at) => restated.has(`${message.n} ${at}`) ? texts.push({ picture: photo, tags: true }) - 1 : null);
+      /** @type {unknown[]} */
+      const main = [message.role === 'user' ? questionPieces(words, message.voice !== undefined, message.photos ?? [], photo => facts.get(photo), home.zone)
+        : [{ text: words, free: true, ...(marks === undefined ? {} : { known: marks }) }]];
+      const pictures = (message.photos ?? []).map((photo, at) => restated.has(`${message.n} ${at}`) ? main.push({ picture: photo, tags: true }) - 1 : null);
+      const batch = batches.push(main) - 1;
+      /** @type {unknown[]} */
+      const stepTexts = [];
+      /** @param {string} text */
+      const hide = text => stepTexts.push([{ text, free: true }]) - 1;
       const steps = (message.steps ?? []).map(step => ({ words: hide(step.words), line: step.line === undefined ? undefined : hide(step.line) }));
-      return { text, pictures, steps };
+      const stepsBatch = stepTexts.length === 0 ? null : batches.push(stepTexts) - 1;
+      return { batch, pictures, stepsBatch, steps };
     });
     return {
-      texts,
-      /** @param {(string | { jpeg: string } | { cannot: string })[]} out @returns {Earlier[]} */
+      batches,
+      /** @param {import('../hiding.mjs').HiddenText[][]} out @returns {Earlier[]} */
       rebuild: out => messages.map((message, at) => {
         const place = /** @type {(typeof places)[number]} */ (places[at]);
+        const main = out[place.batch] ?? [];
+        const stepOut = place.stepsBatch === null ? [] : out[place.stepsBatch] ?? [];
         /** @type {Image[]} */
         const images = [];
         let unshown = 0;
         for (const index of place.pictures) {
-          const made = index === null ? undefined : out[index];
+          const made = index === null ? undefined : main[index];
           if (made !== undefined && typeof made === 'object' && 'jpeg' in made) images.push({ data: made.jpeg, mimeType: 'image/jpeg' });
           else unshown++;
         }
-        const said = typeof out[place.text] === 'string' ? /** @type {string} */ (out[place.text]) : '';
+        const said = typeof main[0] === 'string' ? /** @type {string} */ (main[0]) : '';
         /** @param {number} index */
-        const back = index => { const words = out[index]; return typeof words === 'string' ? words : ''; };
+        const back = index => { const words = stepOut[index]; return typeof words === 'string' ? words : ''; };
         const text = [said, ...Array.from({ length: unshown }, () => EARLIER_PHOTO)].filter(each => each !== '').join('\n');
         return { ...message, text: message.role === 'user' ? `${askedLine(message.at_ms, home)}\n${text}` : text,
           ...(images.length === 0 ? {} : { images }),
@@ -1131,6 +1251,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     if (held !== undefined && session === null) void dropLive(conversation, held);
     const handles = session?.handles ?? openHandles(Object.assign({}, ...messages.map(message => message.refs ?? {})));
     const wrapper = session?.wrapper ?? wrapperOf(id, picked, privacy.epoch);
+    const reads = openReadCache();
     const turn = turnOf(id, n, kept, earlier?.title ?? (voice === undefined ? opening(question) : VOICE_TITLE));
     conversation.running = turn;
     hold.begun = true;
@@ -1140,6 +1261,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       released = true;
       if (conversation.running === turn) conversation.running = null;
       claimed.delete(id);
+      clearAdmission(id);
     };
     const note = voice !== undefined && 'note' in voice ? voice.note : null;
     const tracer = trace === undefined ? null : openTracer({ chat: id, n, connection: picked.row.connection, model: picked.modelId, thinking: picked.thinking,
@@ -1148,7 +1270,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       tracing.set(wrapper, tracer);
       turn.follow(event => { if (event !== null) tracer.event(event); });
     }
-    run({ conversation, turn, door, home, question, asked: kept, note, earlier, handles, wrapper, privacy, started, release, picked, moved, session, tools, tracer })
+    run({ conversation, turn, door, home, question, asked: kept, note, earlier, handles, wrapper, reads, privacy, started, release, picked, moved, session, tools, tracer })
       .catch(error => {
         log({ failed: error instanceof Error ? error.message : String(error) });
         tracer?.ended({ end: 'failed', error: error instanceof Error ? error.message : String(error) });
@@ -1223,7 +1345,10 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
         settled = alone('door', error instanceof ToolError ? error.message : `The ask failed: ${error instanceof Error ? error.message : String(error)}`);
         throw error;
       } finally {
-        if (!hold.begun) claimed.delete(id);
+        if (!hold.begun) {
+          claimed.delete(id);
+          clearAdmission(id);
+        }
         settle({ answered: /** @type {Turn} */ (settled), question, at_ms: started });
         beginning.delete(submission);
         begun();
@@ -1237,8 +1362,9 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       if (held === undefined) return null;
       const admitted = held.turn;
       const current = () => admitted !== null && !admitted.signal.aborted && held.turn === admitted && bindings.get(bearer) === held;
+      const toolkit = held.toolkit;
       return {
-        list: () => TOOLKIT.map(({ tool, schema }) => ({ name: tool.name, description: tool.description, inputSchema: schema })),
+        list: () => toolkit.map(({ tool, schema }) => ({ name: tool.name, description: tool.description, inputSchema: schema })),
         /**
          * @param {string} name
          * @param {unknown} args
@@ -1247,9 +1373,9 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
         async call(name, args) {
           const on = current() ? admitted : null;
           if (on === null) return { text: 'No question is being answered: this call is refused.', images: [], error: true };
-          const entry = TOOLKIT.find(each => each.tool.name === name);
+          const entry = toolkit.find(each => each.tool.name === name);
           if (entry === undefined) return { text: `No tool ${name}.`, images: [], error: true };
-          const answer = await on.follow.call(name, args, signal => runTool(entry, args, on.door.during(signal), on, current));
+          const answer = await on.follow.call(name, args, signal => runTool(entry, args, on.door.during(signal), on, current, undefined, { reads: on.reads }));
           return current() ? answer : { text: ENDED_CALL, images: [], error: true };
         },
       };
@@ -1309,11 +1435,16 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       let admission;
       let settled;
       let read;
-      do {
-        admission = admissions.get(chat);
-        settled = await settling(chat);
-        read = await conversations.read(door, chat);
-      } while (settled !== undefined && admissions.get(chat) !== admission);
+      enterWait(chat);
+      try {
+        do {
+          admission = admissions.get(chat);
+          settled = await settling(chat);
+          read = await conversations.read(door, chat);
+        } while (settled !== undefined && admissions.get(chat) !== admission);
+      } finally {
+        leaveWait(chat);
+      }
       const turn = conversations.get(chat)?.running ?? undefined;
       if ('absent' in read && (turn === undefined || read.absent === 'erased')) return refusedAbsent(chat, read.absent);
       const found = 'absent' in read ? null : await withWords(door, read);
@@ -1625,7 +1756,7 @@ function modelFailed(name, detail) {
   return `${name} didn't answer: ${detail}`;
 }
 
-const NO_TOKENS = /** @type {const} */ ({ input: 0, output: 0, cache_read: 0 });
+const NO_TOKENS = /** @type {const} */ ({ input: 0, output: 0, cache_read: 0, peak_context: 0, last_context: 0 });
 
 /**
  * @param {{ usage: () => Tokens }} follow
@@ -1654,10 +1785,10 @@ function following(turn, steps, handles, year) {
   /** @type {string[]} */
   let blocks = [];
   let streamed = '';
-  /** @type {Tokens} */
   let before = { input: 0, output: 0, cache_read: 0 };
-  /** @type {Tokens} */
   let after = before;
+  let peakContext = 0;
+  let lastContext = 0;
 
   /** @param {string} whole */
   const finish = whole => {
@@ -1692,7 +1823,15 @@ function following(turn, steps, handles, year) {
           finish(blocks.join(''));
         } else if (event.type === 'message_end') {
           const message = event.entry.model?.[0];
-          if (message?.role === 'assistant') finish(textOf(message));
+          if (message?.role === 'assistant') {
+            finish(textOf(message));
+            const used = message.usage;
+            const size = Number(used.input ?? 0) + Number(used.cacheRead ?? 0) + Number(used.cacheWrite ?? 0);
+            if (size > 0) {
+              lastContext = size;
+              if (size > peakContext) peakContext = size;
+            }
+          }
         } else if (event.type === 'tool_execution_start' && event.toolName === 'codemode' && event.parentToolCallId === undefined) {
           scripts.set(event.toolCallId, false);
         } else if (event.type === 'tool_execution_start') {
@@ -1726,6 +1865,7 @@ function following(turn, steps, handles, year) {
           if (end.error !== undefined && event.parentToolCallId !== undefined && scripts.has(event.parentToolCallId)) scripts.set(event.parentToolCallId, true);
           if (end.found !== undefined) Object.assign(step, { words: foundWords(step.words, end.found), found: end.found });
           if (end.gave !== undefined) step.gave = end.gave;
+          if (end.labeled !== undefined) step.labeled = end.labeled;
           if (end.called !== undefined) step.called = end.called;
           step.ms = end.ms;
           if (end.error !== undefined) Object.assign(step, { words: step.failed, error: end.error });
@@ -1746,7 +1886,13 @@ function following(turn, steps, handles, year) {
       return record !== undefined ? Promise.resolve(record) : new Promise(done => waiting.set(id, done));
     },
     /** @returns {Tokens} */
-    usage: () => ({ input: after.input - before.input, output: after.output - before.output, cache_read: after.cache_read - before.cache_read }),
+    usage: () => ({
+      input: after.input - before.input,
+      output: after.output - before.output,
+      cache_read: after.cache_read - before.cache_read,
+      peak_context: peakContext,
+      last_context: lastContext,
+    }),
   };
 }
 
@@ -1754,7 +1900,7 @@ const UNFINISHED = 'The tool did not finish.';
 
 /**
  * @param {Extract<AgentEvent, { type: 'tool_execution_end' }>} event
- * @returns {{ ms: number, error?: string, found?: number | string, gave?: string[], called?: string }}
+ * @returns {{ ms: number, error?: string, found?: number | string, gave?: string[], labeled?: string, called?: string }}
  */
 function endOf(event) {
   const message = event.entry?.model?.[0];
@@ -1773,12 +1919,14 @@ function endOf(event) {
   const ms = typeof result?.durationMs === 'number' ? Math.round(result.durationMs) : 0;
   const found = result?.details?.found;
   const gave = result?.details?.gave;
+  const labeled = result?.details?.labeled;
   const called = result?.details?.called;
   return {
     ms,
     ...(result === undefined || result.isError ? { error: unwrapped(said) || UNFINISHED } : {}),
     ...(typeof found === 'number' || typeof found === 'string' ? { found } : {}),
     ...(Array.isArray(gave) ? { gave: gave.filter(handle => typeof handle === 'string') } : {}),
+    ...(typeof labeled === 'string' ? { labeled } : {}),
     ...(typeof called === 'string' ? { called } : {}),
   };
 }
@@ -1850,7 +1998,7 @@ function codexAnswer({ text, images, error }) {
 function streamFollowing(turn, steps, handles, year) {
   let streamed = '';
   /** @type {Tokens} */
-  const tokens = { input: 0, output: 0, cache_read: 0 };
+  const tokens = { input: 0, output: 0, cache_read: 0, peak_context: 0, last_context: 0 };
   /** @type {Map<number, number>} */
   const open = new Map();
 
@@ -1862,11 +2010,13 @@ function streamFollowing(turn, steps, handles, year) {
 
   return {
     usage: () => ({ ...tokens }),
-    /** @param {Tokens} used */
+    /** @param {{ input: number, output: number, cache_read: number, peak_context?: number, last_context?: number }} used */
     used(used) {
       tokens.input += used.input;
       tokens.output += used.output;
       tokens.cache_read += used.cache_read;
+      if (used.peak_context !== undefined && used.peak_context > tokens.peak_context) tokens.peak_context = used.peak_context;
+      if (used.last_context !== undefined && used.last_context > 0) tokens.last_context = used.last_context;
     },
     message() {
       streamed = '';
@@ -1884,7 +2034,7 @@ function streamFollowing(turn, steps, handles, year) {
     /**
      * @param {string} name
      * @param {unknown} args
-     * @param {(signal: AbortSignal) => Promise<{ text: string, images: Image[], found?: number | string, gave?: string[], called?: string }>} run
+     * @param {(signal: AbortSignal) => Promise<{ text: string, images: Image[], found?: number | string, gave?: string[], labeled?: string, called?: string }>} run
      * @returns {Promise<ToolAnswer>}
      */
     async call(name, args, run) {
@@ -1904,13 +2054,16 @@ function streamFollowing(turn, steps, handles, year) {
       /** @type {string[] | undefined} */
       let gave;
       /** @type {string | undefined} */
+      let labeled;
+      /** @type {string | undefined} */
       let windowed;
       /** @type {ToolAnswer} */
       let answer;
       try {
-        const { text, images, found: count, gave: given, called } = await run(turn.stopping.signal);
+        const { text, images, found: count, gave: given, labeled: label, called } = await run(turn.stopping.signal);
         found = count;
         gave = given;
+        labeled = label;
         windowed = called;
         answer = { text, images, error: false };
       } catch (error) {
@@ -1920,6 +2073,7 @@ function streamFollowing(turn, steps, handles, year) {
       if (!open.delete(call)) return answer;
       if (found !== undefined) Object.assign(step, { words: foundWords(step.words, found), found });
       if (gave !== undefined) step.gave = gave;
+      if (labeled !== undefined) step.labeled = labeled;
       if (windowed !== undefined) step.called = windowed;
       step.ms = Date.now() - at;
       if (failure !== undefined) Object.assign(step, { words: step.failed, error: failure });
@@ -1975,13 +2129,29 @@ function stepWords(name, args, handles, year) {
   const quoted = text => `“${clip(text, 80)}”`;
   if (args.cursor !== undefined) return phrased(VERB.readingOn, ` (${name})`);
   switch (name) {
+    case 'resolve': {
+      if (Array.isArray(args.queries) && args.queries.length > 0) return phrased(VERB.lookingUp, ` ${args.queries.join(', ')}`);
+      if (Array.isArray(args.ids) && args.ids.length > 0) return phrased(VERB.lookingUp, ` ${args.ids.map(id => called(id) ?? String(id)).join(', ')}`);
+      return phrased(VERB.lookingUp, ' entities');
+    }
     case 'search': {
-      const scope = [...args.families ?? [], ...args.products ?? []].join(', ') || 'everything';
+      const scope = [...args.families ?? [], ...args.sources ?? [], ...args.products ?? []].join(', ') || 'everything';
       return phrased(VERB.searching, ` ${scope}${args.query ? ` for ${quoted(args.query)}` : ''}`);
     }
     case 'search_people': return phrased(VERB.lookingUp, args.name === undefined ? ` ${called(args.id) ?? 'a person'}` : ` ${args.name}`);
-    case 'count': return args.of === undefined ? phrased(VERB.reading, ' what the record measures')
-      : phrased(VERB.counting, ` ${args.of}${args.by === undefined ? '' : ` by ${[args.by].flat().join(' and ')}`}`);
+    case 'count': {
+      const target = args.collection ?? args.of;
+      const group = args.group_by ?? args.by;
+      return target === undefined ? phrased(VERB.reading, ' what the record measures')
+        : phrased(VERB.counting, ` ${target}${group === undefined ? '' : ` by ${[group].flat().join(' and ')}`}`);
+    }
+    case 'fetch_url': {
+      let host = 'a link';
+      try {
+        host = new URL(args.url).host;
+      } catch {}
+      return phrased(VERB.opening, ` ${host}`);
+    }
     case 'read': {
       if (typeof args.link === 'string') {
         let host = 'a link';
@@ -1990,8 +2160,22 @@ function stepWords(name, args, handles, year) {
         } catch {}
         return phrased(VERB.opening, ` ${host}`);
       }
+      if (Array.isArray(args.ids) && args.ids.length > 0) {
+        return phrased(VERB.reading, ` ${args.ids.length === 1 ? called(args.ids[0]) ?? 'a record' : `${args.ids.length} things`}`);
+      }
+      if (args.thread !== undefined) {
+        const span = args.date !== undefined ? `, ${when(args.date)}` : args.from !== undefined ? `, ${when(args.from)}` : '';
+        const label = called(args.thread);
+        if (typeof args.thread === 'string' && args.thread.startsWith('w')) {
+          return phrased(VERB.reading, ` ${label ?? 'screen activity'}${span}`);
+        }
+        return phrased(VERB.reading, ` ${label ?? 'a thread'}${span}`);
+      }
+      if (typeof args.date === 'string') return phrased(VERB.reading, ` ${when(args.date)}`);
+      if (typeof args.arrived === 'string') return phrased(VERB.reading, ` arrivals (${args.arrived})`);
       if (args.chat !== undefined) return phrased(VERB.reading, ` the chat with ${called(args.chat) ?? 'a chat'}${args.from === undefined ? '' : `, ${when(args.from)}`}`);
       if (args.ref === undefined) {
+        if (typeof args.last === 'string' && args.from === undefined) return phrased(VERB.reading, ` last ${args.last}`);
         const sameDay = typeof args.from === 'string' && typeof args.to === 'string' && args.from.slice(0, 10) === args.to.slice(0, 10) && /T\d\d:\d\d/u.test(args.to);
         const to = args.to === undefined || args.to === args.from ? '' : sameDay ? `–${args.to.slice(11, 16)}` : ` to ${when(args.to)}`;
         return phrased(VERB.reading, ` ${when(args.from)}${to}`);
@@ -2007,7 +2191,6 @@ function stepWords(name, args, handles, year) {
 }
 
 const MOST_TRACED = 24;
-const MOST_HANDLES = 12;
 const MOST_ARGS = 400;
 const MOST_REFUSED = 160;
 const BARE = /^[\p{L}\p{N}_.:@+\/-]+$/u;
@@ -2072,7 +2255,7 @@ export function callLine(step) {
   if (step.called === undefined) return undefined;
   const found = step.found === undefined ? '' : ` (${typeof step.found === 'number' ? step.found.toLocaleString('en-US') : step.found} found)`;
   if (step.error !== undefined) return `${step.called} → refused: ${clip(step.error.split('\n')[0] ?? '', MOST_REFUSED)}`;
-  const gave = runsOf(step.gave ?? []);
+  const gave = step.labeled ?? runsOf(step.gave ?? []);
   return `${step.called}${gave === '' && found === '' ? '' : ` →${gave === '' ? '' : ` ${gave}`}${found}`}`;
 }
 
@@ -2082,21 +2265,6 @@ export function stepsLine(steps) {
   if (lines.length === 0) return '';
   const more = lines.length > MOST_TRACED ? `\n… ${lines.length - MOST_TRACED} more` : '';
   return `[Steps of this answer:\n${lines.slice(0, MOST_TRACED).join('\n')}${more}]`;
-}
-
-/** @param {string[]} handles */
-function runsOf(handles) {
-  /** @type {[number, number][]} */
-  const runs = [];
-  for (const handle of new Set(handles)) {
-    const n = Number(handle.slice(1));
-    const last = runs.at(-1);
-    if (last !== undefined && n === last[1] + 1) last[1] = n;
-    else runs.push([n, n]);
-  }
-  const shown = runs.slice(0, MOST_HANDLES).map(([from, to]) => from === to ? `r${from}` : `r${from}–r${to}`);
-  const left = runs.slice(MOST_HANDLES).reduce((sum, [from, to]) => sum + to - from + 1, 0);
-  return `${shown.join(', ')}${left === 0 ? '' : `, ${left} more`}`;
 }
 
 /** @param {Message} message */
@@ -2164,7 +2332,7 @@ function textOf(message) {
 
 /**
  * @param {import('@earendil-works/pi-durable').UsageState} usage
- * @returns {Tokens}
+ * @returns {{ input: number, output: number, cache_read: number }}
  */
 function tokensOf(usage) {
   const all = Object.values(usage.models);
@@ -2185,6 +2353,15 @@ function cacheKeyOf(chat) {
   return `lifestream-ask-${chat}`;
 }
 
+/** @param {string} item */
+function rangeOf(item) {
+  const match = RANGE.exec(item);
+  if (match === null) return null;
+  const [, prefix, from, secondPrefix, to] = match;
+  if (secondPrefix !== undefined && secondPrefix !== prefix) return null;
+  return { prefix: /** @type {string} */ (prefix), from: Number(from), to: Number(to) };
+}
+
 /**
  * @param {string} text
  * @param {Handles} handles
@@ -2192,14 +2369,32 @@ function cacheKeyOf(chat) {
 export function spelledOut(text, handles) {
   return text.replace(RANGED, (whole, space, inside) => {
     const items = String(inside).split(/\s*,\s*/u);
-    if (!items.some(item => RANGE.test(item))) return whole;
+    if (!items.some(item => rangeOf(item) !== null)) return whole;
     const named = items.flatMap(item => {
-      const [, from, to] = RANGE.exec(item) ?? [];
-      return from === undefined ? [item] : handles.within(Number(from), Number(to));
+      const range = rangeOf(item);
+      return range === null ? [item] : handles.within(range.from, range.to, range.prefix);
     });
     const once = [...new Set(named)];
     return once.length === 0 ? '' : `${space}[${once.join(', ')}]`;
   });
+}
+
+/**
+ * @param {string} text
+ * @param {Handles} handles
+ * @returns {Record<string, import('./conversations.mjs').Cited>}
+ */
+function seededRefsIn(text, handles) {
+  /** @type {Record<string, import('./conversations.mjs').Cited>} */
+  const out = {};
+  for (const [, list] of text.matchAll(CITED_BLOCK)) {
+    for (const handle of String(list).split(/\s*,\s*/u)) {
+      if (handle in out) continue;
+      const prior = handles.seeded(handle);
+      if (prior !== undefined) out[handle] = prior;
+    }
+  }
+  return out;
 }
 
 /**
@@ -2287,7 +2482,7 @@ export function releasable(text) {
  * @returns {string}
  */
 export function narrated(text) {
-  const lines = text.replace(CITED, '').replace(/[*`_]/gu, '').split('\n').map(line => line.replace(/^\s*(?:#{1,6}|>|[-+]|\d{1,9}[.)])\s+/u, '').trim());
+  const lines = text.replace(CITED_BLOCK, '').replace(/[*`_]/gu, '').split('\n').map(line => line.replace(/^\s*(?:#{1,6}|>|[-+]|\d{1,9}[.)])\s+/u, '').trim());
   const line = lines.filter(Boolean).at(-1) ?? '';
   return (line.split(SENTENCE_END).at(-1) ?? '').trim().replace(/[.:…\s]+$/u, '');
 }
@@ -2324,7 +2519,7 @@ export function voiced(turn, restore, handles, log) {
    * @returns {Promise<string>}
    */
   const cite = async text => {
-    const fresh = [...new Set([...text.matchAll(CITED)].flatMap(([, list]) => String(list).split(/\s*,\s*/u)))].filter(handle => !described.has(handle));
+    const fresh = [...new Set([...text.matchAll(CITED_BLOCK)].flatMap(([, list]) => String(list).split(/\s*,\s*/u)))].filter(handle => !described.has(handle));
     if (fresh.length === 0) return /** @type {string} */ ((await back([text]))[0]);
     const said = await restore.cited(text).catch(error => {
       log({ ask: 'citations not told early', why: why(error) });

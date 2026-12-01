@@ -31,7 +31,7 @@ export interface Forgetting {
   kept: string[];
 }
 
-export type IndexName = "search" | "screen";
+export type IndexName = "search" | "screen" | "search-v2" | "screen-v2";
 
 export interface IndexCursor {
   seq: number;
@@ -53,7 +53,7 @@ export interface IndexState {
 }
 
 export function indexAnswer<T>(answer: T | "none" | "busy", which: IndexName, building: JsonObject = {}): T {
-  const named = which === "search" ? "the search index" : "the screen index";
+  const named = which === "search" || which === "search-v2" ? "the search index" : "the screen index";
   if (answer === "none") return refuse(503, "INDEX_BUILDING", `${named} is being built`, RETRY_SOON_S, building);
   if (answer === "busy") return refuse(503, "NOT_NOW", `${named} is being written`, RETRY_SOON_S);
   return answer;

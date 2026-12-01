@@ -39,12 +39,7 @@ enum DisplaySelection {
         guard !available.isEmpty else { return result([], "no-valid-display") }
         if allDisplays { return result(available.map(\.id), "explicit-all-displays") }
         for window in windows where window.pid == foregroundPID && window.layer == 0 && valid(window.bounds) {
-            let x = window.bounds.x + window.bounds.width / 2
-            let y = window.bounds.y + window.bounds.height / 2
-            let matches = available.filter {
-                x >= $0.bounds.x && x < $0.bounds.x + $0.bounds.width &&
-                y >= $0.bounds.y && y < $0.bounds.y + $0.bounds.height
-            }
+            let matches = holding(midpointOf: window.bounds, in: available)
             if let selected = matches.first(where: { $0.id == primaryDisplayID }) ?? matches.first {
                 return result([selected.id], "foreground-window-midpoint")
             }
@@ -53,6 +48,15 @@ enum DisplaySelection {
             return result([primary.id], "primary-display-fallback")
         }
         return result([available[0].id], "stable-display-fallback")
+    }
+
+    static func holding(midpointOf rect: CaptureRect, in displays: [Display]) -> [Display] {
+        let x = rect.x + rect.width / 2
+        let y = rect.y + rect.height / 2
+        return displays.filter {
+            x >= $0.bounds.x && x < $0.bounds.x + $0.bounds.width &&
+            y >= $0.bounds.y && y < $0.bounds.y + $0.bounds.height
+        }
     }
 
     private static func valid(_ rect: CaptureRect) -> Bool {

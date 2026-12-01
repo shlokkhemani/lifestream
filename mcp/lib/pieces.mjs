@@ -7,7 +7,10 @@
  * @typedef {string | Told} Answer
  */
 
-export const HANDLE = /^r[1-9][0-9]*$/u;
+export const HANDLE_ATOM = '(?:p0|g0|[pcliwg][1-9][0-9]*|r[1-9][0-9]*)';
+export const V2_HANDLE = /^(?:p0|g0|[pcliwg][1-9][0-9]*)$/u;
+export const HANDLE = new RegExp(`^${HANDLE_ATOM}$`, 'u');
+export const CITED_BLOCK = new RegExp(`\\[(${HANDLE_ATOM}(?:\\s*,\\s*${HANDLE_ATOM})*)\\]`, 'gu');
 
 export class Said {
   /** @param {Piece[]} pieces @param {unknown} plain */

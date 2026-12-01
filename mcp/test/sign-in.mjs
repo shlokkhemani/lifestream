@@ -86,7 +86,7 @@ async function askServer({ machine, codeMs, listedMs, door = home.url, log = () 
   const ask = askOn(machine, {
     door, followMs: 50, ...(codeMs === undefined ? {} : { codeMs }), ...(listedMs === undefined ? {} : { listedMs }), now: homeClock, log,
   });
-  const handler = createHandler({ door, ask, log });
+  const handler = createHandler({ door, ask, log, version: 'v1' });
   handlers.add(handler);
   return { url: await listen(handler), handler, close: async () => {
     handlers.delete(handler);
@@ -405,7 +405,7 @@ test('6: a turn on ChatGPT goes through Codex: Ask\'s prompt and its tools alone
   assert.deepEqual(injected.map(each => [each.threadId, each.items.map((/** @type {any} */ item) => [item.role, item.content[0].type, item.content[0].text])]), [[restarted, [
     ['user', 'input_text', '[Asked Thursday 2026-10-01 12:00]\nWho got lighthouse tickets?'], ['assistant', 'output_text', 'Person A got two lighthouse tickets for Sunday [r1].\n\n'
       + '[Steps of this answer:\nsearch {query: lighthouse} → r1–r3 (2 found)\nsearch {query: tickets} → r1–r3 (2 found)]'],
-    ['user', 'input_text', '[Asked Thursday 2026-10-01 12:00]\nAnd who is that?'], ['assistant', 'output_text', 'Person A, on Sunday [r1].\n\n[Steps of this answer:\nsearch_people {name: "Person A"} → r4, r2]'],
+    ['user', 'input_text', '[Asked Thursday 2026-10-01 12:00]\nAnd who is that?'], ['assistant', 'output_text', 'Person A, on Sunday [r1].\n\n[Steps of this answer:\nsearch_people {name: "Person A"} → r4 (person; chat r2)]'],
   ]]]);
   assert.equal((await asksStarts(codex)).length, 2);
   await second.close();

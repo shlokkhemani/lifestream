@@ -261,7 +261,7 @@ export class Records {
   #window: Window | null | undefined;
   #kinds: Kinds;
 
-  constructor(private readonly sql: Sql, private readonly stored: Stored) {
+  constructor(private readonly sql: Sql, private readonly stored: Stored, private readonly clock: () => number = Date.now) {
     this.#kinds = new Kinds(sql);
   }
 
@@ -331,14 +331,17 @@ export class Records {
       return;
     }
     const time = row.text === undefined ? row.time : this.#putVersion(source, row.id, row.text, row.kind, row.key, row.time, row.blobs, store);
-    this.#state(source, row.kind, row.key, row.id, stated_ms, run, row.device, row.locator, "source", late, head?.version ?? null);
+    const seq = this.#state(source, row.kind, row.key, row.id, stated_ms, run, row.device, row.locator, "source", late, head?.version ?? null);
     if (repeat) landed.duplicated++;
     else if (late) landed.late++;
     else if (row.id === GONE) landed.gone++;
-    else if (head === undefined) landed.new++;
     else {
-      landed.changed++;
-      if (head.version !== GONE) count(landed.changedPaths, changedPaths(this.#content(head.version), row.content!));
+      this.#arrive(seq);
+      if (head === undefined) landed.new++;
+      else {
+        landed.changed++;
+        if (head.version !== GONE) count(landed.changedPaths, changedPaths(this.#content(head.version), row.content!));
+      }
     }
     if (late) return;
     this.#moveHead(source, row.kind, row.key, row.id, stated_ms, stated_ms, time, store);
@@ -604,13 +607,18 @@ export class Records {
   #state(
     source: string, kind: string, key: string, version: string, stated_ms: number, run: number,
     device: string | null, locator: string | null, origin: "source" | "repair", late: boolean, replaced: string | null,
-  ): void {
-    this.sql.run(
+  ): number {
+    const seq = Number(this.sql.run(
       "INSERT INTO statements (source, kind, key, version, stated_ms, run, device, locator, origin, late) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       source, kind, key, version, stated_ms, run, device, locator, origin, late ? 1 : 0,
-    );
+    ).lastInsertRowid);
     const links = (id: string | null) => id !== null && id !== GONE && this.sql.get("SELECT 1 FROM version_blobs WHERE version = ? LIMIT 1", id) !== undefined;
     this.sql.moved.statement(source, kind, stated_ms, links(version) || links(replaced));
+    return seq;
+  }
+
+  #arrive(seq: number): void {
+    this.sql.run("INSERT INTO arrivals (at_ms, seq) VALUES (?, ?)", this.clock(), seq);
   }
 
 

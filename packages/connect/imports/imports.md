@@ -12,7 +12,7 @@ keeps of them, is `packages/home/imports.ts`'s; what a person sees is
 A kind is declared in one of two places, never both:
 
 - **A connector's own export** (Spotify, ChatGPT, Claude, Google Maps Timeline, a home connector's):
-  the connector's `export` block, `{ recognise, guide, name?, takes?, wait?, file?, leaves? }`. The
+  the connector's `export` block, `{ recognise, guide, name?, takes?, wait?, file?, leaves?, refuses? }`. The
   kind's id is the connector's; its name `export.name`, else the connector's name when the export
   is its only road, else "<connector name> export"; its row's line `takes`, else "<connector name>
   sends a download you ask for"; the provider's wait `wait`; the word for the dropped file `file`,
@@ -28,7 +28,7 @@ A kind is declared in one of two places, never both:
   its `export.kind`. Its `export.product` names its product. A reader shipped later brings its
   product with it: the products are derived, never listed.
 
-A connector that declares no `recognise` (Instagram, Facebook, X) makes no kind and no row.
+A connector that declares no `recognise` makes no kind and no row. A connector still `hidden` (not offered yet) declares its kind, but `offeredKinds` leaves it out: the import report lists no row of it and a handed file is never taken for it; `lifestream import <kind>` still reads one by hand.
 
 ## Patterns and rows
 
@@ -42,7 +42,21 @@ kind whose patterns that name a file claim the most of its members, the first su
 order on a tie (`recognisedKind`). A pattern that names only a type (Timeline's `*.json`) is asked
 only for a single loose file that none of those claims and no kind `leaves`, so a Spotify or ChatGPT
 export's other JSON files, or a zip of JSON nothing names, never make a Timeline; a file nothing claims
-is no kind. The
+is no kind.
+
+A file handed to one kind that another offered kind's patterns that name a file claim more of
+(Instagram's download, whose `your_instagram_activity/threads/` Threads' patterns also name, handed
+to Threads) is refused whole at the home's look, before anything else is asked of it: "This download
+is for Instagram. Hand it to Instagram." (`handedElsewhere`). The handed kind wins a tie, and a file
+it claims none of is answered as below.
+
+A kind's `refuses` names the wrong downloads its provider also makes, each by its member patterns
+and the words it is refused in: a Meta download in HTML in place of JSON. A file none of whose
+members match the kind's `recognise`, and one of which matches a wrong download's, is refused
+whole in that download's words at the home's look (`wrongDownload`), before what the kind
+`leaves`; a file handed in with no kind named that no kind's `recognise` claims is the kind whose
+wrong downloads claim the most of its members, so it is refused in those words, never passed
+over. The
 Mac's matcher and this one read one shared table of cases, `test/patterns.json`, and agree on every
 row.
 
@@ -78,7 +92,17 @@ the folder it unzips to read alike.
 | ChatGPT export | `**/user.json`, `**/chat.html` | `user.json`'s `id` | its newest conversation's update | `chatgpt:<account>:export` |
 | Claude export | `**/conversations.json` | `users.json`'s `uuid`, else the first conversation's account | the manifest's `created_at` where held, else its newest conversation's update | `claude:<account>:cloud` |
 | Google Maps Timeline | `*.json` (a single file: the reader is the judge) | asked | its newest segment's end | `google-timeline:<account>:export` |
+| Instagram | `your_instagram_activity/**/*.json`, `personal_information.json`, `following.json`; refused in HTML | `personal_information.json`'s `Username`; else asked | the take-in time | `instagram:<handle>:export` |
+| Facebook | `your_facebook_activity/**/*.json`, `profile_information.json`, `who_you've_followed.json`; refused in HTML | `profile_information.json`'s username, else what its `profile_uri` ends in; else asked | the take-in time | `facebook:<profile>:export` |
+| Threads | `threads/threads_and_replies.json`, `threads/liked_threads.json`, `threads/personal_information.json`; refused in HTML | `threads/personal_information.json`'s `Username`; else asked | the take-in time | `threads:<handle>:export` |
+| X | `data/manifest.js`, `data/account.js`, `data/tweets*.js`, `data/deleted-tweets*.js`, `data/like*.js`, `data/direct-messages*.js` | `data/account.js`'s `accountId`; refused when missing | `data/manifest.js`'s `generationDate`; refused when missing | `x:<account id>:export` |
 | iPhone backup | `**/imessage/messages.db`, `**/imessage/attachments.json`, `**/whatsapp/chats.sqlite`, `**/whatsapp/calls.sqlite`, `**/whatsapp/media.json`, `**/apple-calls/callhistory.sqlite` | `backup.json`'s accounts of its store: Apple IDs, or WhatsApp's JID as its digits; else the phone's, else asked | `last_backup` | `imessage:<apple id>:<unit>`, `whatsapp:<number>:<unit>`, `apple-calls:<apple id>:<unit>`, the unit the phone's |
+
+**Instagram, Facebook and Threads** come as Meta's "Download your information" in JSON. Meta splits a large
+export over several zips, and only one holds the profile file: each zip is its own import, the
+ones without the profile asked of apart, and read under the account the person answers
+([meta.md](../social/meta/meta.md)). Instagram's download holds a `your_instagram_activity/threads/`
+folder Threads' patterns also name; Instagram's claim more of its members, so it is Instagram's.
 
 **Google Takeout** reads Calendar, Contacts, Google Photos, Mail and My Activity. Its stamp is the
 `<made>` a file's name carries (`takeout-<made>-…`), else the one `archive_browser.html` names: every

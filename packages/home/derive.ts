@@ -902,6 +902,7 @@ type DayRendered = { day: string; marks: number } & (Rendered | { error: string 
 
 interface Rendered {
   head: Omit<DayRow, "day">;
+  print: { seqs: Record<string, number>; n: number };
   staged?: Staged[];
   units: DayUnit[];
   devices: [string, string][];
@@ -917,12 +918,23 @@ interface RenderState {
   set_aside: number;
 }
 
+function renderPrint(families: readonly Family[], view: OpenView): { seqs: Record<string, number>; n: number } {
+  const seqs: Record<string, number> = {};
+  for (const family of families) {
+    if (family.inputs.length > 0 && family.inputs.every((input) => input.role === "labels")) continue;
+    if (view.unitsPending(family.name)) continue;
+    seqs[family.name] = view.tables.cursors.get(extractCursor(family.name))?.seq ?? 0;
+  }
+  return { seqs, n: view.tables.arrivals.top() };
+}
+
 async function* renderHelper(env: HelperEnv, task: Task<RenderData>): AsyncGenerator<DayRendered, RenderResult, undefined> {
   const { days } = task.data;
   let threw: string | undefined;
   let failed = 0;
   const view = env.db.view();
   try {
+    const print = renderPrint(env.registry.families, view);
     const labels: LabelUnits = (unit) => {
       const row = view.extract(LABELS_FAMILY, unit);
       return row === undefined ? undefined : { reading: row.reading, code: row.code, content: row.content };
@@ -930,7 +942,7 @@ async function* renderHelper(env: HelperEnv, task: Task<RenderData>): AsyncGener
     for (const { day, marks } of days) {
       let outcome: DayRendered;
       try {
-        outcome = { day, marks, ...renderOne(env, view, labels, day) };
+        outcome = { day, marks, ...renderOne(env, view, labels, day, print) };
       } catch (error) {
         if (homeFault(error)) throw error;
         failed++;
@@ -946,10 +958,10 @@ async function* renderHelper(env: HelperEnv, task: Task<RenderData>): AsyncGener
   return { days: days.length };
 }
 
-function renderOne(env: HelperEnv, view: OpenView, labels: LabelUnits, day: string): Rendered {
+function renderOne(env: HelperEnv, view: OpenView, labels: LabelUnits, day: string, print: Rendered["print"]): Rendered {
   const rendered = renderDay(day, env.registry.families, view, env.settings.day, labels, (unit) => shownName(view.tables, unit));
   const { inputs, counts } = dayHead(rendered.json)!;
-  const recorded = { head: { inputs, counts }, units: rendered.units, devices: rendered.devices };
+  const recorded = { head: { inputs, counts }, print, units: rendered.units, devices: rendered.devices };
   if (readDayHead(env.folder, day)?.inputs === inputs) return recorded;
   const staged: Staged[] = [];
   try {
@@ -1019,13 +1031,15 @@ export const renderKind: Kind<RenderData, DayRendered, RenderResult, RenderState
           if (tx.tables.dirty.setAsideDay(day, marks, outcome.error)) running.state.set_aside++;
           return;
         }
+        const now = main.now();
         tx.derived.dayUnits.put(day, outcome.units);
         const listed = tx.derived.days.put(day, outcome.head.inputs, outcome.head.counts);
+        tx.tables.prints.put(day, outcome.head.inputs, outcome.print.seqs, outcome.print.n, now);
         const changed = outcome.staged !== undefined;
         tx.tables.dirty.rendered(day, marks, changed || listed);
         if (tx.derived.dayUnits.stale(day) || outcome.devices.some(([unit, name]) => shownName(tx.tables, unit) !== name)) tx.tables.dirty.days([day]);
         running.state[changed ? "written" : "current"]++;
-        if (changed || listed) tx.tables.events.append({ at_ms: main.now(), kind: "day", key: day, detail: { inputs: outcome.head.inputs } });
+        if (changed || listed) tx.tables.events.append({ at_ms: now, kind: "day", key: day, detail: { inputs: outcome.head.inputs } });
       },
     }];
   },

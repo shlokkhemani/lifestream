@@ -4,9 +4,11 @@ import type { Kind, Running } from "./jobs.js";
 import type { MarkQueue } from "./marking.js";
 import { SCREEN_INDEX } from "./screen-job.js";
 import { RECORD_INDEX } from "./search.js";
+import { RECORD_INDEX_V2 } from "./v2/index-db.js";
+import { SCREEN_INDEX_V2 } from "./v2/screen-db.js";
 
 
-export const INDEXES: readonly Index[] = [RECORD_INDEX as Index, SCREEN_INDEX as Index];
+export const INDEXES: readonly Index[] = [RECORD_INDEX as Index, SCREEN_INDEX as Index, RECORD_INDEX_V2 as Index, SCREEN_INDEX_V2 as Index];
 
 export function indexNamed(name: string): Index | undefined {
   return INDEXES.find((index) => index.name === name);

@@ -44,7 +44,7 @@ test('14: on /mcp a photo read is an image block with its date and caption as te
     },
   };
   const [near, far] = InMemoryTransport.createLinkedPair();
-  const server = serverOf(/** @type {any} */ ({ door }), () => undefined);
+  const server = serverOf(/** @type {any} */ ({ door }), () => undefined, { version: 'v1' });
   await server.connect(far);
   const client = new Client({ name: 'synthetic-agent', version: '1.0.0' });
   await client.connect(near);

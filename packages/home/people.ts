@@ -2,16 +2,17 @@ import type { Connector, groups as groupsLabeler } from "@lifestreamprotocol/con
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
-import { digest, duration, foldName, GONE, handleId, isObject, isSqliteError, openMemo, type BlobReader, type DaySettings, type HomeFolder, type Json, type JsonObject, type Memo, type OpenView, type SourceSelector } from "@lifestreamprotocol/core";
+import { civilDay, digest, duration, foldName, GONE, handleId, handleOf, isObject, isSqliteError, openMemo, sourceName, type BlobReader, type DaySettings, type HomeFolder, type Json, type JsonObject, type Memo, type OpenView, type SourceSelector } from "@lifestreamprotocol/core";
 import type { NamedPerson, NameTable } from "@lifestreamprotocol/privacy";
 import {
-  AI_FAMILY, assistantsOf, callPeoplePart, CALLS_FAMILY, CAMERA_UNIT, cardParts, chatDayPart, CONTACT_KIND, contactPhotoBytes, FACES_SOURCES, GROUP_UNIT, isName, LABELS_FAMILY, labelsFrom, MAIL_FAMILY, mailDayPart, MESSAGES_FAMILY, ownCountry,
-  handleOfId, ownHandles, PEOPLE_CODE, networksIn, NO_GROUP_SETTINGS, PEOPLE_SOURCES, peopleOf, PLACES_UNIT, ownProductsIn, productNames, readCard, readPeople, rejoin, sameIdOf, shownPart, shownUnit, spelledId, whoNow, type CallPeoplePart, type Card, type CardParts,
-  type ChatDayPart, type Details, type FacesSaid, type Family, type GroupSettings, type JoinedList, type JoinedPerson, type LabelRow, type MailDayPart, type NamedFace, type Networks, type PeopleAnswer,
+  AI_FAMILY, assistantsOf, CALL_SUMMARY, CALLAUDIO_FAMILY, callPeoplePart, CALLS_FAMILY, CAMERA_UNIT, cardParts, chatDayPart, CONTACT_KIND, contactPhotoBytes, FACES_SOURCES, GROUP_UNIT, isGroupChat, isName, LABELS_FAMILY, labelsFrom, MAIL_FAMILY, mailDayPart, MESSAGES_FAMILY, namingKey, ownCountry,
+  handleOfId, ownHandles, partyHandle, PEOPLE_CODE, networksIn, NO_GROUP_SETTINGS, PEOPLE_SOURCES, peopleOf, PLACES_UNIT, ownProductsIn, productNames, readCard, readPeople, rejoin, resolveChat, sameIdOf, shownPart, shownUnit, spelledId, whoNow, type CallAudioContent, type CallPeoplePart, type CallSummary, type Card, type CardParts,
+  type ChatDayPart, type ConversationDay, type Details, type FacesSaid, type Family, type GroupSettings, type JoinedList, type JoinedPerson, type LabelRow, type Labels, type MailDayPart, type NamedFace, type Networks, type PeopleAnswer,
   type People, type PeopleNow, type PeopleRun, type PersonDetail, type ProviderLabel, type Rejoined, type Searched, type StatedDetails, type StatedPhoto, type Talk, type Who,
 } from "@lifestreamprotocol/families";
 import { switchOf } from "./catalog.js";
 import { GIVEN_MOST, resolvedOf } from "./cursor-text.js";
+import { clampScore, personEntityId, threadEntityId, threadRankScore, writeEntityDirectory, type EntityDirInput, type EntityHandle, type EntityReach, type EntityThreadInput, type EntityType } from "./directory.js";
 import { jobPaused, LANE, type Kind } from "./jobs.js";
 import type { Registry } from "./registry.js";
 import { damaged, PEOPLE, preparedDirOf, preparedFileOf, readPrepared, writePrepared, type PreparedRead } from "./prepared.js";
@@ -43,11 +44,14 @@ export function whoProducts(families: readonly Pick<Family, "name" | "adapters">
   return new Set([...Object.keys(WHO), ...books.map((given) => given.product)]);
 }
 
-export const PEOPLE_FAMILIES: readonly string[] = [MESSAGES_FAMILY, MAIL_FAMILY, CALLS_FAMILY, LABELS_FAMILY];
+export const PEOPLE_FAMILIES: readonly string[] = [MESSAGES_FAMILY, MAIL_FAMILY, CALLS_FAMILY, CALLAUDIO_FAMILY, AI_FAMILY, LABELS_FAMILY];
 
-export function peopleProducts(families: readonly Pick<Family, "name" | "adapters">[]): ReadonlySet<string> {
+export function peopleProducts(families: readonly Pick<Family, "name" | "adapters" | "inputs">[]): ReadonlySet<string> {
   const fed = families.filter((family) => PEOPLE_FAMILIES.includes(family.name));
-  return new Set([...whoProducts(families), ...fed.flatMap((family) => (family.adapters ?? []).map((given) => given.product))]);
+  const products = fed.flatMap((family) => family.adapters !== undefined
+    ? family.adapters.map((given) => given.product)
+    : (family.inputs ?? []).flatMap((input) => input.sources.product ?? []));
+  return new Set([...whoProducts(families), ...products.filter((product) => product !== "ask")]);
 }
 
 interface PeopleData {
@@ -205,9 +209,9 @@ function prepare(folder: HomeFolder, view: OpenView, memo: Memo, dir: string, { 
   }
 
   const chatParts = parts<ChatDayPart | null>(view, memo, MESSAGES_FAMILY, () => true, (row) => {
-    const part = chatDayPart(row.content, day, networks);
+    const part = chatDayPart(row.content, day, networks, labels);
     return part.total === 0 ? null : part;
-  }, counts);
+  }, counts, (unit) => namingKey(unit, labels, networks));
   const byShown = new Map<string, string[]>();
   for (const [unit, part] of chatParts) {
     if (part === null) continue;
@@ -228,6 +232,8 @@ function prepare(folder: HomeFolder, view: OpenView, memo: Memo, dir: string, { 
   const owner = (unit: string) => view.source(unit.slice(0, unit.lastIndexOf("/")))?.account ?? "";
   const mails = parts<MailDayPart>(view, memo, MAIL_FAMILY, () => true, (row) => mailDayPart(row.content, owner(row.unit), day), counts);
   const calls = parts<CallPeoplePart | null>(view, memo, CALLS_FAMILY, () => true, (row) => callPeoplePart(row.content), counts);
+  const callAudios = parts<CallAudioThreadPart | null>(view, memo, CALLAUDIO_FAMILY, () => true, (row) => callAudioThreadPart(row.unit, row.content), counts);
+  const aiParts = parts<AiThreadPart | null>(view, memo, AI_FAMILY, () => true, (row) => aiThreadPart(row.unit, row.content), counts);
 
   const photoAt = new Map<string, string>();
   const cards: Card[] = [];
@@ -267,17 +273,463 @@ function prepare(folder: HomeFolder, view: OpenView, memo: Memo, dir: string, { 
   });
   const assistants = assistantsOf(registry.families.find((family) => family.name === AI_FAMILY));
   const prepared = rowsOf(answer, assistants, scanSizes(view, memo, faceSources, new Set([...answer.photos.values()].flatMap((served) => served.map(({ image }) => image))), counts));
+  const directory = peopleDirectoryOf({
+    answer, chats, mails: [...mails.values()], calls: [...calls.values()].filter((part): part is CallPeoplePart => part !== null),
+    callAudios: [...callAudios.values()].filter((part): part is CallAudioThreadPart => part !== null),
+    aiParts: [...aiParts.values()].filter((part): part is AiThreadPart => part !== null),
+    labels, networks, day, assistants, view,
+  });
   const read = peopleHeads(view);
   prepared.rows.set(HEADS, new Map(OWNER_KINDS.map((kind) => [kind, { versions: read.versions[kind] }])));
   prepared.rows.set(RESOLVED, whoRows(answer.who));
   const { written, removed, changed } = writePrepared(folder, preparedFileOf(dir, "people"), PEOPLE, {
     rows: prepared.rows, position, meta: { [HEADS]: read.digest },
-    own: (db) => writeCards(db, prepared.cards, (hash) => {
-      const version = photoAt.get(hash);
-      return version === undefined ? null : contactPhotoBytes(view.version(version).content, blobs);
-    }),
+    own: (db) => {
+      const cardsMoved = writeCards(db, prepared.cards, (hash) => {
+        const version = photoAt.get(hash);
+        return version === undefined ? null : contactPhotoBytes(view.version(version).content, blobs);
+      });
+      const dirMoved = writeEntityDirectory(db, directory.entries, directory.threads);
+      return { written: cardsMoved.written + dirMoved.written, removed: cardsMoved.removed + dirMoved.removed };
+    },
   });
   return { position, changed, counts: { persons: answer.persons.length, listed: answer.list.people.length, ...counts, written, removed } };
+}
+
+interface CallAudioThreadPart {
+  readonly unit: string;
+  readonly thread_key: string;
+  readonly source_slug: string;
+  readonly start_ms: number;
+  readonly end_ms: number;
+  readonly holder: string | null;
+  readonly handles: readonly string[];
+}
+
+interface AiThreadPart {
+  readonly thread_key: string;
+  readonly source_slug: string;
+  readonly title: string | null;
+  readonly turns: number;
+  readonly first_ms: number;
+  readonly last_ms: number;
+}
+
+const CALLAUDIO_HOLDERS: Readonly<Record<string, string>> = {
+  "us.zoom.xos": "Zoom",
+  "com.google.Chrome": "Chrome",
+  "com.apple.Safari": "Safari",
+  "company.thebrowser.Browser": "Arc",
+  "com.brave.Browser": "Brave",
+  "org.mozilla.firefox": "Firefox",
+  "com.microsoft.edgemac": "Edge",
+  "com.microsoft.teams2": "Microsoft Teams",
+  "com.microsoft.teams": "Microsoft Teams",
+  "com.tinyspeck.slackmacgap": "Slack",
+  "net.whatsapp.WhatsApp": "WhatsApp",
+  "com.apple.FaceTime": "FaceTime",
+  "com.hnc.Discord": "Discord",
+  "ru.keepcoder.Telegram": "Telegram",
+  "com.cisco.webexmeetingsapp": "Webex",
+};
+
+function callAudioThreadPart(unit: string, content: Json): CallAudioThreadPart | null {
+  if (!isObject(content) || content.short === true) return null;
+  const call = content as unknown as CallAudioContent;
+  if (call.short) return null;
+  return {
+    unit,
+    thread_key: `${CALLAUDIO_FAMILY}:${unit}`,
+    source_slug: sourceName(call.source).product,
+    start_ms: call.span.start_ms,
+    end_ms: call.span.end_ms,
+    holder: call.holder,
+    handles: call.joined?.handles ?? [],
+  };
+}
+
+function aiThreadPart(unit: string, content: Json): AiThreadPart | null {
+  if (!isObject(content) || !Array.isArray(content.turns) || content.turns.length === 0) return null;
+  const match = /^([^/]+)\/([^/]+)\/(\d{4}-\d{2}-\d{2}(?:T\d{2})?)$/u.exec(unit);
+  if (match === null) return null;
+  const source = match[1]!;
+  const conversation = match[2]!;
+  const source_slug = sourceName(source).product;
+  if (source_slug === "ask") return null;
+  let first_ms = Infinity;
+  let last_ms = -Infinity;
+  for (const turn of content.turns) {
+    if (!isObject(turn) || typeof turn.at_ms !== "number") continue;
+    first_ms = Math.min(first_ms, turn.at_ms);
+    last_ms = Math.max(last_ms, turn.at_ms);
+  }
+  if (!Number.isFinite(first_ms) || !Number.isFinite(last_ms)) return null;
+  let title: string | null = null;
+  if ("tools" in content || "tool_calls" in content) {
+    if (typeof content.folder === "string" && content.folder.trim() !== "") title = content.folder.trim();
+    else if (typeof content.cwd === "string" && content.cwd.trim() !== "") title = content.cwd.split("/").filter(Boolean).at(-1) ?? null;
+  } else {
+    const day = content as unknown as ConversationDay;
+    title = typeof day.title === "string" && day.title.trim() !== "" ? day.title.trim() : null;
+  }
+  return {
+    thread_key: `${source}/${conversation}`,
+    source_slug,
+    title,
+    turns: content.turns.length,
+    first_ms,
+    last_ms,
+  };
+}
+
+interface ReachAcc {
+  count: number;
+  firstDay: string;
+  lastDay: string;
+}
+
+function addReach(byPerson: Map<string, Map<string, ReachAcc>>, personId: string, collection: string, count: number, firstDay: string, lastDay: string): void {
+  if (count <= 0) return;
+  let collections = byPerson.get(personId);
+  if (collections === undefined) byPerson.set(personId, collections = new Map());
+  const held = collections.get(collection);
+  if (held === undefined) {
+    collections.set(collection, { count, firstDay, lastDay });
+    return;
+  }
+  held.count += count;
+  if (firstDay < held.firstDay) held.firstDay = firstDay;
+  if (lastDay > held.lastDay) held.lastDay = lastDay;
+}
+
+function addDaysReach(byPerson: Map<string, Map<string, ReachAcc>>, personId: string, collection: string, days: Readonly<Record<string, number>>): void {
+  let count = 0;
+  let firstDay = "";
+  let lastDay = "";
+  for (const [civil, n] of Object.entries(days)) {
+    if (n <= 0) continue;
+    count += n;
+    if (firstDay === "" || civil < firstDay) firstDay = civil;
+    if (lastDay === "" || civil > lastDay) lastDay = civil;
+  }
+  if (count > 0) addReach(byPerson, personId, collection, count, firstDay, lastDay);
+}
+
+function entityTypeOf(entity: string): EntityType {
+  return entity === "business" ? "business" : entity === "bot" || entity === "ai" ? "bot" : "person";
+}
+
+function peopleDirectoryOf(input: {
+  readonly answer: PeopleAnswer;
+  readonly chats: readonly ChatDayPart[];
+  readonly mails: readonly MailDayPart[];
+  readonly calls: readonly CallPeoplePart[];
+  readonly callAudios: readonly CallAudioThreadPart[];
+  readonly aiParts: readonly AiThreadPart[];
+  readonly labels: Labels;
+  readonly networks: Networks;
+  readonly day: DaySettings;
+  readonly assistants: readonly Assistant[];
+  readonly view: OpenView;
+}): { entries: EntityDirInput[]; threads: EntityThreadInput[] } {
+  const { answer, chats, mails, calls, callAudios, aiParts, labels, networks, day, assistants, view } = input;
+  const byPersonId = new Map(answer.persons.map((person) => [person.id, person]));
+  const chatsByKey = new Map(answer.list.chats.map((chat) => [chat.key, chat]));
+  const assistantNames = new Map(assistants.map((each) => [each.product, each.name]));
+  const selfPerson = answer.persons.find((person) => person.me);
+
+  const resolvePerson = (id: string): string | undefined => {
+    const direct = answer.alias.get(id);
+    if (direct !== undefined) return direct;
+    const spelled = spelledId(id);
+    return spelled === null ? undefined : answer.alias.get(spelled);
+  };
+
+  const aiByKey = new Map<string, { thread_key: string; source_slug: string; title: string | null; title_ms: number; msg_count: number; first_ms: number; last_ms: number }>();
+  for (const part of aiParts) {
+    const held = aiByKey.get(part.thread_key);
+    if (held === undefined) {
+      aiByKey.set(part.thread_key, {
+        thread_key: part.thread_key,
+        source_slug: part.source_slug,
+        title: part.title,
+        title_ms: part.title === null ? -Infinity : part.last_ms,
+        msg_count: part.turns,
+        first_ms: part.first_ms,
+        last_ms: part.last_ms,
+      });
+      continue;
+    }
+    held.msg_count += part.turns;
+    held.first_ms = Math.min(held.first_ms, part.first_ms);
+    held.last_ms = Math.max(held.last_ms, part.last_ms);
+    if (part.title !== null && part.last_ms >= held.title_ms) {
+      held.title = part.title;
+      held.title_ms = part.last_ms;
+    }
+  }
+
+  let nowMs = 0;
+  for (const person of answer.persons) if (person.last_ms !== null && person.last_ms > nowMs) nowMs = person.last_ms;
+  for (const chat of answer.list.chats) if (chat.last_ms > nowMs) nowMs = chat.last_ms;
+  for (const audio of callAudios) if (audio.end_ms > nowMs) nowMs = audio.end_ms;
+  for (const conv of aiByKey.values()) if (conv.last_ms > nowMs) nowMs = conv.last_ms;
+
+  const reachByPerson = new Map<string, Map<string, ReachAcc>>();
+  const directChatsByPerson = new Map<string, Set<string>>();
+
+  for (const part of chats) {
+    const shown = resolveChat(networks, part.network, part.chat, labels);
+    const chatKey = `${part.network}:${shown}`;
+    const group = isGroupChat(networks, part.network, part.chat);
+    for (const sender of part.senders) {
+      const handle = partyHandle(part.network, sender);
+      if (handle === null) continue;
+      const personId = resolvePerson(handleId(handle));
+      if (personId === undefined) continue;
+      addDaysReach(reachByPerson, personId, "messages", sender.days);
+    }
+    if (!group && part.other !== null) {
+      const otherHandle = partyHandle(part.network, part.other);
+      const otherPerson = otherHandle === null ? undefined : resolvePerson(handleId(otherHandle));
+      if (otherPerson !== undefined) {
+        let linked = directChatsByPerson.get(otherPerson);
+        if (linked === undefined) directChatsByPerson.set(otherPerson, linked = new Set());
+        linked.add(chatKey);
+        if (part.mine > 0) addDaysReach(reachByPerson, otherPerson, "messages", part.mine_days);
+      }
+    }
+    if (selfPerson !== undefined && part.mine > 0) addDaysReach(reachByPerson, selfPerson.id, "messages", part.mine_days);
+  }
+
+  for (const part of mails) {
+    for (const address of part.addresses) {
+      const handle = handleOf(address.address);
+      if (handle === null || handle.kind !== "email") continue;
+      const personId = resolvePerson(handleId(handle));
+      if (personId === undefined) continue;
+      addDaysReach(reachByPerson, personId, "mails", address.from);
+      addDaysReach(reachByPerson, personId, "mails", address.to);
+    }
+  }
+
+  for (const part of calls) {
+    const callDay = civilDay(part.at_ms, day);
+    const seenPeople = new Set<string>();
+    for (const party of part.parties) {
+      const personId = resolvePerson(handleId(party.handle));
+      if (personId === undefined || seenPeople.has(personId)) continue;
+      seenPeople.add(personId);
+      addReach(reachByPerson, personId, "calls", 1, callDay, callDay);
+    }
+  }
+
+  for (const [personId, servedPhotos] of answer.photos) {
+    for (const served of servedPhotos) {
+      if (served.at_ms === null) continue;
+      const photoDay = civilDay(served.at_ms, day);
+      addReach(reachByPerson, personId, "photos", 1, photoDay, photoDay);
+    }
+  }
+
+  const threads: EntityThreadInput[] = [];
+  const entries: EntityDirInput[] = [];
+  const threadCounts = new Map<string, number>();
+  const latestMsByPerson = new Map<string, number>();
+  const bumpPerson = (personId: string, atMs: number) => {
+    threadCounts.set(personId, (threadCounts.get(personId) ?? 0) + 1);
+    if (atMs > (latestMsByPerson.get(personId) ?? 0)) latestMsByPerson.set(personId, atMs);
+  };
+
+  for (const person of answer.persons) {
+    const pEntityId = personEntityId(person.id);
+    const chatKeys = new Set<string>(person.chats.map((each) => each.key));
+    for (const directKey of directChatsByPerson.get(person.id) ?? []) chatKeys.add(directKey);
+    for (const chatKey of chatKeys) {
+      const chat = chatsByKey.get(chatKey);
+      if (chat === undefined) continue;
+      threads.push({
+        person_id: pEntityId,
+        kind: "messages",
+        thread_key: chat.key,
+        title: chat.label,
+        source_slug: chat.network,
+        is_group: chat.group,
+        msg_count: chat.total,
+        last_ms: chat.last_ms,
+        rank_score: threadRankScore(chat.last_ms, chat.total, nowMs),
+      });
+      bumpPerson(person.id, chat.last_ms);
+    }
+  }
+
+  for (const chat of answer.list.chats) {
+    const reach: EntityReach = chat.total > 0
+      ? { messages: [chat.total, civilDay(chat.first_ms, day), civilDay(chat.last_ms, day)] }
+      : {};
+    entries.push({
+      entity_id: threadEntityId(chat.key),
+      type: "thread",
+      is_self: false,
+      name: chat.label,
+      subtitle: chat.group ? `${chat.network} group` : chat.network,
+      handles: [],
+      reach,
+      thread_count: 0,
+      last_ms: chat.last_ms,
+      score: threadRankScore(chat.last_ms, chat.total, nowMs),
+      thread: {
+        thread_key: chat.key,
+        kind: "messages",
+        source_slug: chat.network,
+        is_group: chat.group,
+      },
+    });
+  }
+
+  for (const audio of callAudios) {
+    const participants: string[] = [];
+    const seen = new Set<string>();
+    for (const handle of audio.handles) {
+      const personId = resolvePerson(handle);
+      if (personId === undefined || seen.has(personId)) continue;
+      const person = byPersonId.get(personId);
+      if (person === undefined || person.me) continue;
+      seen.add(personId);
+      participants.push(personId);
+    }
+    const summaryRow = view.enrichment(CALLAUDIO_FAMILY, `stretch:${audio.unit}`, CALL_SUMMARY);
+    const summaryTitle = summaryRow?.state === "done" && isObject(summaryRow.content) && typeof (summaryRow.content as unknown as CallSummary).title === "string"
+      ? (summaryRow.content as unknown as CallSummary).title.trim()
+      : "";
+    const holder = audio.holder === null ? null : CALLAUDIO_HOLDERS[audio.holder] ?? audio.holder;
+    const title = summaryTitle !== ""
+      ? summaryTitle
+      : participants.length === 1
+        ? byPersonId.get(participants[0]!)!.name
+        : holder !== null
+          ? `Call on ${holder}`
+          : "Call transcript";
+    const firstDay = civilDay(audio.start_ms, day);
+    const lastDay = civilDay(audio.end_ms, day);
+    const score = threadRankScore(audio.end_ms, 1, nowMs);
+    const isGroup = participants.length > 1;
+    entries.push({
+      entity_id: threadEntityId(audio.thread_key),
+      type: "thread",
+      is_self: false,
+      name: title,
+      subtitle: `${audio.source_slug} · callaudio`,
+      handles: [],
+      reach: { callaudio: [1, firstDay, lastDay] },
+      thread_count: 0,
+      last_ms: audio.end_ms,
+      score,
+      thread: {
+        thread_key: audio.thread_key,
+        kind: "callaudio",
+        source_slug: audio.source_slug,
+        is_group: isGroup,
+      },
+    });
+    for (const personId of participants) {
+      addReach(reachByPerson, personId, "callaudio", 1, firstDay, lastDay);
+      threads.push({
+        person_id: personEntityId(personId),
+        kind: "callaudio",
+        thread_key: audio.thread_key,
+        title,
+        source_slug: audio.source_slug,
+        is_group: isGroup,
+        msg_count: 1,
+        last_ms: audio.end_ms,
+        rank_score: score,
+      });
+      bumpPerson(personId, audio.end_ms);
+    }
+  }
+
+  for (const conv of aiByKey.values()) {
+    const displayProduct = assistantNames.get(conv.source_slug) ?? conv.source_slug;
+    const title = conv.title ?? `${displayProduct} conversation`;
+    const firstDay = civilDay(conv.first_ms, day);
+    const lastDay = civilDay(conv.last_ms, day);
+    const score = threadRankScore(conv.last_ms, conv.msg_count, nowMs);
+    entries.push({
+      entity_id: threadEntityId(conv.thread_key),
+      type: "thread",
+      is_self: false,
+      name: title,
+      subtitle: `${conv.source_slug} · ai`,
+      handles: [],
+      reach: { ai: [conv.msg_count, firstDay, lastDay] },
+      thread_count: 0,
+      last_ms: conv.last_ms,
+      score,
+      thread: {
+        thread_key: conv.thread_key,
+        kind: "ai",
+        source_slug: conv.source_slug,
+        is_group: false,
+      },
+    });
+    if (selfPerson !== undefined) {
+      addReach(reachByPerson, selfPerson.id, "ai", conv.msg_count, firstDay, lastDay);
+      threads.push({
+        person_id: personEntityId(selfPerson.id),
+        kind: "ai",
+        thread_key: conv.thread_key,
+        title,
+        source_slug: conv.source_slug,
+        is_group: false,
+        msg_count: conv.msg_count,
+        last_ms: conv.last_ms,
+        rank_score: score,
+      });
+      bumpPerson(selfPerson.id, conv.last_ms);
+    }
+  }
+
+  for (const person of answer.persons) {
+    const pEntityId = personEntityId(person.id);
+    const subtitleParts = [person.relationship, person.work].filter((each): each is string => typeof each === "string" && each.trim() !== "");
+    const handles: EntityHandle[] = person.handles.map((handle) => ({
+      id: handle.id,
+      kind: handle.kind,
+      value: handle.words,
+      ...(handle.network === null ? {} : { network: handle.network }),
+      ...(handle.from === null ? {} : { account: handle.from }),
+    }));
+    const reachMap = reachByPerson.get(person.id);
+    const reach: Record<string, readonly [number, string, string]> = {};
+    if (reachMap !== undefined) {
+      for (const [collection, acc] of [...reachMap.entries()].sort(([left], [right]) => compare(left, right))) {
+        reach[collection] = [acc.count, acc.firstDay, acc.lastDay];
+      }
+    }
+    const aliases = [
+      person.by === "none" ? "" : person.call_name,
+      person.full_name ?? "",
+      ...person.also_called.map(({ name }) => name),
+      ...person.names_seen,
+    ].filter((name) => name.trim() !== "");
+    const lastMs = Math.max(person.last_ms ?? 0, latestMsByPerson.get(person.id) ?? 0);
+    entries.push({
+      entity_id: pEntityId,
+      type: entityTypeOf(person.entity),
+      is_self: person.me,
+      name: person.name,
+      subtitle: subtitleParts.length === 0 ? null : subtitleParts.join(" · "),
+      handles,
+      reach,
+      thread_count: threadCounts.get(person.id) ?? 0,
+      last_ms: lastMs,
+      score: clampScore(person.hidden ? 0 : person.score),
+      aliases,
+    });
+  }
+
+  return { entries, threads };
 }
 
 function writeCards(db: Database.Database, cards: ReadonlySet<string>, photo: (hash: string) => { bytes: Buffer; type: string } | null): { written: number; removed: number } {
@@ -350,9 +802,9 @@ function rowsOf(answer: PeopleAnswer, assistants: readonly Assistant[], sizes: R
   return { rows, cards };
 }
 
-function parts<T>(view: OpenView, memo: Memo, family: string, keeps: (unit: string) => boolean, make: (row: { unit: string; content: Json; code: string }) => T, counts: { extracts: number }): Map<string, T> {
+function parts<T>(view: OpenView, memo: Memo, family: string, keeps: (unit: string) => boolean, make: (row: { unit: string; content: Json; code: string }) => T, counts: { extracts: number }, read: (unit: string) => string = () => ""): Map<string, T> {
   const units = new Map<string, string>();
-  for (const { unit, reading, code } of view.extractReadings(family)) if (keeps(unit)) units.set(`${unit}\0${reading}\0${code}`, unit);
+  for (const { unit, reading, code } of view.extractReadings(family)) if (keeps(unit)) units.set(`${unit}\0${reading}\0${code}\0${read(unit)}`, unit);
   const kept = memo.values<T>(family, [...units.keys()], (key) => {
     const row = view.extract(family, units.get(key)!);
     if (row === undefined) return undefined;

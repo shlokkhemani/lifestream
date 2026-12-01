@@ -84,7 +84,7 @@ function editDistance(a: string, b: string): number {
 
 const FAMILIES: Readonly<Record<keyof Adapters, true>> = {
   messages: true, mail: true, ai: true, calls: true, callaudio: true, calendar: true, notes: true, listening: true, health: true, money: true, photos: true, physical: true,
-  web: true, voice: true, phone: true, screen: true, labels: true, line: true,
+  web: true, voice: true, phone: true, screen: true, social: true, labels: true, line: true,
 };
 
 export const ADAPTER_FAMILIES = Object.keys(FAMILIES) as readonly (keyof Adapters)[];
@@ -95,7 +95,7 @@ type CallsOf = { readonly [F in keyof Adapters]-?: readonly RequiredCalls<NonNul
 const CALLS = {
   messages: ["message", "group", "members"], mail: ["mail"], ai: [], calls: ["call"], callaudio: ["part"], calendar: ["words"], notes: ["note"], listening: ["play"],
   health: ["item"], money: [], photos: ["rank", "copy", "files", "image", "placedBy", "position"], physical: [], web: ["item"], voice: [], phone: ["focus"],
-  screen: [], labels: [], line: ["line"],
+  screen: [], social: ["item"], labels: [], line: ["line"],
 } as const satisfies CallsOf;
 type Unlisted = { [F in keyof Adapters]-?: Exclude<RequiredCalls<NonNullable<Adapters[F]>>, (typeof CALLS)[F][number]> }[keyof Adapters];
 const complete: [Unlisted] extends [never] ? true : Unlisted = true;
@@ -655,12 +655,18 @@ function exportFaults(value: unknown, faults: Fault[]): void {
     }
     return;
   }
-  members(value, ["recognise", "guide", "name", "takes", "wait", "file", "leaves"], "export", faults);
+  members(value, ["recognise", "guide", "name", "takes", "wait", "file", "leaves", "refuses"], "export", faults);
   if (!Array.isArray(value.guide) || value.guide.length === 0) faults.push(["export.guide", "is not the window's steps"]);
   else value.guide.forEach((step, index) => guideFaults(step, `export.guide[${index}]`, faults));
   optional(value, "name", text, "is no words", faults, "export");
   for (const member of ["takes", "wait", "file"]) optional(value, member, text, "is no words", faults, "export");
   optional(value, "leaves", (each) => Array.isArray(each) && each.length > 0 && each.every(isPattern), "is not a list of member patterns", faults, "export");
+  optional(value, "refuses", (each) => Array.isArray(each) && each.length > 0 && each.every(wrongDownload), "is not a list of wrong downloads, each its member patterns and words", faults, "export");
+}
+
+function wrongDownload(value: unknown): boolean {
+  return plain(value) && Array.isArray(value.members) && value.members.length > 0 && value.members.every(isPattern) && text(value.words)
+    && Object.keys(value).every((key) => key === "members" || key === "words");
 }
 
 function guideFaults(step: unknown, at: string, faults: Fault[]): void {

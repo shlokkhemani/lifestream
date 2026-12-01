@@ -1,8 +1,11 @@
-import { each, fileMember, forThisAccount, instantOf, isObject, jsonElements, readJson, refuse, stored, utf8, zipped, type BlobReader, type Delivery, type Guard, type Instant, type Json, type JsonObject, type Member, type Reader, type ReaderOutput, type Streamed } from "@lifestreamprotocol/connect/sdk";
+import { each, fileMember, forThisAccount, instantOf, isObject, jsonElements, matches, readJson, refuse, stored, utf8, zipped, type BlobReader, type Delivery, type Guard, type ImportStated, type Instant, type Json, type JsonObject, type Member, type Reader, type ReaderOutput, type Streamed } from "@lifestreamprotocol/connect/sdk";
+import { postPictures } from "./pictures.js";
 
 export const POST = "post";
 export const LIKE = "like";
 export const MSG = "msg";
+export const IMG = "img";
+export const IMG_FILE = "img-file";
 
 export const FILES: Readonly<Record<string, { kind: string; member: string; media?: string }>> = {
   tweets: { kind: POST, member: "tweet", media: "tweets_media" },
@@ -14,9 +17,14 @@ export const FILES: Readonly<Record<string, { kind: string; member: string; medi
 
 export const MESSAGES = ["messageCreate", "welcomeMessageCreate"] as const;
 
-const TYPES: Readonly<Record<string, string>> = { [POST]: "x.post", [LIKE]: "x.like", [MSG]: "x.msg" };
+const TYPES: Readonly<Record<string, string>> = { [POST]: "x.post", [LIKE]: "x.like", [MSG]: "x.msg", [IMG]: "x.img", [IMG_FILE]: "x.img-file" };
+const POSTED = Object.values(FILES).flatMap((read) => (read.kind === POST && read.media !== undefined ? [read.media] : []));
 
 const MANIFEST = /^(.*?)data\/manifest\.js$/u;
+const MANIFEST_FILE = "data/manifest.js";
+const ACCOUNT_FILE = "data/account.js";
+const MANIFEST_ASSIGNMENT = /^\s*window\.__THAR_CONFIG\s*=/u;
+const ACCOUNT_ASSIGNMENT = /^\s*window\.YTD\.account\.part0\s*=/u;
 const DATA_FILE = /^([a-z-]+?)(?:-part(\d+))?\.js$/u;
 const ASSIGNMENT = /^\s*window\.YTD\.([A-Za-z_]+)\.part(\d+)\s*$/u;
 const SOURCE = /^x:([^:]+):export$/u;
@@ -34,7 +42,12 @@ function guard(kind: string): Guard {
     if (!isObject(content)) return ["content must be an object"];
     const out: string[] = [];
     if (content.type !== TYPES[kind]) out.push(`type must be ${TYPES[kind]}`);
-    if (kind === MSG) {
+    if (kind === IMG) {
+      if (Object.keys(content).sort().join(",") !== "type,uri" || typeof content.uri !== "string" || content.uri === "") out.push("a posted picture is exactly { type, uri }");
+    } else if (kind === IMG_FILE) {
+      if (Object.keys(content).sort().join(",") !== "blobs,file,type" || typeof content.file !== "string" || content.file === "") out.push("a posted file is exactly { type, file, blobs }");
+      if (!Array.isArray(content.blobs) || content.blobs.length !== 1) out.push("a posted file lists its one blob");
+    } else if (kind === MSG) {
       if (typeof content.conversationId !== "string") out.push("conversationId must be a string");
       const stated = MESSAGES.filter((member) => content[member] !== undefined);
       if (stated.length !== 1) out.push(`a message states exactly one of ${MESSAGES.join(", ")}`);
@@ -60,7 +73,7 @@ function guard(kind: string): Guard {
         for (const field of ["fullText", "expandedUrl"]) if (item[field] !== undefined && typeof item[field] !== "string") out.push(`like.${field} must be a string`);
       }
     }
-    if (content.blobs !== undefined) {
+    if (content.blobs !== undefined && kind !== IMG) {
       if (kind === LIKE || !Array.isArray(content.blobs) || content.blobs.length === 0) out.push("blobs, when stated, list at least one media file of a post or message");
       else {
         for (const blob of content.blobs) {
@@ -79,7 +92,9 @@ function guard(kind: string): Guard {
 
 export const xArchive: Reader = {
   name: "x-archive",
-  kinds: { [POST]: guard(POST), [LIKE]: guard(LIKE), [MSG]: guard(MSG) },
+  kinds: { [POST]: guard(POST), [LIKE]: guard(LIKE), [MSG]: guard(MSG), [IMG]: guard(IMG), [IMG_FILE]: guard(IMG_FILE) },
+  account: { file: ACCOUNT_FILE, text: (text) => accountIdOf(text, ACCOUNT_FILE) },
+  states: xStated,
   async *read(delivery, files) {
     const account = accountOf(delivery.source);
     if (!forThisAccount(delivery)) return;
@@ -93,9 +108,10 @@ export const xArchive: Reader = {
           return each(jsonElements(assigned(part), part.where), (element) => element.where, (element) => {
             const where = element.where;
             const value = readJson(utf8(element.read(), where), where);
-            return read.kind === MSG ? messageRows(value, where, media) : itemRow(read.kind, read.member, value, where, media).then((row) => [row]);
+            return read.kind === MSG ? messageRows(value, where, media) : itemRows(read.kind, read.member, value, where);
           });
         });
+        yield* each(postedFiles(download), (file) => file.where, async (file) => [await fileRow(file)]);
       }
     });
   },
@@ -175,13 +191,37 @@ function downloadFrom(where: string, members: Data[]): Download {
   return { where, account, parts, media };
 }
 
+const NO_ACCOUNT = "This X archive is missing data/account.js, so whose it is can't be checked. Download the archive from X again.";
+const NO_MANIFEST = "This X archive is missing data/manifest.js. Download the archive from X again.";
+
 async function checkAccount(download: Download, account: string): Promise<void> {
-  const part = download.account ?? refuse(`${download.where} holds no data/account.js; the archive's account cannot be checked`);
-  const elements: Json[] = [];
-  for await (const element of jsonElements(assigned(part), part.where)) elements.push(readJson(utf8(element.read(), part.where), part.where));
-  const stated = elements.length === 1 && isObject(elements[0]) && isObject(elements[0].account) ? elements[0].account.accountId : undefined;
-  if (typeof stated !== "string") refuse(`${part.where} does not state one account's accountId`);
-  if (stated !== account) refuse(`${part.where} names account ${stated}, not the source's account ${account}`);
+  const part = download.account ?? refuse(NO_ACCOUNT);
+  const stated = accountIdOf(utf8(part.bytes(), part.where), part.where) ?? refuse(`${part.where} does not state one account's accountId`);
+  if (stated !== account) refuse(`This X archive is account ${stated}'s, not ${account}'s, so none of it is filed under ${account}.`);
+}
+
+export function accountIdOf(text: string, where: string): string | undefined {
+  const stated = assignedValue(text, ACCOUNT_ASSIGNMENT, where);
+  const only = Array.isArray(stated) && stated.length === 1 ? stated[0] : undefined;
+  const id = isObject(only) && isObject(only.account) ? only.account.accountId : undefined;
+  return typeof id === "string" && ID.test(id) ? id : undefined;
+}
+
+function assignedValue(text: string, assignment: RegExp, where: string): Json | undefined {
+  const opening = assignment.exec(text);
+  return opening === null ? undefined : readJson(text.slice(opening[0].length), where);
+}
+
+async function xStated(members: readonly Member[]): Promise<ImportStated> {
+  const manifests = members.filter((member) => matches(MANIFEST_FILE, member.name));
+  if (manifests.length === 0) refuse(NO_MANIFEST);
+  if (!members.some((member) => matches(ACCOUNT_FILE, member.name))) refuse(NO_ACCOUNT);
+  const made = manifests.flatMap((member) => {
+    const manifest = assignedValue(utf8(member.bytes(), member.where), MANIFEST_ASSIGNMENT, member.where);
+    const generated = isObject(manifest) && isObject(manifest.archiveInfo) ? manifest.archiveInfo.generationDate : undefined;
+    return typeof generated === "string" ? [instantOf(generated, "rfc3339", `${member.where} archiveInfo.generationDate`).start_ms] : [];
+  });
+  return made.length === 0 ? {} : { time_ms: Math.max(...made) };
 }
 
 async function* assigned(part: Part): AsyncGenerator<Buffer> {
@@ -207,14 +247,25 @@ async function* assigned(part: Part): AsyncGenerator<Buffer> {
   if (head !== undefined) refuse(`${part.where} does not begin window.YTD.<name>.part<n> =`);
 }
 
-async function itemRow(kind: string, member: string, value: Json, locator: string, media: Map<string, Data[]> | undefined): Promise<ReaderOutput> {
+function itemRows(kind: string, member: string, value: Json, locator: string): ReaderOutput[] {
   if (!isObject(value) || !isObject(value[member])) refuse(`${locator} is not {${member}: {…}}`);
   checkOwn(value, ["type", "blobs"], locator);
   const item = value[member] as JsonObject;
   const key = kind === POST ? item.id_str : item.tweetId;
   if (typeof key !== "string" || !ID.test(key)) refuse(`${locator} states no ${kind === POST ? "id_str" : "tweetId"} of digits`);
-  const time = kind === POST ? postTime(item.created_at, locator) : undefined;
-  return row(kind, key, { type: TYPES[kind]!, ...value }, time, kind === POST ? await mediaOf(media, key) : [], locator);
+  if (kind !== POST) return [row(kind, key, { type: TYPES[kind]!, ...value }, undefined, [], locator)];
+  const time = postTime(item.created_at, locator);
+  const pictures = postPictures(item).map((picture): ReaderOutput => ({ kind: IMG, key: picture.name, content: { type: TYPES[IMG]!, uri: picture.uri }, time, locator }));
+  return [row(kind, key, { type: TYPES[kind]!, ...value }, time, [], locator), ...pictures];
+}
+
+function postedFiles(download: Download): Data[] {
+  return POSTED.flatMap((folder) => [...(download.media.get(folder)?.values() ?? [])].flat()).sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+}
+
+async function fileRow(member: Data): Promise<ReaderOutput> {
+  const linked = await linkedOf(member);
+  return row(IMG_FILE, linked.listed.file as string, { type: TYPES[IMG_FILE]!, file: member.path }, undefined, [linked], member.where);
 }
 
 function messageRows(value: Json, locator: string, media: Map<string, Data[]> | undefined): AsyncGenerator<ReaderOutput> {
@@ -253,13 +304,15 @@ interface Linked {
 
 async function mediaOf(media: Map<string, Data[]> | undefined, id: string): Promise<Linked[]> {
   const out: Linked[] = [];
-  for (const member of media?.get(id) ?? []) {
-    const file = member.path.slice(member.path.indexOf("/") + 1);
-    const media_type = MEDIA[extension(file)] ?? "application/octet-stream";
-    const held = await stored(member);
-    out.push({ listed: { hash: held.hash, bytes: held.size, media_type, role: "attachment", file }, ...(held.streamed === undefined ? {} : { streamed: held.streamed }) });
-  }
+  for (const member of media?.get(id) ?? []) out.push(await linkedOf(member));
   return out;
+}
+
+async function linkedOf(member: Data): Promise<Linked> {
+  const file = member.path.slice(member.path.indexOf("/") + 1);
+  const media_type = MEDIA[extension(file)] ?? "application/octet-stream";
+  const held = await stored(member);
+  return { listed: { hash: held.hash, bytes: held.size, media_type, role: "attachment", file }, ...(held.streamed === undefined ? {} : { streamed: held.streamed }) };
 }
 
 function row(kind: string, key: string, content: JsonObject, time: Instant | undefined, linked: Linked[], locator: string): ReaderOutput {

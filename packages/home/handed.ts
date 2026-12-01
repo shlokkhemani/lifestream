@@ -1,7 +1,7 @@
 import { GONE, isObject, type Json, type RecordRef } from "@lifestreamprotocol/core";
 import { imports as declaredImports, upload } from "@lifestreamprotocol/connect";
 import { blobHanded, sealImport } from "./import-file.js";
-import { kindsOf, lookAtInbox } from "./import.js";
+import { lookAtInbox } from "./import.js";
 import { filesLooked } from "./imports.js";
 import type { HelperEnv, Kind, Task } from "./jobs.js";
 import type { Inputs } from "./registry.js";
@@ -68,7 +68,7 @@ async function* handedHelper(env: HelperEnv, task: Task<Since>): AsyncGenerator<
   } finally {
     view.close();
   }
-  const kinds = kindsOf(env.registry);
+  const kinds = declaredImports.offeredKinds(env.registry.connectors, env.registry.readers);
   const recognised: { file: Found; kind: string }[] = [];
   for (const file of found) {
     env.signal.throwIfAborted();

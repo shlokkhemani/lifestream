@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BlobReader, Delivery } from "@lifestreamprotocol/core";
-import { connectorIcon, ownExport, roadsOf, type Connector, type GuideStep, type KindExport } from "../declaration.js";
+import { connectorIcon, ownExport, roadsOf, type Connector, type GuideStep, type KindExport, type WrongDownload } from "../declaration.js";
 import type { ImportStated, Reader } from "../seams.js";
 import { accountsNamed, type AccountsNamed } from "../shared/import-account.js";
 import { archiveFile, keptText, listed, type Member } from "../shared/members.js";
@@ -63,6 +63,7 @@ export interface ImportKind {
   readonly products: readonly ImportProduct[];
   readonly recognise: readonly string[];
   readonly leaves: readonly string[];
+  readonly refuses: readonly WrongDownload[];
   resolve(members: readonly Member[]): Promise<Resolved>;
   stamp(file: string, members: readonly Member[]): Promise<string | null>;
   states(file: string, members: readonly Member[], anchor: string | null): Promise<Stated>;
@@ -106,7 +107,7 @@ function kindOfImport(declared: Import, connectors: readonly Connector[]): Impor
       return { vendor, ask: declared.asks?.[vendor] ?? declared.ask };
     },
     ...(declared.root === undefined ? {} : { root: declared.root }),
-    reads, products, recognise: [...new Set(reads.map((read) => read.members))], leaves: [],
+    reads, products, recognise: [...new Set(reads.map((read) => read.members))], leaves: [], refuses: [],
     resolve: (members) => refusedAs(async () => {
       const named = await declared.named(members);
       if ("refused" in named) return named;
@@ -134,7 +135,7 @@ function kindOfOwn(connector: Connector, readers: ReadonlyMap<string, Reader>): 
     takes: own.takes ?? `${connector.name} sends a download you ask for`, wait: own.wait ?? null, file: own.file ?? "zip", guide: own.guide, ask: `Whose ${connector.name} is this?`, vendor: connector.vendor,
     whose: () => ({ vendor: connector.vendor, ask: kind.ask }),
     reads, products: [{ id: connector.product, name: connector.name, ...(noun === undefined ? {} : { noun }) }],
-    recognise: [...new Set(reads.map((read) => read.members))], leaves: own.leaves ?? [],
+    recognise: [...new Set(reads.map((read) => read.members))], leaves: own.leaves ?? [], refuses: own.refuses ?? [],
     resolve: (members) => refusedAs(async () => {
       const held = heldProducts(kind, members);
       if (held.length === 0) return { products: [] };
@@ -172,6 +173,14 @@ export function importKinds(connectors: readonly Connector[], readers: readonly 
   return kinds;
 }
 
+const shown = new WeakMap<readonly Connector[], readonly Connector[]>();
+
+export function offeredKinds(connectors: readonly Connector[], readers: readonly Reader[]): readonly ImportKind[] {
+  let offered = shown.get(connectors);
+  if (offered === undefined) shown.set(connectors, offered = connectors.filter((connector) => connector.hidden !== true));
+  return importKinds(offered, readers);
+}
+
 export function importKind(kinds: readonly ImportKind[], id: string): ImportKind | undefined {
   return kinds.find((kind) => kind.id === id);
 }
@@ -190,18 +199,22 @@ export interface HandedFile {
 export async function recognisedKind(kinds: readonly ImportKind[], file: HandedFile, files: BlobReader): Promise<ImportKind | null> {
   const delivery: Delivery = { id: file.blob, source: "", sealed_ms: 0, stated_ms: 0, facts: {}, files: [{ path: file.name, blob: file.blob, size: file.size }] };
   const { found: names } = await listed(delivery, files, async (members) => members.map((member) => member.name));
-  const named = mostClaimed(kinds, names, (pattern) => !onlyAType(pattern));
+  const named = mostClaimed(kinds, names, namedPatterns);
   if (named !== null) return named;
+  const wrong = mostClaimed(kinds, names, (kind) => kind.refuses.flatMap((refusal) => refusal.members));
+  if (wrong !== null) return wrong;
   if (names.some((name) => kinds.some((kind) => kind.leaves.some((pattern) => matches(pattern, name))))) return null;
-  return names.length === 1 ? mostClaimed(kinds, names, onlyAType) : null;
+  return names.length === 1 ? mostClaimed(kinds, names, (kind) => kind.recognise.filter(onlyAType)) : null;
 }
 
 const onlyAType = (pattern: string): boolean => /^\*\.[^*/]+$/u.test(pattern);
 
-function mostClaimed(kinds: readonly ImportKind[], names: readonly string[], counted: (pattern: string) => boolean): ImportKind | null {
+const namedPatterns = (kind: Pick<ImportKind, "recognise">): readonly string[] => kind.recognise.filter((pattern) => !onlyAType(pattern));
+
+function mostClaimed(kinds: readonly ImportKind[], names: readonly string[], counted: (kind: ImportKind) => readonly string[]): ImportKind | null {
   let best: { kind: ImportKind; claimed: number } | null = null;
   for (const kind of kinds) {
-    const patterns = kind.recognise.filter(counted);
+    const patterns = counted(kind);
     const claimed = names.filter((name) => patterns.some((pattern) => matches(pattern, name))).length;
     if (claimed > (best?.claimed ?? 0)) best = { kind, claimed };
   }
@@ -210,6 +223,17 @@ function mostClaimed(kinds: readonly ImportKind[], names: readonly string[], cou
 
 export function leftOnly(kind: Pick<ImportKind, "recognise" | "leaves">, names: readonly string[]): boolean {
   return !isOfKind(kind, names) && isOfKind({ recognise: kind.leaves }, names);
+}
+
+export function wrongDownload(kind: Pick<ImportKind, "recognise" | "refuses">, names: readonly string[]): string | null {
+  if (isOfKind(kind, names)) return null;
+  return kind.refuses.find((refusal) => isOfKind({ recognise: refusal.members }, names))?.words ?? null;
+}
+
+export function handedElsewhere(kind: ImportKind, offered: readonly ImportKind[], names: readonly string[]): string | null {
+  if (!isOfKind({ recognise: namedPatterns(kind) }, names)) return null;
+  const most = mostClaimed([kind, ...offered.filter((other) => other.id !== kind.id)], names, namedPatterns)!;
+  return most.id === kind.id ? null : `This file belongs to ${most.name}: drop it there.`;
 }
 
 export function listingHash(kind: ImportKind): string {

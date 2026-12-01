@@ -263,7 +263,7 @@ async function* indexHelper(env: HelperEnv, task: Task<Look>): AsyncGenerator<In
           env.reading(0);
           try {
             looked = await lookImport(kind, delivery, deliveryReader(env.blobs, inboxLane(env.folder, lane), own), view.tables.meta, listingOf(view.tables.meta, id), {
-              present: (path) => deliveredFile(env.folder, directory, path).exists(), progress: (listed) => env.reading(listed),
+              offered: declaredImports.offeredKinds(env.registry.connectors, env.registry.readers), present: (path) => deliveredFile(env.folder, directory, path).exists(), progress: (listed) => env.reading(listed),
             });
           } catch (error) {
             if (env.signal.aborted || hostFault(error) || homeBlobFault(error)) throw error;

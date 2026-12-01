@@ -48,13 +48,8 @@ final class AskCitedTests: XCTestCase {
     }
 
     func testEachFactNamesItsCellsByTheirColumns() {
-        let cells: [HomeLink.JSON] = [.string("2026-03-02"), .string("ACME CABS LIMITED"), .null, .string("50.00"), .string("record.r1")]
-        XCTAssertEqual(AskStatsSheet.fact(cells, columns: ["day", "payee", "direction", "amount", "ref"]),
-                       "day: 2026-03-02 · payee: ACME CABS LIMITED · amount: 50.00", "each cell by its column, an empty one and the ref left out")
-    }
-
-    func testAStatsCellReadsAsWords() {
-        XCTAssertEqual([HomeLink.JSON.string("2026-09-25T09:00-04:00"), .number(3), .number(2.5), .null, .array([.string("a"), .string("b")])]
-            .map(AskStatsSheet.words), ["2026-09-25T09:00-04:00", "3", "2.5", "", "a, b"])
+        let cells = ["2026-03-02", "ACME CABS LIMITED", "", "50.00"]
+        XCTAssertEqual(AskStatsSheet.fact(cells, columns: ["day", "payee", "direction", "amount"]),
+                       "day: 2026-03-02 · payee: ACME CABS LIMITED · amount: 50.00", "each cell by its column, an empty one left out")
     }
 }

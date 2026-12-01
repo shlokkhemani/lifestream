@@ -6,7 +6,9 @@
       "calls/apple-calls": "1",
       "calls/whatsapp": "2",
       "messages/imessage": "1",
-      "messages/whatsapp": "2"
+      "messages/instagram": "1",
+      "messages/whatsapp": "2",
+      "messages/x": "1"
     }
   },
   "rows": 6,

@@ -1,16 +1,21 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { crc32, gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
-import { type DaySettings, type JsonObject, type ReaderOutput } from "@lifestreamprotocol/core";
+import { type Call, type CallsAdapter, type DaySettings, type Json, type JsonObject, type ReaderOutput } from "@lifestreamprotocol/core";
 import type { DayDocument } from "../days.js";
+import type { Given } from "../family.js";
 import { buildLabels } from "../shared/labels.js";
+import type { RecordState } from "../shared/people.js";
 import { TEXT_BYTES } from "../shared/text.js";
 import { shuffled, TestHome } from "../test/drive.js";
-import { LINE_CHARS, notesFamily as notesOver, type Note } from "./family.js";
+import { LINE_CHARS, notesFamily as notesOver, type Meeting, type Note } from "./family.js";
 import { FED } from "../test/fed.js";
 import { pin } from "../test/pin.js";
 
-const notesFamily = notesOver(FED.notes);
+const CALLS_ADAPTER: CallsAdapter = { version: "1", kinds: ["call"], services: { phone: "Phone call" }, call: ({ version }) => version.content as unknown as Call };
+const CALLS: readonly Given<CallsAdapter>[] = [{ product: "test-calls", name: "Test Calls", vendor: "synthetic", type: "calls", adapter: CALLS_ADAPTER }];
+const CALLS_SOURCE = "test-calls:person-a@example.com:iphone-aa01";
+const notesFamily = notesOver({ books: FED.labels, calls: CALLS })(FED.notes);
 const GOLDEN = new URL("./test/", import.meta.url);
 const UPDATE = process.env.LIFESTREAM_UPDATE_GOLDEN === "1";
 const NEW_YORK: DaySettings = { zone: "America/New_York", day_start_hour: 4 };
@@ -210,6 +215,99 @@ function golden(name: string, text: string): void {
   expect(text).toBe(readFileSync(path, "utf8"));
 }
 
+function granolaHome(): TestHome {
+  const home = new TestHome("families-notes-", { families: [notesFamily], settings: NEW_YORK });
+  home.addSource(GRANOLA, "granola");
+  homes.push(home);
+  return home;
+}
+
+const person = (n: string) => ({ name: `Person ${n}`, email: `person-${n.toLowerCase()}@example.com` });
+const span = (start: string, end: string) => ({ start_ms: Date.parse(start), end_ms: Date.parse(end), precision: "ms" as const });
+
+function apiNote(uuid: string, title: string, attendees: JsonObject[], time: NonNullable<ReaderOutput["time"]>): ReaderOutput {
+  return {
+    kind: "note", key: uuid, time,
+    content: { type: "granola.note", note: { id: `not_${uuid.slice(0, 8)}`, object: "note", title, owner: person("A"), attendees, summary_markdown: `### ${title}\n- a synthetic decision`, private_notes_markdown: null, web_url: `https://notes.granola.ai/d/${uuid}` } },
+  };
+}
+
+function callRow(key: string, call: Omit<Call, "service" | "direction">): ReaderOutput {
+  const stated: Call = { service: "phone", direction: "incoming", ...call };
+  return { kind: "call", key, content: stated as unknown as Json, time: { start_ms: call.start_ms, ...(call.end_ms === null ? {} : { end_ms: call.end_ms }), precision: "ms" } };
+}
+
+const SYNC = "55555555-aaaa-4bbb-8ccc-000000000005";
+const SYNC_UNIT = `granola:person-a@example.com/${SYNC}`;
+const B = { id: "+15550000002", kind: "phone" } as const;
+const C = { id: "+15550000003", kind: "phone" } as const;
+const at = (clock: string) => Date.parse(`2026-10-03T${clock}:00Z`);
+const PERSON_B: RecordState = {
+  record: {
+    slug: "person-b", name: "Person B", full_name: null, show: "name", entity: "person", relationship: null, hidden: false, me: false,
+    anchor: { kind: "phone", value: "+15550000002" }, handles: [], excluded: [], dismissed: [], merged_into: null, also_called: [],
+  },
+  since: new Map(), me_since: null, merged_since: null,
+};
+const NAMED = buildLabels({ people: [PERSON_B], places: [] });
+const meetingOf = (home: TestHome, unit: string) => home.extracts("notes").find((row) => row.unit === unit)!.content as unknown as Meeting;
+const textOf = (home: TestHome, key: string) => home.texts(notesFamily).find(({ record }) => record.endsWith(` ${key}`))!.text;
+
+describe("notes family: a meeting held on a call, what must be impossible", () => {
+  it("a meeting with no invite held on a connected one-to-one call misses the other party in its extract or its line, puts the call's handles in its own search text, or joins by which record landed first", () => {
+    const sync = apiNote(SYNC, "Synthetic sync", [person("A")], span("2026-10-03T14:00:00Z", "2026-10-03T14:30:00Z"));
+    const call = callRow("CALL-0001", { outcome: "connected", start_ms: at("13:59"), end_ms: at("14:31"), parties: [B] });
+    const extracts: Meeting[] = [];
+    for (const order of [[GRANOLA, CALLS_SOURCE], [CALLS_SOURCE, GRANOLA]] as const) {
+      const home = granolaHome();
+      const first = home.deliver(order[0], STATED, [order[0] === GRANOLA ? sync : call]);
+      const second = home.deliver(order[1], STATED + 1, [order[1] === GRANOLA ? sync : call]);
+      expect([...first.written, ...second.written].filter((written) => written === `notes ${SYNC_UNIT}`).length).toBe(order[0] === GRANOLA ? 2 : 1);
+      extracts.push(meetingOf(home, SYNC_UNIT));
+      expect(textOf(home, SYNC)).toEqual(expect.objectContaining({ who: ["person-a@example.com"] }));
+      const record = { source: GRANOLA, kind: "note", key: SYNC };
+      expect(home.read((view) => notesFamily.read!.of(record, view.version(view.head(record)!.version)!, home.blobs, view))).toEqual(expect.objectContaining({ who: ["person-a@example.com"] }));
+      const lines = (JSON.parse(home.render("2026-10-03", NAMED).json) as DayDocument).atoms.filter((atom) => atom.family === "notes").map((atom) => [atom.text, atom.accounts]);
+      expect(lines).toEqual([["Meeting “Synthetic sync” with Person B, 30 min", ["granola:person-a@example.com", "test-calls:person-a@example.com"]]]);
+    }
+    expect(extracts[0]!.call).toEqual({ record: { source: CALLS_SOURCE, kind: "call", key: "CALL-0001" }, handles: ["phone:+15550000002"], other: B });
+    expect(extracts[1]).toEqual(extracts[0]);
+  });
+
+  it("a meeting takes the people of a call it was not held on: one overlapping no call, a missed or unconnected call, a long call it covers less than half of, or one with a start alone", () => {
+    const home = granolaHome();
+    const meetings = [
+      apiNote("66666666-aaaa-4bbb-8ccc-000000000006", "Synthetic alone", [person("A")], span("2026-10-03T09:00:00Z", "2026-10-03T09:30:00Z")),
+      apiNote("77777777-aaaa-4bbb-8ccc-000000000007", "Synthetic missed", [person("A")], span("2026-10-03T10:00:00Z", "2026-10-03T10:30:00Z")),
+      apiNote("88888888-aaaa-4bbb-8ccc-000000000008", "Synthetic unanswered", [person("A")], span("2026-10-03T11:00:00Z", "2026-10-03T11:30:00Z")),
+      apiNote("99999999-aaaa-4bbb-8ccc-000000000009", "Synthetic aside", [person("A")], span("2026-10-03T13:00:00Z", "2026-10-03T13:30:00Z")),
+      apiNote("aaaaaaaa-aaaa-4bbb-8ccc-00000000000a", "Synthetic start", [person("A")], { start_ms: at("17:00"), precision: "ms" }),
+    ];
+    home.deliver(GRANOLA, STATED, meetings);
+    home.deliver(CALLS_SOURCE, STATED + 1, [
+      callRow("CALL-MISSED", { outcome: "missed", start_ms: at("10:00"), end_ms: null, parties: [B] }),
+      callRow("CALL-UNANSWERED", { outcome: "not-connected", start_ms: at("11:00"), end_ms: at("11:30"), parties: [B] }),
+      callRow("CALL-LONG", { outcome: "connected", start_ms: at("12:00"), end_ms: at("15:00"), parties: [B] }),
+      callRow("CALL-START", { outcome: "connected", start_ms: at("16:55"), end_ms: at("17:25"), parties: [B] }),
+    ]);
+    expect(home.extracts("notes").map((row) => (row.content as unknown as Meeting).call)).toEqual(Array(meetings.length).fill(null));
+    expect(home.texts(notesFamily).map(({ text }) => text!.who)).toEqual(Array(meetings.length).fill(["person-a@example.com"]));
+  });
+
+  it("a meeting over two connected calls joins the one it shares less with, or the one that landed first", () => {
+    const meeting = apiNote(SYNC, "Synthetic sync", [person("A")], span("2026-10-03T14:00:00Z", "2026-10-03T14:40:00Z"));
+    const more = callRow("CALL-MORE", { outcome: "connected", start_ms: at("13:50"), end_ms: at("14:25"), parties: [B] });
+    const less = callRow("CALL-LESS", { outcome: "connected", start_ms: at("14:20"), end_ms: at("14:45"), parties: [C] });
+    for (const calls of [[more, less], [less, more]]) {
+      const home = granolaHome();
+      home.deliver(GRANOLA, STATED, [meeting]);
+      home.deliver(CALLS_SOURCE, STATED + 1, [calls[0]!]);
+      home.deliver(CALLS_SOURCE, STATED + 2, [calls[1]!]);
+      expect(meetingOf(home, SYNC_UNIT).call).toEqual({ record: { source: CALLS_SOURCE, kind: "call", key: "CALL-MORE" }, handles: ["phone:+15550000002"], other: B });
+    }
+  });
+});
+
 describe("notes family: what must be impossible", () => {
   it("a note's search text loses its title and preview when its body cannot be read, or keeps words when it is marked for deletion", () => {
     const home = newHome();
@@ -243,7 +341,7 @@ describe("notes family: what must be impossible", () => {
     expect(atoms.find((atom) => atom.record?.key === "NOTE-CUT-TITLE")!.text).toBe("Note “A synthetic first line that Notes cut…” written: A synthetic first line that Notes cut short as its title\nmore");
     golden("extracts.golden.json", `${JSON.stringify(home.extracts("notes").map((row) => ({ unit: row.unit, content: row.content })), null, 2)}\n`);
     home.artifact("day.txt", day.txt);
-    pin(notesFamily, { notes: FED.notes }, home.extracts("notes"));
+    pin(notesFamily, { notes: FED.notes, calls: CALLS }, home.extracts("notes"));
   });
 
   it("a note that starts with a list prints its title twice or takes its marker as its title, or a marker counts as a word", () => {
@@ -312,15 +410,7 @@ describe("notes family: what must be impossible", () => {
   });
 
   it("a Granola meeting's line loses its title, its people or its length, names the account itself, or prints by its route", () => {
-    const home = new TestHome("families-notes-", { families: [notesFamily], settings: NEW_YORK });
-    home.addSource(GRANOLA, "granola");
-    homes.push(home);
-    const person = (n: string) => ({ name: `Person ${n}`, email: `person-${n.toLowerCase()}@example.com` });
-    const span = (start: string, end: string) => ({ start_ms: Date.parse(start), end_ms: Date.parse(end), precision: "ms" as const });
-    const apiNote = (uuid: string, title: string, attendees: JsonObject[], time: NonNullable<ReaderOutput["time"]>): ReaderOutput => ({
-      kind: "note", key: uuid, time,
-      content: { type: "granola.note", note: { id: `not_${uuid.slice(0, 8)}`, object: "note", title, owner: person("A"), attendees, summary_markdown: `### ${title}\n- a synthetic decision`, private_notes_markdown: null, web_url: `https://notes.granola.ai/d/${uuid}` } },
-    });
+    const home = granolaHome();
     home.deliver(GRANOLA, STATED, [
       apiNote("11111111-aaaa-4bbb-8ccc-000000000001", "Synthetic planning", [person("A"), person("B"), person("C")], span("2026-10-03T14:00:00Z", "2026-10-03T14:33:00Z")),
       apiNote("22222222-aaaa-4bbb-8ccc-000000000002", "Synthetic all-hands", ["A", "B", "C", "D", "E", "F", "G", "H", "I"].map(person), span("2026-10-03T16:00:00Z", "2026-10-03T17:05:00Z")),

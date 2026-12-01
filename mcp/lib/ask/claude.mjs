@@ -10,7 +10,7 @@ import { kept } from './programs.mjs';
 /**
  * @typedef {import('./programs.mjs').At} At
  * @typedef {{ loggedIn: boolean, email: string | null, plan: string | null }} ClaudeStatus
- * @typedef {{ status: 'done', text: string, model: string | null, usage: { input: number, output: number, cache_read: number } } | { status: 'stopped' } | { status: 'failed', auth: boolean, limited: boolean, until_ms: number | null, exited: boolean, detail: string }} TurnEnd
+ * @typedef {{ status: 'done', text: string, model: string | null, usage: { input: number, output: number, cache_read: number, peak_context: number, last_context: number } } | { status: 'stopped' } | { status: 'failed', auth: boolean, limited: boolean, until_ms: number | null, exited: boolean, detail: string }} TurnEnd
  * @typedef {{ text: (delta: string) => void, message: () => void }} Hearing
  */
 
@@ -78,6 +78,13 @@ function answeredBy(usage) {
   if (usage === null || typeof usage !== 'object') return null;
   const named = Object.entries(usage).sort(([, one], [, other]) => Number(other?.outputTokens ?? 0) - Number(one?.outputTokens ?? 0));
   return named[0]?.[0] ?? null;
+}
+
+/** @param {any} usage */
+function contextOf(usage) {
+  if (usage === null || typeof usage !== 'object') return null;
+  if (usage.input_tokens === undefined && usage.cache_read_input_tokens === undefined && usage.cache_creation_input_tokens === undefined) return null;
+  return Number(usage.input_tokens ?? 0) + Number(usage.cache_read_input_tokens ?? 0) + Number(usage.cache_creation_input_tokens ?? 0);
 }
 
 /** @param {{ at: () => At | null, machine: string, log: (line: Record<string, unknown>) => void, now?: () => number }} options */
@@ -263,7 +270,7 @@ export function openClaude({ at, machine, log, now = Date.now }) {
       let alive = true;
       let stopping = false;
       let retired = false;
-      /** @type {{ hearing: Hearing, done: (end: TurnEnd) => void, auth: boolean, until_ms: number | null, limited: boolean } | null} */
+      /** @type {{ hearing: Hearing, done: (end: TurnEnd) => void, auth: boolean, until_ms: number | null, limited: boolean, peakContext: number, lastContext: number, sawContext: boolean } | null} */
       let turn = null;
       const retire = () => {
         retired = true;
@@ -287,8 +294,15 @@ export function openClaude({ at, machine, log, now = Date.now }) {
         if (asked === null) return;
         if (line.type === 'stream_event') {
           const event = line.event;
-          if (event?.type === 'message_start') asked.hearing.message();
-          else if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') asked.hearing.text(event.delta.text);
+          if (event?.type === 'message_start') {
+            asked.hearing.message();
+            const size = contextOf(event.message?.usage);
+            if (size !== null) {
+              asked.sawContext = true;
+              asked.lastContext = size;
+              if (size > asked.peakContext) asked.peakContext = size;
+            }
+          } else if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') asked.hearing.text(event.delta.text);
         } else if (line.type === 'assistant' && line.error === 'authentication_failed') asked.auth = true;
         else if (line.type === 'rate_limit_event') {
           const info = line.rate_limit_info ?? {};
@@ -301,8 +315,13 @@ export function openClaude({ at, machine, log, now = Date.now }) {
           if (retired) void ending(running);
           const usage = line.usage ?? {};
           if (line.is_error !== true && line.subtype === 'success') {
+            const input = Number(usage.input_tokens ?? 0);
+            const output = Number(usage.output_tokens ?? 0);
+            const cacheRead = Number(usage.cache_read_input_tokens ?? 0);
+            const single = line.num_turns === undefined || line.num_turns === 1;
+            const fallback = single ? input + cacheRead + Number(usage.cache_creation_input_tokens ?? 0) : 0;
             asked.done({ status: 'done', text: String(line.result ?? ''), model: answeredBy(line.modelUsage),
-              usage: { input: Number(usage.input_tokens ?? 0), output: Number(usage.output_tokens ?? 0), cache_read: Number(usage.cache_read_input_tokens ?? 0) } });
+              usage: { input, output, cache_read: cacheRead, peak_context: asked.sawContext ? asked.peakContext : fallback, last_context: asked.sawContext ? asked.lastContext : fallback } });
             return;
           }
           const detail = String(line.result ?? (Array.isArray(line.errors) ? line.errors.join(' ') : '') ?? '') || `the turn ended ${line.subtype ?? 'unsaid'}`;
@@ -324,7 +343,7 @@ export function openClaude({ at, machine, log, now = Date.now }) {
         ask(text, hearing, images = []) {
           return new Promise(done => {
             if (!alive) return done({ status: 'failed', auth: false, limited: false, until_ms: null, exited: true, detail: 'Claude Code was not running' });
-            turn = { hearing, done, auth: false, until_ms: null, limited: false };
+            turn = { hearing, done, auth: false, until_ms: null, limited: false, peakContext: 0, lastContext: 0, sawContext: false };
             running.stdin?.write(userLine(text, images));
           });
         },

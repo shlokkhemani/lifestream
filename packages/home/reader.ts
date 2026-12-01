@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { parentPort } from "node:worker_threads";
+import { parentPort, type MessagePort } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { faces as facesLabeler, type Connector } from "@lifestreamprotocol/connect";
 import { openHandedFolder, type HandedFolder, type HomeFolder, type JsonObject } from "@lifestreamprotocol/core";
@@ -26,6 +26,7 @@ import { openReads, refusalReply, served, type Ask, type PreparedAsk, type Reply
 import { Refusal } from "./refusal.js";
 import { homeOf, loadRegistry, type Loaded } from "./registry.js";
 import { restore } from "./restore.js";
+import { openVectorPort, type VectorScanner } from "./screen-vectors.js";
 import { effective, lastGood, type Settings } from "./settings.js";
 import { rowsCounted } from "./work.js";
 
@@ -36,6 +37,7 @@ export interface ReaderInit {
   registry?: string;
   statements?: boolean;
   readWaitMs?: number;
+  vectorPort?: MessagePort;
 }
 
 export type Short =
@@ -94,6 +96,7 @@ interface State {
   blobs: ReturnType<HomeFolder["blobs"]>;
   reads: ReturnType<typeof openReads>;
   statements: boolean;
+  vectorScanner?: VectorScanner;
 }
 
 const port = parentPort!;
@@ -156,8 +159,17 @@ async function attach(init: ReaderInit): Promise<void> {
   const connectors = loaded?.connectors ?? declaredOf((await admittedSet(init.root)).map((each) => each.entry));
   const families = loaded?.families ?? [];
   const blobs = folder.blobs(join(init.root, "blobs"), { reading: true });
-  const reads = openReads({ folder, home, blobs, settings, ...(loaded === undefined ? {} : { registry: loaded }), ...(init.readWaitMs === undefined ? {} : { readWaitMs: init.readWaitMs }) });
-  state = { root: init.root, folder, home, settings, connectors, families, blobs, reads, statements: init.statements === true };
+  const vectorScanner = init.vectorPort === undefined ? undefined : openVectorPort(init.vectorPort);
+  const reads = openReads({
+    folder, home, blobs, settings,
+    ...(loaded === undefined ? {} : { registry: loaded }),
+    ...(init.readWaitMs === undefined ? {} : { readWaitMs: init.readWaitMs }),
+    ...(vectorScanner === undefined ? {} : { vectorScanner }),
+  });
+  state = {
+    root: init.root, folder, home, settings, connectors, families, blobs, reads, statements: init.statements === true,
+    ...(vectorScanner === undefined ? {} : { vectorScanner }),
+  };
   port.postMessage({ up: true });
 }
 
@@ -209,7 +221,10 @@ port.on("message", (asked: ToReader) => {
     return;
   }
   if ("detach" in asked) {
-    void ready.catch(() => undefined).then(() => {
+    void ready.catch(() => undefined).then(async () => {
+      try {
+        await state?.vectorScanner?.close();
+      } catch {}
       state = null;
       ran = null;
       ready = Promise.resolve();

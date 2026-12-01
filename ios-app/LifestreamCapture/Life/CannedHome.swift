@@ -1425,6 +1425,10 @@ enum CannedHome {
                 return tagged(home.searchPage(asked, readying: CannedHome.searchReady.readying(counted: true)), tag)
             case HomeLink.Pages.SearchKind.route:
                 return tagged(home.searchKindPage(asked, readying: asked.one("see") == nil ? nil : CannedHome.searchReady.readying(counted: false)), tag)
+            case HomeLink.Pages.Track.route:
+                return tagged(home.trackPage(asked), tag)
+            case HomeLink.Pages.Citation.route:
+                return tagged(home.citationPage(asked), tag)
             case "/v1/describe": return reply(200, home.describe(asked.all("ref")))
             case "/v1/count":
                 guard asked.all("by").count <= 2 else { return reply(422, ["code": "BAD_PARAMETER", "message": "by is one or two keys, each once"]) }
@@ -3813,6 +3817,34 @@ private struct Home {
         return ["asked": "sum of times over plays", "population": ["facts": found.count, "valued": found.count, "missing": 0, "excluded": [:]],
                 "counted": "counted from the canned home's days", "columns": columns, "rows": rows, "as_of": "2026-11-14T22:10+00:00",
                 "total": ["n": found.count, "sum": found.count], "next": NSNull()]
+    }
+
+    func trackPage(_ asked: CannedHome.Asked) -> [String: Any] {
+        let track = asked.one("track") ?? ""
+        let rawArtist = asked.one("artist")
+        let artist = rawArtist.flatMap { $0.isEmpty ? nil : $0 }
+        let today = civilDay(now)
+        var match: [String: String] = ["track": "=" + track]
+        if let artist { match["artist"] = "=" + artist }
+        let found = plays("", match: match).filter { artist != nil || $0.artist == nil }
+        let counted = Dictionary(grouping: found) { String($0.day.prefix(7)) }.mapValues(\.count)
+        let nowMonth = String(today.prefix(7)) + "-01"
+        let bars: [[String: Any]] = (0..<12).reversed().map { back in
+            let month = String(Words.shiftMonth(nowMonth, -back).prefix(7))
+            return ["month": month, "plays": counted[month] ?? 0]
+        }
+        let listed: [[String: Any]] = found.map { play in
+            let ms = SearchWords.instant(play.at).map { Int64(($0.timeIntervalSince1970 * 1000).rounded(.down)) } ?? 0
+            return ["id": "record.canned-play-\(play.at)", "day": play.day, "clock": SearchWords.clock(local: play.at) ?? "00:00",
+                    "at_ms": ms, "app": play.app, "times": 1]
+        }
+        return ["position": "1:\(Int64(now.timeIntervalSince1970 * 1000))", "today": today, "track": track, "artist": nullable(artist),
+                "album": NSNull(), "total": found.count, "first_day": nullable(found.last?.day), "last_day": nullable(found.first?.day),
+                "bars": bars, "plays": listed, "next": NSNull()]
+    }
+
+    func citationPage(_ asked: CannedHome.Asked) -> [String: Any] {
+        ["position": "1:\(Int64(now.timeIntervalSince1970 * 1000))", "today": civilDay(now), "opened": ["kind": "gone"]]
     }
 
     func count(_ asked: CannedHome.Asked) -> [String: Any] {

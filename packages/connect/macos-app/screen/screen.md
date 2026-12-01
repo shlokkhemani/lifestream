@@ -19,6 +19,11 @@ the last line whose row was read.
 | `frame` | `capturedAt` floored to the ms, basic form (`20261001T094919.403Z`), `:<rank>` by capture folder | `screen.lifestream.frame`: the observation as it arrived without `imageFile`, plus `image` (`{archive}` or `{pending}`) and, when packed, `text` and `blobs` (the text segment) | `capturedAt` to `capturedUntil` |
 | `recorder` | the gap's `capturedAt`, the same spelling and ranking | `screen.lifestream.gap`: the first gap verbatim, plus `run` | first attempt to the last attempt's end |
 
+A frame's `frontWindow` is kept as sent: `{windowID}`, `{cause}`, or `{cause: "not-listed", unlisted}`,
+where `unlisted` states where the recorder saw the focused window it did not list (its `windowID`,
+`inInventory`, and when held its `bounds`, `layer`, `alpha`, `owner`, `midpointDisplayID`,
+`onCapturedDisplay`, `omittedBy`); any other shape is refused.
+
 A frame names its video segment and text segment blobs; one shipped with no image names neither
 picture (`archive` and `pending` null).
 

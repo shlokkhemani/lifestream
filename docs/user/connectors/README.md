@@ -49,6 +49,9 @@ an AI model does with it; a connector with nothing there sends nothing to a mode
 | | [Notes](./notes.md) | The notes in Apple Notes | Mac | |
 | Listening | [Now playing](./now-playing.md) | What you listen to on your Mac | Mac | |
 | | [Spotify](./spotify.md) | Every play in a Spotify export | File | |
+| Social | [Instagram](./instagram.md) | Your posts, stories, comments, likes and direct messages | File | **Photo descriptions**, **Voice note transcripts** |
+| | [Threads](./threads.md) | Your threads, replies and likes | File | **Photo descriptions** |
+| | [X](./x.md) | Your posts, likes and direct messages | File | **Photo descriptions** |
 | Code | [GitHub](./github.md) | Your commits, pull requests, issues and reviews | Online | |
 | Check-ins | [Check-ins](./check-ins.md) | How you feel, and your reaction tests | iPhone | |
 | Contacts | [Contacts](./contacts.md) | Your address book | iPhone, File | |

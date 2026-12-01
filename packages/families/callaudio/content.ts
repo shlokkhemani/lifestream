@@ -1,6 +1,6 @@
 import type { CallTrack, RecordRef } from "@lifestreamprotocol/core";
 import type { Party } from "../shared/cast.js";
-import type { Span } from "./rule.js";
+import type { Span } from "../calls/join.js";
 
 export const CALLAUDIO_FAMILY = "callaudio";
 

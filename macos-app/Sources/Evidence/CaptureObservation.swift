@@ -47,6 +47,7 @@ public struct CaptureWindow: Codable, Equatable, Sendable {
 public struct CaptureFrontWindow: Codable, Equatable, Sendable {
     public var windowID: UInt32?
     public var cause: String?
+    public var unlisted: CaptureUnlistedWindow?
 
     public init(windowID: UInt32) {
         self.windowID = windowID
@@ -55,6 +56,42 @@ public struct CaptureFrontWindow: Codable, Equatable, Sendable {
     public init(cause: FrontWindowCause) {
         self.cause = cause.rawValue
     }
+
+    public init(unlisted: CaptureUnlistedWindow) {
+        cause = FrontWindowCause.notListed.rawValue
+        self.unlisted = unlisted
+    }
+}
+
+public struct CaptureUnlistedWindow: Codable, Equatable, Sendable {
+    public var windowID: UInt32
+    public var inInventory: Bool
+    public var bounds: CaptureRect?
+    public var layer: Int?
+    public var alpha: Double?
+    public var owner: CaptureApplication?
+    public var midpointDisplayID: UInt32?
+    public var onCapturedDisplay: Bool?
+    public var omittedBy: String?
+
+    public init(windowID: UInt32, inInventory: Bool, bounds: CaptureRect? = nil, layer: Int? = nil,
+                alpha: Double? = nil, owner: CaptureApplication? = nil, midpointDisplayID: UInt32? = nil,
+                onCapturedDisplay: Bool? = nil, omittedBy: WindowOmission? = nil) {
+        self.windowID = windowID
+        self.inInventory = inInventory
+        self.bounds = bounds
+        self.layer = layer
+        self.alpha = alpha
+        self.owner = owner
+        self.midpointDisplayID = midpointDisplayID
+        self.onCapturedDisplay = onCapturedDisplay
+        self.omittedBy = omittedBy?.rawValue
+    }
+}
+
+public enum WindowOmission: String, Sendable, CaseIterable {
+    case excludedApp = "excluded-app"
+    case excludedPage = "excluded-page"
 }
 
 public enum FrontWindowCause: String, Sendable, CaseIterable {

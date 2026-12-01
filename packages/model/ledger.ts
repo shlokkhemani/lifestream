@@ -10,6 +10,7 @@ import { outboundOver, type NewOutbound, type OutboundLog } from "./outbound.js"
 import { placeholdersOver, type PlaceholderTables, type Saved } from "./placeholders.js";
 import { sentOver, type SentCopies } from "./sent.js";
 import { bounded } from "./transport.js";
+import { v2HandlesOver, type V2HandlesStore } from "./v2-handles.js";
 
 
 const CALLS = "calls";
@@ -179,6 +180,28 @@ const MIGRATIONS: readonly Migration[] = [
     UPDATE outbound SET route = 'openrouter:' || substr(route, 18) WHERE substr(route, 1, 17) = 'openrouter-voice:';
     UPDATE sent_copies SET route = 'openrouter:' || substr(route, 18) WHERE substr(route, 1, 17) = 'openrouter-voice:';
     DELETE FROM meta WHERE key = 'rest:openrouter-voice'`),
+  (db) => db.exec(`CREATE TABLE v2_handle_scopes (
+      scope TEXT PRIMARY KEY,
+      next_p INTEGER NOT NULL DEFAULT 1,
+      next_c INTEGER NOT NULL DEFAULT 1,
+      next_l INTEGER NOT NULL DEFAULT 1,
+      next_i INTEGER NOT NULL DEFAULT 1,
+      next_w INTEGER NOT NULL DEFAULT 1,
+      next_g INTEGER NOT NULL DEFAULT 1,
+      g0_used INTEGER NOT NULL DEFAULT 0 CHECK(g0_used IN (0, 1)),
+      updated_ms INTEGER NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE v2_handle_entries (
+      scope TEXT NOT NULL,
+      handle TEXT NOT NULL,
+      prefix TEXT NOT NULL CHECK(prefix IN ('p','c','l','i','w','g')),
+      target_key TEXT NOT NULL,
+      meta_json TEXT NOT NULL,
+      created_ms INTEGER NOT NULL,
+      PRIMARY KEY (scope, handle),
+      UNIQUE (scope, target_key)
+    ) STRICT;
+    CREATE INDEX v2_handle_scopes_updated ON v2_handle_scopes(updated_ms)`),
 ];
 
 function widenCheck(db: Database.Database, table: string, was: string, now: string): void {
@@ -197,7 +220,7 @@ function widenCheck(db: Database.Database, table: string, was: string, now: stri
 }
 
 export const ledgerSchema = new Schema({
-  name: "the ledger", file: "replies.db", base: 3, baseline: BASELINE, migrations: MIGRATIONS, small: ["meta", "prompts", "prompt_types", "prices", "access", "access_changes", "access_requests", "access_moved", "unlisted", "reader_reads", "reader_kinds"], indexed: [6, 7, 11, 15],
+  name: "the ledger", file: "replies.db", base: 3, baseline: BASELINE, migrations: MIGRATIONS, small: ["meta", "prompts", "prompt_types", "prices", "access", "access_changes", "access_requests", "access_moved", "unlisted", "reader_reads", "reader_kinds"], indexed: [6, 7, 11, 15, 18],
   foreignKeys: true,
 });
 
@@ -405,6 +428,7 @@ export interface Ledger {
   readonly access: AccessLog;
   readonly placeholders: PlaceholderTables;
   readonly sent: SentCopies;
+  readonly v2Handles: V2HandlesStore;
   dataVersion(): number;
   lastOutcome(): number;
   outcomesAfter(seq: number, limit: number): Outcome[];
@@ -485,6 +509,7 @@ function ledgerOver(db: Database.Database, path: string, folder: HomeFolder): Le
     save: (read, answered) => placeholders.tables.save(read, answered), epoch: () => placeholders.tables.epoch(),
   });
   const access = accessLogOver(conn, () => placeholders.tables.epoch().epoch);
+  const v2Handles = v2HandlesOver(conn, () => placeholders.tables.epoch());
   const counters = (scope: string, next: PlaceholderTable["next"]): Saved => {
     const part = placeholders.tables.part(scope, wantedOf([]));
     const moved: Record<string, number> = { ...part.table.next };
@@ -901,6 +926,7 @@ function ledgerOver(db: Database.Database, path: string, folder: HomeFolder): Le
     access: access.log,
     placeholders: placeholders.tables,
     sent: sent.copies,
+    v2Handles: v2Handles.store,
 
     forget(items, records = [], erasure, days = []) {
       const counts: { requests: number; replies: number; attempts: number; attachments: number; access?: AccessErased } = { requests: 0, replies: 0, attempts: 0, attachments: 0 };
@@ -952,6 +978,7 @@ function ledgerOver(db: Database.Database, path: string, folder: HomeFolder): Le
           hidings.forgetRecords(records);
           access.forgetItems(records, days);
           placeholders.forget(keys);
+          v2Handles.forget();
           sent.forget(keys);
           const named = sql("SELECT 1 FROM requests WHERE instr(attachments, ?) > 0 LIMIT 1");
           const unnamed = [...files].filter((sha256) => named.get(sha256) === undefined);

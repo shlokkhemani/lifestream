@@ -1,0 +1,14 @@
+Day 2026-09-10 (Thursday) in UTC, 04:00 to 2026-09-11 04:00 (24 h)
+6 atoms: messages 6
+
+09:00–09:04 Person B (4)
+  09:00 Person B: Hello, see you at 6
+  09:02 the user: [photo]
+  09:03 Person B: A shared synthetic post [shared post: https://www.instagram.com/p/AAAAAAAAAA3/]
+  09:04 the user: Taken back
+10:00–10:01 Weekend Plans (2)
+  10:00 Person C: Who brings snacks?
+  10:01 the user: I will
+
+Coverage
+messages: instagram:person-a:export read into the day

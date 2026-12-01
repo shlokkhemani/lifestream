@@ -83,7 +83,11 @@ import UserNotifications
             settings: settings,
             domains: { ShippingDomains.build($0, paths: paths, stores: stores) },
             offers: { ShippingDomains.offers(unit: $0, paths: paths, stores: stores) },
-            record: { row in machineEvents.record(shipperRun: row.detail) },
+            record: { row in
+                if row.outcome == "nothing_new" { return }
+                if row.outcome == "shipped", row.source.map({ ShippingDomains.product(of: $0) == "machine" }) == true { return }
+                machineEvents.record(shipperRun: row.detail)
+            },
             rotateBatch: { logs.rotate($0) },
             fullDiskAccess: { paths.fullDiskAccess },
             grants: { Grant.stated() },
@@ -484,6 +488,7 @@ import UserNotifications
 
     private func watchKnock() async {
         guard pace.allows(reach.reach) else { return }
+        if let last = reach.lastReached, clock().timeIntervalSince(last) < MacSettings.readerRefresh { return }
         await knock()
     }
 

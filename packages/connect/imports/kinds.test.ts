@@ -11,7 +11,11 @@ import { fileMember } from "../shared/members.js";
 import { isPattern, matches } from "../shared/patterns.js";
 import { refuse } from "../shared/refused.js";
 import { collect, deliver, openTestHome, temp, writeZip } from "../test/drive.js";
-import { importKinds, iphoneBackup, isOfKind, leftOnly, listImport, recognisedKind, sourceOf, type ImportKind } from "./index.js";
+import { exportMembers as facebookMembers, USERNAME as FACEBOOK_USER } from "../social/facebook/test/fixtures.js";
+import { exportMembers as instagramMembers, HANDLE as INSTAGRAM_HANDLE } from "../social/instagram/test/fixtures.js";
+import { exportMembers as threadsMembers, HANDLE as THREADS_HANDLE } from "../social/threads/test/fixtures.js";
+import { ACCOUNT as X_ACCOUNT, archiveMembers as xMembers, EXPORTED_AT as X_GENERATED } from "../social/x/test/fixtures.js";
+import { handedElsewhere, importKinds, iphoneBackup, isOfKind, leftOnly, listImport, offeredKinds, recognisedKind, sourceOf, wrongDownload, type ImportKind } from "./index.js";
 import { backupJson, NOT_A_BACKUP, whatsappAccount } from "./iphone-backup/import.js";
 import { BACKUP, backupJsonText, writeBackupFolders } from "./iphone-backup/test/fixture.js";
 
@@ -43,15 +47,20 @@ describe("import kinds: each of these is impossible", () => {
       ["iphone-backup", "iPhone backup", "apple", expect.any(String)],
       ["chatgpt", "ChatGPT export", "openai", "chatgpt:export chatgpt-export"],
       ["claude", "Claude export", "anthropic", "claude:cloud claude-export"],
+      ["facebook", "Facebook", "meta", "facebook:export facebook-export"],
       ["google-timeline", "Google Maps Timeline", "google", "google-timeline:export google-timeline"],
+      ["instagram", "Instagram", "meta", "instagram:export instagram-export"],
       ["spotify", "Spotify", "spotify", "spotify:export spotify-export"],
+      ["threads", "Threads", "meta", "threads:export threads-export"],
+      ["x", "X", "x", "x:export x-archive"],
     ]);
     const spotify = release().find((kind) => kind.id === "spotify")!;
     expect([spotify.takes, spotify.wait, spotify.file, spotify.ask, spotify.recognise, spotify.leaves, spotify.guide[0]!.title, spotify.guide[0]!.open]).toEqual([
       "Spotify takes up to 30 days", "Up to 30 days", "zip", "Whose Spotify is this?", ["**/Streaming_History_*.json"], ["**/ReadMeFirst_*.pdf"], "Ask Spotify",
       { label: "Open Spotify’s Privacy page", url: "https://www.spotify.com/account/privacy/" },
     ]);
-    expect(release().some((kind) => ["x", "facebook", "instagram", "imessage", "whatsapp", "apple-calls", "gmail"].includes(kind.id))).toBe(false);
+    expect(release().some((kind) => ["imessage", "whatsapp", "apple-calls", "gmail"].includes(kind.id))).toBe(false);
+    expect(offeredKinds(declarations(), providers().flatMap((provider) => provider.readers)).map((kind) => kind.id).filter((id) => ["x", "facebook", "instagram", "threads"].includes(id))).toEqual(["instagram", "threads", "x"]);
   });
 
   it("a file of one kind is taken for another's", () => {
@@ -129,6 +138,61 @@ describe("import kinds: each of these is impossible", () => {
     expect(await anchored.stamp("notes.zip", held)).toBeNull();
   });
 
+  it("an Instagram, Facebook or X download, zipped or unzipped, is taken for another kind or for none, handed to a kind that claims fewer of its members is not refused as another's, or one in HTML is passed over or refused in other words", async () => {
+    const home = openTestHome();
+    const kind = (id: string) => release().find((each) => each.id === id)!;
+    const handed = (name: string, members: Readonly<Record<string, Buffer>>) => {
+      const path = join(temp("handed-zip-"), name);
+      writeZip(path, Object.entries(members).map(([member, bytes]) => ({ name: member, bytes, method: "deflate" as const })));
+      const [file] = deliver(home, "upload:local:test", { [name]: readFileSync(path) }, {}, 0).files;
+      return { name, blob: file!.blob, size: file!.size };
+    };
+    const kindIn = async (name: string, members: Readonly<Record<string, Buffer>>) => (await recognisedKind(release(), handed(name, members), home.blobs))?.id ?? null;
+    const html = (members: Readonly<Record<string, Buffer>>) => Object.fromEntries(Object.entries(members).map(([path, bytes]) => [path.replace(/\.json$/u, ".html"), bytes]));
+    const downloads = { instagram: instagramMembers(), facebook: facebookMembers(), x: xMembers() };
+    expect(await kindIn("instagram-person-a-2026-12-01-AbCd.zip", downloads.instagram)).toBe("instagram");
+    expect(await kindIn("facebook-person.a-2026-12-01-AbCd.zip", downloads.facebook)).toBe("facebook");
+    expect(await kindIn("twitter-2026-09-10-0001.zip", downloads.x)).toBe("x");
+    expect(await kindIn("instagram-person-a-2026-12-01-html.zip", html(downloads.instagram))).toBe("instagram");
+    expect(await kindIn("facebook-person.a-2026-12-01-html.zip", html(downloads.facebook))).toBe("facebook");
+    for (const [id, members] of Object.entries(downloads)) {
+      const folder = Object.keys(members).map((path) => `${id}-download/${path}`);
+      expect([id, ...Object.keys(downloads).map((other) => isOfKind(kind(other), folder))]).toEqual([id, ...Object.keys(downloads).map((other) => other === id)]);
+      expect([id, wrongDownload(kind(id), folder), leftOnly(kind(id), folder), handedElsewhere(kind(id), release(), folder)]).toEqual([id, null, false, null]);
+    }
+    const htmlNames = Object.keys(html(downloads.instagram));
+    expect([isOfKind(kind("instagram"), htmlNames), wrongDownload(kind("instagram"), htmlNames)]).toEqual([false, "This Instagram download is in HTML. Ask Instagram again and choose JSON as the format."]);
+    expect(wrongDownload(kind("facebook"), Object.keys(html(downloads.facebook)))).toBe("This Facebook download is in HTML. Ask Facebook again and choose JSON as the format.");
+    expect(wrongDownload(kind("x"), htmlNames)).toBeNull();
+    expect(await kindIn("threads-person.a-2026-12-01-AbCd.zip", threadsMembers())).toBe("threads");
+    const threadsNames = Object.keys(threadsMembers()).map((path) => `threads-download/${path}`);
+    expect(["instagram", "facebook", "x"].map((other) => isOfKind(kind(other), threadsNames))).toEqual([false, false, false]);
+    expect([isOfKind(kind("threads"), threadsNames), wrongDownload(kind("threads"), threadsNames), leftOnly(kind("threads"), threadsNames), handedElsewhere(kind("threads"), release(), threadsNames)]).toEqual([true, null, false, null]);
+    const instagramNames = Object.keys(downloads.instagram).map((path) => `threads/${path}`);
+    expect([isOfKind(kind("threads"), instagramNames), handedElsewhere(kind("threads"), release(), instagramNames)]).toEqual([true, "This file belongs to Instagram: drop it there."]);
+    expect([handedElsewhere(kind("instagram"), release(), threadsNames), handedElsewhere(kind("threads"), release().filter((each) => each.id !== "instagram"), instagramNames)]).toEqual([null, null]);
+    const threadsHtml = Object.keys(html(threadsMembers()));
+    expect([isOfKind(kind("threads"), threadsHtml), wrongDownload(kind("threads"), threadsHtml)]).toEqual([false, "This Threads download is in HTML. Ask Threads again and choose JSON as the format."]);
+  });
+
+  it("an Instagram, Facebook or X download names another account than its reader checks, X's states another time than its manifest's, or one missing its account file is not refused in the person's words", async () => {
+    const kind = (id: string) => release().find((each) => each.id === id)!;
+    const named = async (id: string, members: Readonly<Record<string, Buffer>>) => kind(id).resolve(folderMembers(Object.fromEntries(Object.entries(members).map(([path, bytes]) => [`download/${path}`, bytes]))).members);
+    expect(await named("instagram", instagramMembers())).toEqual({ products: [{ id: "instagram", named: [INSTAGRAM_HANDLE] }] });
+    expect(await named("facebook", facebookMembers())).toEqual({ products: [{ id: "facebook", named: [FACEBOOK_USER] }] });
+    expect(await named("x", xMembers())).toEqual({ products: [{ id: "x", named: [X_ACCOUNT] }] });
+    expect(await named("threads", threadsMembers())).toEqual({ products: [{ id: "threads", named: [THREADS_HANDLE] }] });
+    expect(await named("threads", instagramMembers())).toEqual({ products: [{ id: "threads", named: [] }] });
+    const { "personal_information/personal_information/personal_information.json": _profile, ...part } = instagramMembers();
+    expect(await named("instagram", part)).toEqual({ products: [{ id: "instagram", named: [] }] });
+    const x = kind("x");
+    expect(await x.states("twitter.zip", folderMembers(xMembers()).members, null)).toEqual({ time_ms: Date.parse(X_GENERATED) });
+    expect([x.ask, x.wait, x.guide[0]!.open]).toEqual(["Whose X is this?", "A day or more", { label: "Open X’s settings", url: "https://x.com/settings/download_your_data" }]);
+    const { "data/account.js": _account, ...unaccounted } = xMembers();
+    expect(await x.states("twitter.zip", folderMembers(unaccounted).members, null)).toEqual({ refused: "This X archive is missing data/account.js, so whose it is can't be checked. Download the archive from X again." });
+    expect(await kind("instagram").states("instagram.zip", folderMembers(instagramMembers()).members, null)).toEqual({ time_ms: null });
+  });
+
   it("a connector's own export feeds no source, or is a kind of another id, name or product", () => {
     const kind = kindOf({});
     expect([kind.id, kind.name, kind.leaves, kind.products, kind.reads]).toEqual([
@@ -145,7 +209,10 @@ describe("member patterns: each of these is impossible", () => {
   });
 
   it("a declared pattern is no pattern, or one that is not is taken", () => {
-    for (const connector of declarations()) for (const pattern of connector.export?.recognise ?? []) expect([connector.id, pattern, isPattern(pattern)]).toEqual([connector.id, pattern, true]);
+    for (const connector of declarations()) {
+      const wrong = connector.export !== undefined && "refuses" in connector.export ? connector.export.refuses ?? [] : [];
+      for (const pattern of [...connector.export?.recognise ?? [], ...wrong.flatMap((refusal) => refusal.members)]) expect([connector.id, pattern, isPattern(pattern)]).toEqual([connector.id, pattern, true]);
+    }
     for (const bad of ["", "/a.json", "a//b", "../a.json", "a/**b/c", "a\\b"]) expect([bad, isPattern(bad)]).toEqual([bad, false]);
   });
 });

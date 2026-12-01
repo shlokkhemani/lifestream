@@ -128,11 +128,11 @@ describe("the index job", () => {
   it("follows one batch into both indexes, each by its own key of the one job kind", async () => {
     await send(NOTES, [note("n1", "the harbor lighthouse", T0)]);
     await send(SCREEN, [frame("f1", T0, "the lighthouse keeper"), frame("f2", T0 + 5 * MINUTE, "alpha line")]);
-    await until("both indexes read every statement", () => imported() && caughtUp("search") && caughtUp("screen"));
+    await until("both indexes read every statement", () => imported() && caughtUp("search") && caughtUp("screen") && pending("search-v2") === 0 && pending("screen-v2") === 0);
     expect(record()!.held).toEqual(["n1"]);
     expect(screen()!.held).toEqual([`${MACHINE}/${T0}`, `${MACHINE}/${T0 + 5 * MINUTE}`]);
-    expect(readHome(root, (db) => db.prepare("SELECT DISTINCT kind || ' ' || key FROM jobs WHERE kind IN ('index', 'search', 'screen') ORDER BY 1").pluck().all())).toEqual(["index screen", "index search"]);
-    expect(readHome(root, (db) => db.prepare("SELECT DISTINCT kind || ' ' || subject FROM runs WHERE kind IN ('index', 'search', 'screen') ORDER BY 1").pluck().all())).toEqual(["index screen", "index search"]);
+    expect(readHome(root, (db) => db.prepare("SELECT DISTINCT kind || ' ' || key FROM jobs WHERE kind IN ('index', 'search', 'screen') ORDER BY 1").pluck().all())).toEqual(["index screen", "index screen-v2", "index search", "index search-v2"]);
+    expect(readHome(root, (db) => db.prepare("SELECT DISTINCT kind || ' ' || subject FROM runs WHERE kind IN ('index', 'search', 'screen') ORDER BY 1").pluck().all())).toEqual(["index screen", "index screen-v2", "index search", "index search-v2"]);
     const now = await state();
     expect(now.record).toEqual({ as_of: named(record()!.seq), building: null });
     expect(now.screen).toMatchObject({ as_of: named(screen()!.seq), building: null, waits: null, embedded: 0, named: 0, bytes: expect.any(Number) });
@@ -153,7 +153,7 @@ describe("the index job", () => {
     db.close();
     home = await startHome(root, { registry: FAKES, tickMs: TICK_MS, lookMs: LOOK_MS, stopGraceMs: 50, log: () => undefined });
     const started = Date.now();
-    const done = () => readHome(root, (db) => db.prepare("SELECT count(*) FROM jobs WHERE kind = 'index' AND state = 'done' AND ended_ms >= ?").pluck().get(started) as number);
+    const done = () => readHome(root, (db) => db.prepare("SELECT count(*) FROM jobs WHERE kind = 'index' AND key IN ('search', 'screen') AND state = 'done' AND ended_ms >= ?").pluck().get(started) as number);
     await askHome(sock(), "run", ["index", "search"]);
     await askHome(sock(), "run", ["index", "screen"]);
     await until("both indexes ran", () => done() === 2);

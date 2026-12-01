@@ -288,6 +288,13 @@ const KindSection = named("KindSection", object({
   family: Family, title: words, count: nullable(Count), upcoming: nullable(Count), see: bool, unread: nullable(words), rows: list(SearchRow, 0, 3),
 }));
 
+const TrackBar = named("TrackBar", object({ month, plays: int() }));
+const TrackPlay = named("TrackPlay", object({ id, day, clock: words, at_ms: int(), app: nullable(words), times: int() }));
+const OpenedCitation = named("OpenedCitation", tagged("kind", {
+  facts: { n: int(), now: nullable(int()), columns: list(words), rows: list(list(words)), next: nullable(cursor) },
+  gone: {},
+}));
+
 const Frame = named("Frame", object({ north: num, south: num, east: num, west: num }));
 
 const Circle = named("Circle", object({ latitude: num, longitude: num, radius_m: num }));
@@ -797,6 +804,34 @@ export const PAGES = {
     today: false,
     device: false,
     moves: [],
+    settled: null,
+  }),
+  track: page({
+    route: "/v1/page/track",
+    members: {
+      track: words,
+      artist: nullable(words),
+      album: nullable(words),
+      total: int(),
+      first_day: nullable(day),
+      last_day: nullable(day),
+      bars: list(TrackBar, 12, 12),
+      plays: list(TrackPlay),
+      next: nullable(cursor),
+    },
+    today: true,
+    device: false,
+    moves: ["days", "today"],
+    settled: null,
+  }),
+  citation: page({
+    route: "/v1/page/citation",
+    members: {
+      opened: OpenedCitation,
+    },
+    today: false,
+    device: false,
+    moves: ["days"],
     settled: null,
   }),
   places: page({

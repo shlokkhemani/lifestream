@@ -17,5 +17,6 @@ export type { Focus, PhoneAdapter } from "./phone.js";
 export type { Copy, PhotoFile, PhotoHead, PhotoPosition, PhotoResource, PhotosAdapter, PhotoView } from "./photos.js";
 export type { Activity, Fix, How, Motion, Report, Trial, Vigilance, Visit, Witness } from "./physical.js";
 export type { ScreenAdapter } from "./screen.js";
+export type { SocialAct, SocialAdapter, SocialItem, SocialPicture, SocialTarget } from "./social.js";
 export type { Dictation, Recording, VoiceAdapter } from "./voice.js";
 export type { WebAdapter, WebItem, WebVisit } from "./web.js";

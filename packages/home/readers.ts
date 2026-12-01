@@ -1,11 +1,11 @@
-import { SHARE_ENV, Worker } from "node:worker_threads";
+import { SHARE_ENV, Worker, type MessagePort } from "node:worker_threads";
 import type { HomeFolder, JsonObject } from "@lifestreamprotocol/core";
 import type { VerifiedIosBundle } from "@lifestreamprotocol/connect";
 import type { Epoch } from "@lifestreamprotocol/model";
 import { detachWorker, takeWorker, workerKey } from "./idle-workers.js";
 import { parkableRegistry, threadProgram } from "./programs.js";
 import type { Ask, PreparedAsk, Reply } from "./reads.js";
-import type { FromReader, Ran, Short, Timed, ToReader } from "./reader.js";
+import type { FromReader, Ran, ReaderInit, Short, Timed, ToReader } from "./reader.js";
 import { notNowRefusal, Refusal, RETRY_FULL_S, RETRY_S } from "./refusal.js";
 
 export interface Readers {
@@ -22,7 +22,7 @@ export interface Readers {
 
 export interface Served {
   prepared?: () => PreparedAsk;
-  computed?: { key: string; ask: () => Ask };
+  computed?: { key?: string; ask: () => Ask };
 }
 
 export interface Deadline {
@@ -38,8 +38,8 @@ export class ReadFailed extends Error {
 
 export const ERASING_WORDS = "Lifestream is erasing something: try again in a minute.";
 
-const THREADS = 3;
-const LONG = 2;
+const THREADS = 4;
+const LONG = 3;
 export const READ_MS = 45_000;
 export type ReadBound = number | ((name: string, letGo: Promise<void>) => Promise<void>);
 const CUT_WORDS = "Lifestream took too long to read this: try again in a few minutes.";
@@ -85,7 +85,7 @@ const nameOf = (asked: Asked): string =>
   "pathname" in asked ? asked.pathname : "bundle" in asked ? "bundle" : "prepared" in asked.short ? asked.short.prepared : Object.keys(asked.short)[0]!;
 
 export function openReaders(
-  folder: HomeFolder, machine: string, registry: string | undefined, log: (line: JsonObject) => void, epoch: () => Promise<Epoch>, statements?: (ran: Ran[]) => void, bound: ReadBound = READ_MS, readWaitMs?: number,
+  folder: HomeFolder, machine: string, registry: string | undefined, log: (line: JsonObject) => void, epoch: () => Promise<Epoch>, statements?: (ran: Ran[]) => void, bound: ReadBound = READ_MS, readWaitMs?: number, vectorPort?: () => MessagePort,
 ): Readers {
   const queue: Waiting[] = [];
   const waitingBy = new Map<string, Waiting>();
@@ -139,14 +139,15 @@ export function openReaders(
       thread.held = null;
     });
     worker.on("exit", (code) => lost(`exit ${code}`));
-    worker.postMessage({
-      attach: {
-        root: folder.root, machine, handed: folder.handOver(),
-        ...(registry === undefined ? {} : { registry }),
-        ...(statements === undefined ? {} : { statements: true }),
-        ...(readWaitMs === undefined ? {} : { readWaitMs }),
-      },
-    } satisfies ToReader);
+    const port = vectorPort?.();
+    const attach: ReaderInit = {
+      root: folder.root, machine, handed: folder.handOver(),
+      ...(registry === undefined ? {} : { registry }),
+      ...(statements === undefined ? {} : { statements: true }),
+      ...(readWaitMs === undefined ? {} : { readWaitMs }),
+      ...(port === undefined ? {} : { vectorPort: port }),
+    };
+    worker.postMessage({ attach } satisfies ToReader, port === undefined ? undefined : [port]);
     return thread;
   };
 
@@ -205,7 +206,7 @@ export function openReaders(
       const waiting = queue[index]!;
       const { id, asked } = waiting;
       if (!("short" in asked) && (threads.filter((each) => each.cut !== null || (each.held !== null && !("short" in each.held.asked))).length >= LONG
-        || ("pathname" in asked && threads.some((each) => each.route === asked.pathname)))) {
+        || ("pathname" in asked && !asked.pathname.startsWith("/v2/") && threads.some((each) => each.route === asked.pathname)))) {
         index++;
         continue;
       }
@@ -322,7 +323,11 @@ export function openReaders(
       }
       if (served.computed === undefined) throw new Error(`no read route answers ${pathname}`);
       const computed = served.computed;
-      const { value, timed, queued_ms } = await run({ pathname, ask: () => ({ ...computed.ask(), epoch }) }, { signal: cut, key: `${computed.key}\0${epoch}`, bound });
+      const runKey = computed.key === undefined ? undefined : `${computed.key}\0${epoch}`;
+      const { value, timed, queued_ms } = await run(
+        { pathname, ask: () => ({ ...computed.ask(), epoch }) },
+        { signal: cut, ...(runKey === undefined ? {} : { key: runKey }), bound },
+      );
       return { reply: value as Reply, epoch, read: { timed, queued_ms } };
     }, signal),
     bundle: async (path) => (await run({ bundle: path })).value as VerifiedIosBundle,

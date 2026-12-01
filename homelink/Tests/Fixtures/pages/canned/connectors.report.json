@@ -6925,7 +6925,7 @@
           "name": "notes.zip",
           "bytes": 8192,
           "state": "refused",
-          "words": "This isn’t a Google Takeout",
+          "words": "This file isn’t for Google Takeout",
           "line": "Choose the zip Google emailed you",
           "acts": []
         },

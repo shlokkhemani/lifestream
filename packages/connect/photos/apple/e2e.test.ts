@@ -220,4 +220,34 @@ describe("the Mac's Photos library: each of these is impossible", () => {
       home.close();
     }
   });
+
+  it("an original video fetched against an earlier modification_date still satisfies the newer snapshot's resource", async () => {
+    const home = openTestHome();
+    try {
+      const video = Buffer.from("synthetic bytes of a reverted-mtime video");
+      const id = "VIDEO-REVERT/L0/001";
+      const newer = "2026-09-21T06:06:03.335680Z";
+      const earlier = "2026-07-09T22:01:46.376186Z";
+      const lines = [
+        line("asset", "2026-09-22T01:00:00Z", { ...asset(id, "video", "2026-07-09T22:00:00Z", [resource("video", 2, "public.mpeg-4", "VID_1.MP4", null)]), modification_date: newer }),
+        line("asset", "2026-10-01T01:00:00Z", { ...asset(id, "video", "2026-07-09T22:00:00Z", [resource("video", 2, "public.mpeg-4", "VID_1.MP4", null)]), modification_date: earlier }),
+        line("resource_availability", "2026-10-01T01:01:00Z", {
+          local_identifier: id, modification_date: earlier, snapshot_replay_key: `photos:${id}:${earlier}`,
+          resources: [{ type: "video", type_raw: 2, uti: "public.mpeg-4", original_filename: "VID_1.MP4", size: video.length, blob: { hash: sha(video), bytes: video.length, type: "video/mp4", role: "original" } }],
+        }),
+      ];
+      await home.land(photosMac, macDelivery(home, lines, [video]));
+      const view = home.db.view();
+      try {
+        const source = view.sources().find((row) => row.id === MAC)!;
+        const copy = applePhotosAdapter.copy(view, source, id)!;
+        const hex = sha(video).slice("sha256:".length);
+        expect(copy.resources).toEqual([{ type: "video", name: "VID_1.MP4", size: null, files: [hex], refused: false }]);
+      } finally {
+        view.close();
+      }
+    } finally {
+      home.close();
+    }
+  });
 });

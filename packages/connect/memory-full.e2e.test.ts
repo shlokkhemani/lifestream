@@ -555,7 +555,7 @@ describe("every reader's memory: each of these is impossible", () => {
       console.log(JSON.stringify({ rows }));
     `);
     const measured = boundedRead<{ rows: Record<string, number> }>(script);
-    expect(measured.rows).toEqual({ like: likes, follow: follows });
+    expect(measured.rows).toEqual({ profile: 1, like: likes, follow: follows });
     artifact(dir, "memory.json", { ...measured, heap_mib: HEAP_MiB, file_mib: target / MiB });
   });
 
@@ -606,7 +606,8 @@ describe("every reader's memory: each of these is impossible", () => {
       let rows = 0;
       let clip;
       for await (const row of xArchive.read(delivery, reader)) {
-        if (rows++ > 0) continue;
+        rows++;
+        if (row.kind !== "img-file") continue;
         // The clip's bytes as the home stores them, read again in chunks while the read runs.
         const stored = [];
         for (const each of row.streamed ?? []) {
@@ -620,7 +621,7 @@ describe("every reader's memory: each of these is impossible", () => {
       console.log(JSON.stringify({ rows, clip, grew_mib: Math.round((process.resourceUsage().maxRSS - before) / 1024) }));
     `);
     const measured = boundedRead<{ rows: number; clip: { blobs: string[]; listed: JsonObject[]; carried: number; stored: JsonObject[] }; grew_mib: number }>(script);
-    expect(measured.rows).toBe(posts);
+    expect(measured.rows).toBe(posts + 1);
     const name = `sha256:${video.digest("hex")}`;
     expect(measured.clip).toEqual({
       blobs: [name], listed: [{ hash: name, bytes: videoBytes, media_type: "video/mp4", role: "attachment", file: "1800000000000000001-SyntheticLongClip.mp4" }], carried: 0,

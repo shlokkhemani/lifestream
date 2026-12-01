@@ -15,7 +15,9 @@ export type PartyKind =
   /** An id of the adapter's own network as the network states it, without the product, which the family makes the handle `<product>:<id>`. */
   | "network"
   /** An id of no known kind, a person's handle only where its spelling is a phone, an address or a WhatsApp id. */
-  | "raw";
+  | "raw"
+  /** A display name the network states in place of an id, which the family reads as the owner, the chat's member or no one. */
+  | "name";
 
 /** One party to a message or a chat, which the family names on a day and joins to a person. */
 export interface MessageParty {
@@ -24,6 +26,13 @@ export interface MessageParty {
   /** What kind of id it is. */
   kind: PartyKind;
 }
+
+/** What the family may ask a model of a file a message carries. */
+export type MessageAsk =
+  /** A caption of an image. */
+  | "caption"
+  /** A transcript of a voice note. */
+  | "transcript";
 
 /** Something a message carries besides its text, printed in square brackets after it. */
 export interface MessagePart {
@@ -34,11 +43,7 @@ export interface MessagePart {
   /** The file's media type, where an `image/` type makes it one of the message's pictures and links the faces found on it to the message. */
   media_type?: string;
   /** What the family asks a model of the file, whose answer a day prints after the words. */
-  ask?:
-    /** A caption of an image. */
-    | "caption"
-    /** A transcript of a voice note. */
-    | "transcript";
+  ask?: MessageAsk;
   /** The audio container the source names, which the family replaces with the container it reads from the file's own bytes. */
   format?: string;
   /** Its length in whole seconds, printed after its words. */
@@ -92,6 +97,8 @@ export interface MessageLabel {
     /** The name the network verified. */
     name?: string;
   };
+  /** The display names the network shows the owner by, which a message's sender of kind `name` is read against. */
+  owner?: readonly string[];
 }
 
 /** The images one message carries and who sent them, which the faces labeler reads to name the people in them. */
@@ -121,12 +128,18 @@ export interface MessagesAdapter extends Adapter {
   owner?: "account";
   /** One message record read as a chat line, or null for a record that is no chat line. */
   message(record: InputRecord): MessageFact | null;
+  /** Its messages name their senders by display name, as parties of kind `name`, which the family reads against the owner's names and the chat's title. */
+  senders?: "name";
+  /** What its messages' parts may ask of a model, which decides the work each ask is routed by; every ask where it states none. */
+  asks?: readonly MessageAsk[];
   /** The images one message record carries, or null for one that carries none, read by the faces labeler. */
   images?(record: InputRecord): MessageImages | null;
   /** Whether a chat is a group, told by its spelling alone. */
   group(chat: string): boolean;
   /** The parties a chat's own spelling names, which become its title and the people its messages are searched by. */
   members(chat: string): readonly MessageParty[];
+  /** The chat as its messages spell it and the chat a day shows it as, which one of its label records states on a network whose messages' spelling of a chat does not tell a group from a one-to-one chat, or null for a record that states none. */
+  chatShown?(record: InputRecord): readonly [chat: string, shown: string] | null;
   /** A record's key is `<chat>:<id>`, so the family reads the same message kept under a chat's alias as one. */
   keyed?: "chat";
   /** The chat a day shows a chat as, given the ids its labels pair it with, read only when a day needs it. */

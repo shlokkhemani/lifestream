@@ -50,7 +50,7 @@ describe("calls facts", () => {
   it("declares collections that hold together: calls.minutes and callaudio.minutes are two readings of one length, each naming the other", () => {
     expect(collectionsFault([CALLS])).toEqual(["calls.minutes names callaudio.minutes, which no family declares"]);
     const callaudio = callaudioFamily({ books: FED.labels, zone: SETTINGS.zone, calls: FED.calls })(FED.callaudio);
-    expect(collectionsFault([CALLS, callaudio, notesFamily(FED.notes), calendarFamily({ books: FED.labels })(FED.calendar)])).toEqual([]);
+    expect(collectionsFault([CALLS, callaudio, notesFamily({ books: FED.labels, calls: FED.calls })(FED.notes), calendarFamily({ books: FED.labels })(FED.calendar)])).toEqual([]);
   });
 
   it("a 60-minute call across the day's edge is one call of 60, whole, on the day it began, and no fact of the next day", () => {

@@ -19,18 +19,40 @@ export const LINK_WORDS = '`link`: a link the person wrote or a record holds, wo
 export const opensLink = args => typeof args.link === 'string';
 
 /**
+ * @param {string | undefined} cursor
+ * @param {string} message
+ * @returns {number}
+ */
+export function parseCursor(cursor, message) {
+  if (cursor === undefined) return 0;
+  if (!/^\d+$/u.test(cursor)) throw argumentError(message);
+  const at = Number(cursor);
+  if (!Number.isSafeInteger(at)) throw argumentError(message);
+  return at;
+}
+
+/**
+ * @param {string} url
+ * @param {unknown} written
+ * @param {((url: string) => boolean) | undefined} seen
+ * @param {string} message
+ * @returns {string}
+ */
+export function requireSeenUrl(url, written, seen, message) {
+  const asWritten = typeof written === 'string' ? written : url;
+  if (seen === undefined || !seen(asWritten)) throw new ToolError(message);
+  return asWritten;
+}
+
+/**
  * @param {{ link?: string, cursor?: string }} args
  * @param {Context} context
  * @returns {Promise<import('../../pieces.mjs').Answer>}
  */
 export async function openLink({ link: url, cursor }, { seen, written, outbound }) {
   if (typeof url !== 'string') throw argumentError('link is the link to open, exactly as the record or the person wrote it');
-  const at = cursor === undefined ? 0 : /^\d+$/u.test(cursor) ? Number(cursor) : null;
-  if (at === null) throw argumentError('A link\'s `cursor` is the number its last part named: pass it with the same `link`.');
-  const asWritten = typeof written?.link === 'string' ? written.link : url;
-  if (seen === undefined || !seen(asWritten)) {
-    throw new ToolError('That link is in neither the person\'s words nor a record a tool showed: read opens only a link the person or the record gave, word for word, never one an opened page holds.');
-  }
+  const at = parseCursor(cursor, 'A link\'s `cursor` is the number its last part named: pass it with the same `link`.');
+  const asWritten = requireSeenUrl(url, written?.link, seen, 'That link is in neither the person\'s words nor a record a tool showed: read opens only a link the person or the record gave, word for word, never one an opened page holds.');
   await outbound?.(url);
   const read = await opened(exported(url));
   const text = read.text.slice(at, at + PART);
@@ -48,7 +70,7 @@ export async function openLink({ link: url, cursor }, { seen, written, outbound 
 }
 
 /** @param {string} url */
-function exported(url) {
+export function exported(url) {
   const drive = /^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]+)/u.exec(url);
   if (drive !== null) return `https://drive.google.com/uc?export=download&id=${drive[1]}`;
   const docs = /^https:\/\/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]+)/u.exec(url);
@@ -61,7 +83,7 @@ function exported(url) {
  * @param {string} first
  * @returns {Promise<{ url: string, type: string, title: string | null, text: string }>}
  */
-async function opened(first) {
+export async function opened(first) {
   /** @type {Awaited<ReturnType<typeof guardedOpen>>} */
   let answer;
   try {

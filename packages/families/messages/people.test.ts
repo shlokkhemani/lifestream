@@ -1,11 +1,15 @@
-import { handleId, type DaySettings, type Handle, type PersonRecord } from "@lifestreamprotocol/core";
+import { handleId, type DaySettings, type Handle, type PersonRecord, type SocialAdapter, type SocialTarget } from "@lifestreamprotocol/core";
+import type { DayDocument } from "../days.js";
+import { socialFamily } from "../social/family.js";
+import { TestHome } from "../test/drive.js";
 import { describe, expect, it } from "vitest";
 import { FED } from "../test/fed.js";
-import { labelsFrom } from "../shared/labels.js";
+import { buildLabels, labelsFrom } from "../shared/labels.js";
 import { cardParts, calledId, readCard, suggestionId, type Card, type RecordState } from "../shared/people.js";
+import { messagesFamily, MESSAGES_FAMILY } from "./family.js";
 import { networksOf } from "./networks.js";
 import {
-  callPeoplePart, findPeople, NO_GROUP_SETTINGS, peopleOf, rejoin, whoNow, type CallPeoplePart, type FacesSaid, type JoinedPerson, type MailDayPart, type PeopleAnswer, type PeopleChanged, type PeopleInput, type PeopleNow,
+  callPeoplePart, chatDayPart, findPeople, NO_GROUP_SETTINGS, peopleOf, rejoin, whoNow, type CallPeoplePart, type FacesSaid, type JoinedPerson, type MailDayPart, type PeopleAnswer, type PeopleChanged, type PeopleInput, type PeopleNow,
   type PeopleRun, type StatedDetails, type StatedPhoto,
 } from "./people.js";
 
@@ -210,5 +214,45 @@ describe("the People join: who a person is, decided once", () => {
     expect(byId.get("phone:+15550000993")!.handles.map((handle) => handle.id)).toEqual(["phone:+15550000993"]);
     expect(byId.get("person:person-ka")!.names_seen).toContain("Ka Caller Id");
     expect(byId.get("person:person-ka")!.last_30).toBe(peopleOf(inputOf(start)).persons.find((person) => person.id === "person:person-ka")!.last_30);
+  });
+});
+
+describe("a group's label is not a person", () => {
+  it("a WhatsApp group chat's name makes no person, no handle and no alias, while a member's name still names its phone", () => {
+    const group = "15550000007-1700000001@g.us";
+    const answer = peopleOf({
+      ...inputOf({ records: [], photos: [], details: [] }),
+      providers: new Map([[`jid:${group}`, { name: "Example Family" }], ["jid:15550000007@s.whatsapp.net", { name: "Robin Example" }]]),
+    });
+    const ids = answer.persons.flatMap((person) => [person.id, ...person.handles.map((handle) => handle.id)]);
+    expect(ids.filter((id) => id.includes("@g.us"))).toEqual([]);
+    expect([...answer.alias.keys()].filter((id) => id.includes("@g.us"))).toEqual([]);
+    expect(answer.persons.map((person) => person.name)).not.toContain("Example Family");
+    expect(answer.alias.has("phone:+15550000007")).toBe(true);
+  });
+});
+
+describe("People and the other families' facts", () => {
+  it("a liked post's author is the like's fact's person, and no People candidate", () => {
+    const product = "example-social";
+    const adapter: SocialAdapter = {
+      version: "1", kinds: ["like"],
+      item: ({ version }) => ({ act: "like", text: null, on: (version.content as unknown as { on: SocialTarget }).on, mentions: [], pictures: [], link: null, deleted: false }),
+    };
+    const families = [socialFamily([{ product, name: "Example Social", vendor: "example", type: "social", adapter }]), messagesFamily({ books: FED.labels })(FED.messages)];
+    const home = new TestHome("families-people-liked-", { families, settings: SETTINGS });
+    try {
+      home.deliver(`${product}:person-a:export`, T, [{
+        kind: "like", key: "l1", content: { on: { author: "person.b", link: "https://social.example.com/p/l1", what: "post" } }, time: { start_ms: T, precision: "ms" },
+      }]);
+      const labels = buildLabels({ people: [], places: [] });
+      const document = JSON.parse(home.render(DAY, labels).json) as DayDocument;
+      expect(document.facts.flatMap((fact) => fact.who.map((each) => each.handle))).toEqual([`${product}:person.b`]);
+      const chats = home.read((view) => [...view.extracts(MESSAGES_FAMILY)].map((row) => chatDayPart(row.content, SETTINGS, NETWORKS, labels)));
+      const answer = peopleOf({ ...inputOf({ records: [], photos: [], details: [] }), chats, labels });
+      expect(answer.persons.flatMap((person) => person.handles.map((handle) => handle.id))).not.toContain(`${product}:person.b`);
+    } finally {
+      home.close();
+    }
   });
 });

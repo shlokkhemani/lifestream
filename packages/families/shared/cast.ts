@@ -1,7 +1,7 @@
 import type { Labels, NameSpan, PersonLabel } from "../family.js";
 import { partyHandle, type Networks } from "../messages/networks.js";
 import {
-  canonicalEmail, canonicalJid, canonicalPhone, handleId, handleOf, isPhoneShaped, type PartyKind,
+  canonicalEmail, canonicalJid, canonicalPhone, handleId, handleOf, isPhoneShaped, type MessageParty, type PartyKind,
 } from "@lifestreamprotocol/core";
 
 export const ME = "the user";
@@ -113,6 +113,12 @@ export function nameId(id: string, labels: Labels, kind: Party["kind"] = idKind(
   }, labels);
 }
 
+export function partyNamed(networks: Networks, product: string, party: MessageParty, labels: Labels): Named {
+  const named = nameId(party.id, labels, party.kind, product);
+  if (named.by !== "none" || party.kind !== "network") return named;
+  return { ...named, name: networks.of(product)?.unknown?.(party.id) ?? named.name };
+}
+
 export function unknownName(id: string): string {
   const jid = canonicalJid(id);
   if (jid === null) return id;
@@ -125,7 +131,7 @@ export function chatName(networks: Networks, product: string, chat: string, labe
   if (network === undefined) return { text: chat, names: [] };
   const group = network.group(chat);
   const members = network.members(chat);
-  const others = members.length > 0 ? members.map((party) => nameId(party.id, labels, party.kind, product)) : writers;
+  const others = members.length > 0 ? members.map((party) => partyNamed(networks, product, party, labels)) : writers;
   const name = group ? labels.provider?.(chat, network.labels?.ids === "jid" ? undefined : product)?.name ?? null : null;
   return chatTitle({ id: chat, group, name }, others);
 }

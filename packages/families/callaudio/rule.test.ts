@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CallTrack } from "@lifestreamprotocol/core";
-import { callRule, holderOf, isOpen, isQuiet, joins, loudSeconds, stoppedAt, stretchesOf, THRESHOLDS, unitOf, type Part, type Stretch } from "./rule.js";
+import { joins } from "../calls/join.js";
+import { callRule, holderOf, isOpen, isQuiet, loudSeconds, stoppedAt, stretchesOf, THRESHOLDS, unitOf, type Part, type Stretch } from "./rule.js";
 
 const T0 = Date.UTC(2026, 0, 5, 10, 0, 0);
 const MIN = 60;

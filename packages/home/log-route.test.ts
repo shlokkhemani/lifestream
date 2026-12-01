@@ -80,6 +80,19 @@ describe("a request's route as the door logs it", () => {
     }
   });
 
+  it("names each retrieval v2 literal route and strips query or fragment, while unknown v2 paths stay unknown", () => {
+    expect([
+      routeOf("/v2/resolve"),
+      routeOf("/v2/search?query=person-a"),
+      routeOf("/v2/count#frag"),
+      routeOf("/v2/read"),
+      routeOf("/v2/catalog?scope=all"),
+    ]).toEqual(["/v2/resolve", "/v2/search", "/v2/count", "/v2/read", "/v2/catalog"]);
+    for (const path of ["/v2/status", "/v2/search/extra", "/v2/person-a"]) {
+      expect([path, routeOf(path)]).toEqual([path, UNKNOWN_ROUTE]);
+    }
+  });
+
   it("names every route the door relays, as the door's own table states it", () => {
     const sample: Record<string, string> = { "<way>": "key", "<id>": "a", "<name>": "claude" };
     const unknown = Object.keys(ACTS)

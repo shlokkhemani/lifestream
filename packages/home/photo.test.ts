@@ -191,6 +191,36 @@ describe("what a photo plays", () => {
     fixture("day-video", { ...day, renderer: "pinned", inputs: `sha256:${"0".repeat(64)}` });
   });
 
+  it("P5: a photo the owner sent in an Instagram thread is mine, named by no one; one its partner sent is the thread's partner's", () => {
+    const INSTAGRAM = "instagram:person-a:export";
+    const THREAD = "1000000000000001";
+    const thread_path = `inbox/synthetic_${THREAD}`;
+    const participants = [{ name: "Person B" }, { name: "Person A" }];
+    const [SENT, RECEIVED] = ["a photo the owner sent", "a photo the partner sent"].map(bytes) as [Buffer, Buffer];
+    const posted = (sender: string, at_ms: number, file: Buffer): ReaderOutput => {
+      const hash = blobs.put(file);
+      const uri = `your_instagram_activity/messages/inbox/synthetic_${THREAD}/photos/${at_ms}_n.jpg`;
+      return {
+        kind: "msg", key: `${THREAD}:${at_ms}`, time: { start_ms: at_ms, precision: "ms" }, blobs: [hash],
+        content: { type: "instagram.msg", thread_path, sender_name: sender, timestamp_ms: at_ms, photos: [{ uri, creation_timestamp: at_ms / 1000 }], blobs: [{ hash, bytes: file.length, media_type: "image/jpeg", role: "attachment", file: uri }] },
+      };
+    };
+    db.commit((tx) => tx.tables.sources.add({ id: INSTAGRAM, vendor: "meta", connector: "instagram", added_ms: 0 }));
+    land(INSTAGRAM, [
+      { kind: "chat", key: THREAD, content: { type: "instagram.chat", participants, title: "Person B", is_still_participant: true, thread_path, magic_words: [] } },
+      posted("Person A", T0 + 2_400_000, SENT),
+      posted("Person B", T0 + 3_000_000, RECEIVED),
+    ]);
+    const chat = (file: Buffer) => {
+      const shown = facts(file)!.chat!;
+      return { chat: shown.chat, group: shown.group, mine: shown.mine, sender: shown.sender?.id ?? null };
+    };
+    expect({ sent: chat(SENT), received: chat(RECEIVED) }).toEqual({
+      sent: { chat: THREAD, group: false, mine: true, sender: null },
+      received: { chat: THREAD, group: false, mine: false, sender: `thread-${THREAD}` },
+    });
+  });
+
   it("P3: a burst's row an older code wrote (no `motion`, no `duration_ms`), or one under the name the older join gave it, answers what it holds", () => {
     const rows = read((view) => [...view.extractsUnder(photos.name, BURST_UNIT)]);
     const live = rows.find((row) => row.start_ms === T0 + 600_000)!;

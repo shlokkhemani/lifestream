@@ -78,6 +78,7 @@ ios-app/Signing/Local.xcconfig
 /packages/families/physical/physical.md
 /packages/families/plain/plain.md
 /packages/families/screen/screen.md
+/packages/families/social/social.md
 /packages/families/voice/voice.md
 /packages/families/web/web.md
 /packages/home/README.md

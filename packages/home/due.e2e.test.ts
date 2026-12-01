@@ -3,7 +3,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addDays, civilDay, dayBounds, NEWEST, openHome, openHomeFolder, walkPlace, type AskRow, type Guard, type HomeDb, type JsonObject, type Tx } from "@lifestreamprotocol/core";
-import { callsFamily, LABELS_FAMILY, labelsFamily, messagesFamily } from "@lifestreamprotocol/families";
+import { aiFamily, callsFamily, LABELS_FAMILY, labelsFamily, messagesFamily } from "@lifestreamprotocol/families";
 import { openLedger } from "@lifestreamprotocol/model";
 import { extractCursor, keptFingerprint, readDays, rebuildCursor, rebuildExtracts, renderKind } from "./derive.js";
 import { Due, fingerprintParts, LEDGER_CURSOR } from "./due.js";
@@ -357,7 +357,7 @@ describe("a commit queues exactly the work what it moved makes due", () => {
         const { marks } = tx.tables.dirty.nextDays(1, day, day)[0]!;
         const running = { job: {}, state: { written: 0, current: 0, set_aside: 0 } } as never;
         const outcome = files === "threw" ? { day, marks, error: "threw" }
-          : { day, marks, head: { inputs: "inputs-a", counts: { total: 0, per_family: {} } }, units: [], devices: [], ...(files ? { staged: [] } : {}) };
+          : { day, marks, head: { inputs: "inputs-a", counts: { total: 0, per_family: {} } }, print: { seqs: {}, n: 0 }, units: [], devices: [], ...(files ? { staged: [] } : {}) };
         renderKind.chunk!(main, running, outcome as never)[0]!.work(tx);
         searching.after(tx);
       });
@@ -441,8 +441,13 @@ describe("a commit queues exactly the work what it moved makes due", () => {
     const without = peopleProducts([notesFamily(), books]);
     const made = peopleProducts([messagesFamily({ books: RELEASE_FED.labels })(RELEASE_FED.messages), books]);
     const withCalls = peopleProducts([callsFamily({ books: RELEASE_FED.labels, messages: RELEASE_FED.messages })(RELEASE_FED.calls), books]);
+    const withAi = peopleProducts([aiFamily(RELEASE_FED.ai), books]);
     expect([...made].filter((product) => !without.has(product)).sort()).toEqual(RELEASE_FED.messages.map((given) => given.product).sort());
     expect([...withCalls].filter((product) => !without.has(product)).sort()).toEqual(RELEASE_FED.calls.map((given) => given.product).sort());
+    expect([...withAi].filter((product) => !without.has(product)).sort()).toEqual(
+      RELEASE_FED.ai.map((given) => given.product).filter((product) => product !== "ask").sort(),
+    );
+    expect(withAi.has("ask")).toBe(false);
     expect(without.has("whatsapp")).toBe(false);
     expect(without.has("apple-calls")).toBe(false);
     expect([without.has("apple-contacts"), peopleProducts([notesFamily()]).has("apple-contacts")]).toEqual([true, false]);

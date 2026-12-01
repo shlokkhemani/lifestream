@@ -3,11 +3,6 @@
 /** @import { HomeChange } from '../live.js' */
 import { shortDay } from '../../lib/words.js';
 
-/**
- * @typedef {{ columns: string[], rows: (string | number | boolean | null)[][], total?: { n: number, sum?: number | string },
- *   next?: string | null }} PlaysCount
- */
-
 export const LISTENING = 'listening';
 export const SCREEN = 'screen';
 

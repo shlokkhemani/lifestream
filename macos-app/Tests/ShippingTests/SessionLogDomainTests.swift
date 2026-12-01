@@ -448,6 +448,19 @@ final class SessionLogDomainTests: XCTestCase {
         XCTAssertTrue(try parts(second).hasPrefix("{\"parts\":[{\"file\":\"\(Self.session)/subagents/agent-a0000000000000001.jsonl\",\"from_byte\":0,\"from_line\":1,\"lines\":4}],"))
     }
 
+    func testAnUnchangedLogIsNotReopenedWhenSizeAndMtimeMatch() throws {
+        try lay(Self.fixtures("claude-code").appendingPathComponent("logs/projects"), onto: projects)
+        let first = try XCTUnwrap(try claude().sealOne(request("2026-10-01T11:00:00.000Z")))
+        let mainLog = projects.appendingPathComponent("-Users-person-a-project/\(Self.session).jsonl")
+        let agent = projects.appendingPathComponent("-Users-person-a-project/\(Self.session)/subagents/agent-a0000000000000001.jsonl")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: mainLog.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: mainLog.path) }
+        try appendLine("{\"type\":\"mode\",\"mode\":\"plan\"}\n", to: agent)
+        let second = try XCTUnwrap(try claude().sealOne(request("2026-10-01T11:01:00.000Z", after: first)))
+        XCTAssertTrue(try parts(second).contains("\"file\":\"\(Self.session)/subagents/agent-a0000000000000001.jsonl\""))
+        XCTAssertFalse(try parts(second).contains("\"file\":\"\(Self.session).jsonl\""))
+    }
+
     func testAQuietCodexFolderIsNotWalked() throws {
         try lay(Self.fixtures("codex").appendingPathComponent("logs/codex"), onto: codex)
         let day = codex.appendingPathComponent("sessions/2026/10/01", isDirectory: true)

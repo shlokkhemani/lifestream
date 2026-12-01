@@ -1054,6 +1054,108 @@
     },
     {
       "ids": [
+        "instagram"
+      ],
+      "joined": false,
+      "name": "Instagram",
+      "icon": "people",
+      "health": {
+        "state": "setup",
+        "reason": "export",
+        "words": "Import your Instagram export",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [
+          {
+            "label": "Show",
+            "kind": "instagram",
+            "do": "import"
+          }
+        ],
+        "detail": null,
+        "line": null
+      },
+      "line": "Your posts, reels, stories, saves, comments, likes and messages.",
+      "time": null,
+      "more": [],
+      "last": null,
+      "act": null,
+      "find": [
+        "Instagram",
+        "Social",
+        "Your posts, reels, stories, saves, comments, likes and messages."
+      ]
+    },
+    {
+      "ids": [
+        "threads"
+      ],
+      "joined": false,
+      "name": "Threads",
+      "icon": "people",
+      "health": {
+        "state": "setup",
+        "reason": "export",
+        "words": "Import your Threads export",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [
+          {
+            "label": "Show",
+            "kind": "threads",
+            "do": "import"
+          }
+        ],
+        "detail": null,
+        "line": null
+      },
+      "line": "Your threads, replies, likes and the photos you posted.",
+      "time": null,
+      "more": [],
+      "last": null,
+      "act": null,
+      "find": [
+        "Threads",
+        "Social",
+        "Your threads, replies, likes and the photos you posted."
+      ]
+    },
+    {
+      "ids": [
+        "x"
+      ],
+      "joined": false,
+      "name": "X",
+      "icon": "people",
+      "health": {
+        "state": "setup",
+        "reason": "export",
+        "words": "Import your X export",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [
+          {
+            "label": "Show",
+            "kind": "x",
+            "do": "import"
+          }
+        ],
+        "detail": null,
+        "line": null
+      },
+      "line": "Your posts, deleted ones X keeps, likes and direct messages.",
+      "time": null,
+      "more": [],
+      "last": null,
+      "act": null,
+      "find": [
+        "X",
+        "Social",
+        "Your posts, deleted ones X keeps, likes and direct messages."
+      ]
+    },
+    {
+      "ids": [
         "now-playing"
       ],
       "joined": false,
@@ -1149,7 +1251,7 @@
   },
   "at_ms": 1791968400000,
   "day": "2026-10-05",
-  "products": "sha256:986043fa02c4da0df2b9255d57b0cb026e1a454e065cf8dcec27c841aaf07173",
+  "products": "sha256:24b8d83c3e090bf6094cb38b6d219edbd6fd1adbdf1b2febbfbaa407e9f504a1",
   "disk": {
     "free_bytes": 0,
     "max_bundle_bytes": 68719476736
@@ -9562,6 +9664,753 @@
       "callout": []
     },
     {
+      "id": "instagram",
+      "type": {
+        "key": "social",
+        "name": "Social",
+        "icon": "people"
+      },
+      "icon": "people",
+      "name": "Instagram",
+      "product": "instagram",
+      "noun": null,
+      "starter": false,
+      "roads": [
+        "upload"
+      ],
+      "shown": "stream",
+      "records": "Your posts, reels, stories, saves, comments, likes and messages.",
+      "gives": "Your posts, reels, stories, saves, comments, likes and messages.",
+      "before": [],
+      "sensor": false,
+      "phone_screen": null,
+      "recorder": false,
+      "mac_grants": [],
+      "mac_copy": null,
+      "health": {
+        "state": "setup",
+        "reason": "export",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [
+          {
+            "do": "import",
+            "label": "Show",
+            "kind": "instagram"
+          }
+        ],
+        "detail": null,
+        "words": "Import your Instagram export"
+      },
+      "line": "Import your Instagram export",
+      "lead": null,
+      "line_parts": {
+        "words": "Import your Instagram export",
+        "time": null,
+        "more": []
+      },
+      "figure": null,
+      "history": null,
+      "copies": [],
+      "account": null,
+      "export": {
+        "import": "instagram",
+        "name": "Instagram",
+        "icon": "people",
+        "opens": false,
+        "line": "Instagram takes minutes to a few days"
+      },
+      "ways": [
+        {
+          "road": "upload",
+          "ready": false,
+          "requirements": [
+            {
+              "kind": "export",
+              "met": false,
+              "act": {
+                "do": "import",
+                "label": "Show",
+                "kind": "instagram"
+              },
+              "words": "Import your Instagram export",
+              "line": "Instagram takes minutes to a few days."
+            }
+          ]
+        }
+      ],
+      "where": "The zip you import. Lifestream reads a copy; your file stays where it is.",
+      "set_up": false,
+      "pauses": [],
+      "on": true,
+      "members": [
+        {
+          "key": "llm.photos",
+          "kind": "choice",
+          "label": "Photo descriptions",
+          "about": "A model describes your photos here, so they read as text in your days and in search.",
+          "value": "default",
+          "words": "Default · fake-model",
+          "from": "declaration",
+          "default": null,
+          "steps": null,
+          "menu": {
+            "default": {
+              "value": "default",
+              "name": "Default · None",
+              "account": null,
+              "chosen": true
+            },
+            "rows": [],
+            "local": null,
+            "more": {
+              "words": "More",
+              "use": "pictures",
+              "work": "instagram/photos"
+            },
+            "off": {
+              "value": "off",
+              "name": "Off",
+              "account": null,
+              "chosen": false
+            }
+          },
+          "route": "fake:fake-model",
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "llm.voice",
+          "kind": "choice",
+          "label": "Voice note transcripts",
+          "about": "A model transcribes your voice notes.",
+          "value": "default",
+          "words": "Default · fake-model",
+          "from": "declaration",
+          "default": null,
+          "steps": null,
+          "menu": {
+            "default": {
+              "value": "default",
+              "name": "Default · None",
+              "account": null,
+              "chosen": true
+            },
+            "rows": [],
+            "local": null,
+            "more": {
+              "words": "More",
+              "use": "audio",
+              "work": "instagram/voice"
+            },
+            "off": {
+              "value": "off",
+              "name": "Off",
+              "account": null,
+              "chosen": false
+            }
+          },
+          "route": "fake:fake-model",
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "llm.range",
+          "kind": "choice",
+          "label": "Read back to",
+          "about": null,
+          "value": null,
+          "words": "5 Sept 2026",
+          "from": "unset",
+          "default": null,
+          "steps": [
+            {
+              "value": "2026-10-05",
+              "words": "New only",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2026-09-05",
+              "words": "Last 30 days",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2025-10-05",
+              "words": "Last year",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "all",
+              "words": "All time",
+              "note": "Nothing to read"
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "privacy.photos",
+          "kind": "choice",
+          "label": "Photo descriptions: personal details",
+          "about": null,
+          "value": "default",
+          "words": "Personal details hidden",
+          "from": "declaration",
+          "default": null,
+          "steps": [
+            {
+              "value": "default",
+              "words": "Default",
+              "note": "Hide all"
+            },
+            {
+              "value": "all",
+              "words": "Hide all",
+              "note": "Names, numbers and faces are replaced. The model still reads what was said."
+            },
+            {
+              "value": "names",
+              "words": "Keep names",
+              "note": "Numbers and faces are replaced; names are sent as they are. The model still reads what was said."
+            },
+            {
+              "value": "none",
+              "words": "Don't hide",
+              "note": "Everything is sent as it is."
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "privacy.voice",
+          "kind": "choice",
+          "label": "Voice note transcripts: personal details",
+          "about": null,
+          "value": "default",
+          "words": "Personal details hidden",
+          "from": "declaration",
+          "default": null,
+          "steps": [
+            {
+              "value": "default",
+              "words": "Default",
+              "note": "Hide all"
+            },
+            {
+              "value": "all",
+              "words": "Hide all",
+              "note": "Names, numbers and faces are replaced. The model still reads what was said."
+            },
+            {
+              "value": "names",
+              "words": "Keep names",
+              "note": "Numbers and faces are replaced; names are sent as they are. The model still reads what was said."
+            },
+            {
+              "value": "none",
+              "words": "Don't hide",
+              "note": "Everything is sent as it is."
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        }
+      ],
+      "processing": {
+        "rows": [
+          {
+            "member": "llm.photos",
+            "shape": "waiting",
+            "line": "fake-model isn't offered now",
+            "opens": null,
+            "privacy": null
+          },
+          {
+            "member": "llm.voice",
+            "shape": "waiting",
+            "line": "fake-model isn't offered now",
+            "opens": null,
+            "privacy": null
+          },
+          {
+            "member": "llm.range",
+            "shape": null,
+            "line": null,
+            "opens": null,
+            "privacy": null
+          }
+        ]
+      },
+      "backfill_about": null,
+      "routes": [],
+      "route": null,
+      "refresh_now": null,
+      "origin": null,
+      "origins": null,
+      "browser": null,
+      "signed_in": null,
+      "allowed": null,
+      "chrome_account": null,
+      "chosen": null,
+      "checking": null,
+      "choosing": null,
+      "quiet": null,
+      "joins": null,
+      "callout": []
+    },
+    {
+      "id": "threads",
+      "type": {
+        "key": "social",
+        "name": "Social",
+        "icon": "people"
+      },
+      "icon": "people",
+      "name": "Threads",
+      "product": "threads",
+      "noun": null,
+      "starter": false,
+      "roads": [
+        "upload"
+      ],
+      "shown": "stream",
+      "records": "Your threads, replies, likes and the photos you posted.",
+      "gives": "Your threads, replies, likes and the photos you posted.",
+      "before": [],
+      "sensor": false,
+      "phone_screen": null,
+      "recorder": false,
+      "mac_grants": [],
+      "mac_copy": null,
+      "health": {
+        "state": "setup",
+        "reason": "export",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [
+          {
+            "do": "import",
+            "label": "Show",
+            "kind": "threads"
+          }
+        ],
+        "detail": null,
+        "words": "Import your Threads export"
+      },
+      "line": "Import your Threads export",
+      "lead": null,
+      "line_parts": {
+        "words": "Import your Threads export",
+        "time": null,
+        "more": []
+      },
+      "figure": null,
+      "history": null,
+      "copies": [],
+      "account": null,
+      "export": {
+        "import": "threads",
+        "name": "Threads",
+        "icon": "people",
+        "opens": false,
+        "line": "Threads takes minutes to a few days"
+      },
+      "ways": [
+        {
+          "road": "upload",
+          "ready": false,
+          "requirements": [
+            {
+              "kind": "export",
+              "met": false,
+              "act": {
+                "do": "import",
+                "label": "Show",
+                "kind": "threads"
+              },
+              "words": "Import your Threads export",
+              "line": "Threads takes minutes to a few days."
+            }
+          ]
+        }
+      ],
+      "where": "The zip you import. Lifestream reads a copy; your file stays where it is.",
+      "set_up": false,
+      "pauses": [],
+      "on": true,
+      "members": [
+        {
+          "key": "llm.photos",
+          "kind": "choice",
+          "label": "Photo descriptions",
+          "about": "A model describes your photos here, so they read as text in your days and in search.",
+          "value": "default",
+          "words": "Default · fake-model",
+          "from": "declaration",
+          "default": null,
+          "steps": null,
+          "menu": {
+            "default": {
+              "value": "default",
+              "name": "Default · None",
+              "account": null,
+              "chosen": true
+            },
+            "rows": [],
+            "local": null,
+            "more": {
+              "words": "More",
+              "use": "pictures",
+              "work": "threads/photos"
+            },
+            "off": {
+              "value": "off",
+              "name": "Off",
+              "account": null,
+              "chosen": false
+            }
+          },
+          "route": "fake:fake-model",
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "llm.range",
+          "kind": "choice",
+          "label": "Read back to",
+          "about": null,
+          "value": null,
+          "words": "5 Sept 2026",
+          "from": "unset",
+          "default": null,
+          "steps": [
+            {
+              "value": "2026-10-05",
+              "words": "New only",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2026-09-05",
+              "words": "Last 30 days",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2025-10-05",
+              "words": "Last year",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "all",
+              "words": "All time",
+              "note": "Nothing to read"
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "privacy.photos",
+          "kind": "choice",
+          "label": "Photo descriptions: personal details",
+          "about": null,
+          "value": "default",
+          "words": "Personal details hidden",
+          "from": "declaration",
+          "default": null,
+          "steps": [
+            {
+              "value": "default",
+              "words": "Default",
+              "note": "Hide all"
+            },
+            {
+              "value": "all",
+              "words": "Hide all",
+              "note": "Names, numbers and faces are replaced. The model still reads what was said."
+            },
+            {
+              "value": "names",
+              "words": "Keep names",
+              "note": "Numbers and faces are replaced; names are sent as they are. The model still reads what was said."
+            },
+            {
+              "value": "none",
+              "words": "Don't hide",
+              "note": "Everything is sent as it is."
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        }
+      ],
+      "processing": {
+        "rows": [
+          {
+            "member": "llm.photos",
+            "shape": "waiting",
+            "line": "fake-model isn't offered now",
+            "opens": null,
+            "privacy": null
+          },
+          {
+            "member": "llm.range",
+            "shape": null,
+            "line": null,
+            "opens": null,
+            "privacy": null
+          }
+        ]
+      },
+      "backfill_about": null,
+      "routes": [],
+      "route": null,
+      "refresh_now": null,
+      "origin": null,
+      "origins": null,
+      "browser": null,
+      "signed_in": null,
+      "allowed": null,
+      "chrome_account": null,
+      "chosen": null,
+      "checking": null,
+      "choosing": null,
+      "quiet": null,
+      "joins": null,
+      "callout": []
+    },
+    {
+      "id": "x",
+      "type": {
+        "key": "social",
+        "name": "Social",
+        "icon": "people"
+      },
+      "icon": "people",
+      "name": "X",
+      "product": "x",
+      "noun": null,
+      "starter": false,
+      "roads": [
+        "upload"
+      ],
+      "shown": "stream",
+      "records": "Your posts, deleted ones X keeps, likes and direct messages.",
+      "gives": "Your posts, deleted ones X keeps, likes and direct messages.",
+      "before": [],
+      "sensor": false,
+      "phone_screen": null,
+      "recorder": false,
+      "mac_grants": [],
+      "mac_copy": null,
+      "health": {
+        "state": "setup",
+        "reason": "export",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [
+          {
+            "do": "import",
+            "label": "Show",
+            "kind": "x"
+          }
+        ],
+        "detail": null,
+        "words": "Import your X export"
+      },
+      "line": "Import your X export",
+      "lead": null,
+      "line_parts": {
+        "words": "Import your X export",
+        "time": null,
+        "more": []
+      },
+      "figure": null,
+      "history": null,
+      "copies": [],
+      "account": null,
+      "export": {
+        "import": "x",
+        "name": "X",
+        "icon": "people",
+        "opens": false,
+        "line": "X takes a day or more"
+      },
+      "ways": [
+        {
+          "road": "upload",
+          "ready": false,
+          "requirements": [
+            {
+              "kind": "export",
+              "met": false,
+              "act": {
+                "do": "import",
+                "label": "Show",
+                "kind": "x"
+              },
+              "words": "Import your X export",
+              "line": "X takes a day or more."
+            }
+          ]
+        }
+      ],
+      "where": "The zip you import. Lifestream reads a copy; your file stays where it is.",
+      "set_up": false,
+      "pauses": [],
+      "on": true,
+      "members": [
+        {
+          "key": "llm.photos",
+          "kind": "choice",
+          "label": "Photo descriptions",
+          "about": "A model describes your photos here, so they read as text in your days and in search.",
+          "value": "default",
+          "words": "Default · fake-model",
+          "from": "declaration",
+          "default": null,
+          "steps": null,
+          "menu": {
+            "default": {
+              "value": "default",
+              "name": "Default · None",
+              "account": null,
+              "chosen": true
+            },
+            "rows": [],
+            "local": null,
+            "more": {
+              "words": "More",
+              "use": "pictures",
+              "work": "x/photos"
+            },
+            "off": {
+              "value": "off",
+              "name": "Off",
+              "account": null,
+              "chosen": false
+            }
+          },
+          "route": "fake:fake-model",
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "llm.range",
+          "kind": "choice",
+          "label": "Read back to",
+          "about": null,
+          "value": null,
+          "words": "5 Sept 2026",
+          "from": "unset",
+          "default": null,
+          "steps": [
+            {
+              "value": "2026-10-05",
+              "words": "New only",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2026-09-05",
+              "words": "Last 30 days",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "2025-10-05",
+              "words": "Last year",
+              "note": "Nothing to read"
+            },
+            {
+              "value": "all",
+              "words": "All time",
+              "note": "Nothing to read"
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        },
+        {
+          "key": "privacy.photos",
+          "kind": "choice",
+          "label": "Photo descriptions: personal details",
+          "about": null,
+          "value": "default",
+          "words": "Personal details hidden",
+          "from": "declaration",
+          "default": null,
+          "steps": [
+            {
+              "value": "default",
+              "words": "Default",
+              "note": "Hide all"
+            },
+            {
+              "value": "all",
+              "words": "Hide all",
+              "note": "Names, numbers and faces are replaced. The model still reads what was said."
+            },
+            {
+              "value": "names",
+              "words": "Keep names",
+              "note": "Numbers and faces are replaced; names are sent as they are. The model still reads what was said."
+            },
+            {
+              "value": "none",
+              "words": "Don't hide",
+              "note": "Everything is sent as it is."
+            }
+          ],
+          "panel": null,
+          "control": "menu",
+          "where": null
+        }
+      ],
+      "processing": {
+        "rows": [
+          {
+            "member": "llm.photos",
+            "shape": "waiting",
+            "line": "fake-model isn't offered now",
+            "opens": null,
+            "privacy": null
+          },
+          {
+            "member": "llm.range",
+            "shape": null,
+            "line": null,
+            "opens": null,
+            "privacy": null
+          }
+        ]
+      },
+      "backfill_about": null,
+      "routes": [],
+      "route": null,
+      "refresh_now": null,
+      "origin": null,
+      "origins": null,
+      "browser": null,
+      "signed_in": null,
+      "allowed": null,
+      "chrome_account": null,
+      "chosen": null,
+      "checking": null,
+      "choosing": null,
+      "quiet": null,
+      "joins": null,
+      "callout": []
+    },
+    {
       "id": "now-playing",
       "type": {
         "key": "listening",
@@ -10155,6 +11004,63 @@
       "held": []
     },
     {
+      "kind": "instagram",
+      "name": "Instagram",
+      "icon": "people",
+      "takes": "Instagram takes minutes to a few days",
+      "wait": "Minutes to a few days",
+      "file": "zip",
+      "reads": "Your posts, reels, stories, saves, comments, likes and messages.",
+      "products": [],
+      "guide": [
+        {
+          "title": "Ask Instagram",
+          "words": "In Accounts Center, open Your information and permissions › Export your information › Create export, and choose your Instagram profile.",
+          "open": {
+            "label": "Open Accounts Center",
+            "url": "https://accountscenter.instagram.com/info_and_permissions/dyi/"
+          }
+        },
+        {
+          "title": "Choose JSON",
+          "words": "Choose Export to device, then All available information, date range All time, format JSON and media quality High, and start the export."
+        },
+        {
+          "title": "Wait for the email",
+          "words": "When Instagram emails you, download every zip of the export."
+        }
+      ],
+      "recognise": [
+        "your_instagram_activity/**/*.json",
+        "personal_information/personal_information/personal_information.json",
+        "connections/followers_and_following/following.json"
+      ],
+      "leaves": [],
+      "drop": {
+        "words": "Drop the zip here",
+        "line": "Lifestream reads a copy; your file stays where it is.",
+        "choose": "Choose file…",
+        "away": "On your Mac"
+      },
+      "titles": {
+        "reads": "What it brings",
+        "guide": "How to get it",
+        "held": "Your imports"
+      },
+      "health": {
+        "state": "ok",
+        "reason": null,
+        "words": "",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [],
+        "detail": null
+      },
+      "line": "Instagram takes minutes to a few days",
+      "coming": [],
+      "held": []
+    },
+    {
       "kind": "spotify",
       "name": "Spotify",
       "icon": "listening",
@@ -10204,6 +11110,119 @@
         "detail": null
       },
       "line": "Spotify takes up to 30 days",
+      "coming": [],
+      "held": []
+    },
+    {
+      "kind": "threads",
+      "name": "Threads",
+      "icon": "people",
+      "takes": "Threads takes minutes to a few days",
+      "wait": "Minutes to a few days",
+      "file": "zip",
+      "reads": "Your threads, replies, likes and the photos you posted.",
+      "products": [],
+      "guide": [
+        {
+          "title": "Ask Threads",
+          "words": "In Accounts Center, open Your information and permissions › Export your information › Create export, and choose your Threads profile.",
+          "open": {
+            "label": "Open Accounts Center",
+            "url": "https://accountscenter.instagram.com/info_and_permissions/dyi/"
+          }
+        },
+        {
+          "title": "Choose JSON",
+          "words": "Choose Export to device, then All available information, date range All time, format JSON and media quality High, and start the export."
+        },
+        {
+          "title": "Wait for the email",
+          "words": "When Threads emails you, download the export's zip."
+        }
+      ],
+      "recognise": [
+        "threads/threads_and_replies.json",
+        "threads/liked_threads.json",
+        "threads/personal_information.json"
+      ],
+      "leaves": [],
+      "drop": {
+        "words": "Drop the zip here",
+        "line": "Lifestream reads a copy; your file stays where it is.",
+        "choose": "Choose file…",
+        "away": "On your Mac"
+      },
+      "titles": {
+        "reads": "What it brings",
+        "guide": "How to get it",
+        "held": "Your imports"
+      },
+      "health": {
+        "state": "ok",
+        "reason": null,
+        "words": "",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [],
+        "detail": null
+      },
+      "line": "Threads takes minutes to a few days",
+      "coming": [],
+      "held": []
+    },
+    {
+      "kind": "x",
+      "name": "X",
+      "icon": "people",
+      "takes": "X takes a day or more",
+      "wait": "A day or more",
+      "file": "zip",
+      "reads": "Your posts, deleted ones X keeps, likes and direct messages.",
+      "products": [],
+      "guide": [
+        {
+          "title": "Ask X",
+          "words": "On X, open Settings › Your account › Download an archive of your data, confirm your password and press Request archive.",
+          "open": {
+            "label": "Open X’s settings",
+            "url": "https://x.com/settings/download_your_data"
+          }
+        },
+        {
+          "title": "Wait for X",
+          "words": "When X emails you or tells you in its notifications, download the zip."
+        }
+      ],
+      "recognise": [
+        "data/manifest.js",
+        "data/account.js",
+        "data/tweets*.js",
+        "data/deleted-tweets*.js",
+        "data/like*.js",
+        "data/direct-messages*.js"
+      ],
+      "leaves": [],
+      "drop": {
+        "words": "Drop the zip here",
+        "line": "Lifestream reads a copy; your file stays where it is.",
+        "choose": "Choose file…",
+        "away": "On your Mac"
+      },
+      "titles": {
+        "reads": "What it brings",
+        "guide": "How to get it",
+        "held": "Your imports"
+      },
+      "health": {
+        "state": "ok",
+        "reason": null,
+        "words": "",
+        "since_ms": null,
+        "next_ms": null,
+        "acts": [],
+        "detail": null
+      },
+      "line": "X takes a day or more",
       "coming": [],
       "held": []
     }

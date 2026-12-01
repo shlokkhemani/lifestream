@@ -1,0 +1,12 @@
+Day 2026-09-01 (Tuesday) in America/New_York, 04:00 to 2026-09-02 04:00 (24 h)
+5 atoms: social 5
+
+09:14–21:30 X (5)
+  09:14 Posted: "Sunday market haul" (2 photos)
+  10:00 Reposted @person_c: "Their synthetic words & more"
+  11:00 Posted: "A short clip and https://example.com/clip-notes" (video)
+  12:00 Posted: "Gone now" (deleted since)
+  21:30 Replied to Person B: "Agreed, see you Friday"
+
+Coverage
+social: x:1000000000000000001:export read into the day

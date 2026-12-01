@@ -66,6 +66,10 @@ export const COLUMNS = {
   attempts: "target, source, outcome, reason, facts, detail, since_ms, at_ms, contact_ms, fails",
   extracts: "family, unit, reading, code, content, start_ms, end_ms, days, items, seq",
   enrichments: "family, item, prompt, input_hash, reply_key, reused_from, content, state",
+  chat_turns: "chat, submission, question_n, answer_n, model, thinking, level, started_ms, owner_run, lease_until_ms",
+  chat_submissions: "submission, chat, question_n, answer_n, at_ms",
+  arrivals: "n, at_ms, seq, family, item, input",
+  prints: "day, inputs, seqs, n, at_ms",
 } as const;
 
 export function columnsOf(table: keyof typeof COLUMNS, alias: string): string {

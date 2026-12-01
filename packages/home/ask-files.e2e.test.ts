@@ -969,15 +969,19 @@ describe("an erasure reaches Chat's stage", () => {
     const late = jpeg("a synthetic photo sealed before the erasure");
     const lateFile = `sha256:${sha(late)}`;
     expect((await call("POST", "/v1/ask/files", reader, late, "image/jpeg")).status).toBe(200);
-    const sealed = turn(at_ms + 30_000, [shell(CHAT, at_ms), question(CHAT, 4, at_ms + 20_000, { photos: [lateFile] })]);
+    const seen = jpeg("a synthetic photo the model saw before the erasure");
+    const seenFile = `sha256:${sha(seen)}`;
+    expect((await call("POST", "/v1/ask/files", reader, seen, "image/jpeg")).status).toBe(200);
+    const seenAnswer = { kind: "msg", key: asked(CHAT, 5), content: { type: "ask.msg", chat: CHAT, n: 5, at_ms: at_ms + 25_000, role: "assistant", text: "A synthetic answer.", end: "done", seen: { asked: [], answered: [], photos: [seenFile] } } };
+    const sealed = turn(at_ms + 30_000, [shell(CHAT, at_ms + 25_000), question(CHAT, 4, at_ms + 20_000, { photos: [lateFile] }), seenAnswer]);
     expect((await put(sealed)).status).toBe(201);
-    expect(laneHolds(lateFile)).toBe(true);
+    expect([laneHolds(lateFile), laneHolds(seenFile)]).toEqual([true, true]);
 
     answers.erased = await askHome(sock, "erase", ["ai", asked(CHAT, 1), "--apply"]);
     expect(store().has(firstFile)).toBe(false);
     expect(stagedBlobs(root)).toEqual([]);
     expect(requests(root, voiceItem(audio))).toBe(0);
-    expect([laneHolds(lateFile), laneHolds(audio)]).toEqual([false, false]);
+    expect([laneHolds(lateFile), laneHolds(audio), laneHolds(seenFile)]).toEqual([false, false, false]);
     expect(await call("POST", "/v1/ask/words", reader, { audio })).toMatchObject({ status: 409, body: { code: "CHAT_ERASED" } });
 
     const other = turn(at_ms + 60_000, [shell(OTHER, at_ms), question(OTHER, 1, at_ms, { photos: [firstFile] })]);
@@ -993,8 +997,8 @@ describe("an erasure reaches Chat's stage", () => {
     const state = (id: string) => readHome(root, (db) => db.prepare("SELECT state FROM deliveries WHERE id = ?").pluck().get(id) as string | undefined);
     await until("the sealed question's delivery imported", () => state(sealed.id) === "imported");
     await until("the other question imported", () => heads().includes(asked(OTHER, 1)));
-    expect(heads()).not.toContain(asked(CHAT, 4));
-    expect(store().has(lateFile)).toBe(false);
+    expect(heads().filter((key) => key.startsWith(CHAT))).toEqual([]);
+    expect([store().has(lateFile), store().has(seenFile)]).toEqual([false, false]);
     expect(store().has(firstFile)).toBe(true);
     report.erasure = answers;
   });

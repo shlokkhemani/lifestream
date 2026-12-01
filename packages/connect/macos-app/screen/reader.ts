@@ -219,12 +219,20 @@ function observationProblems(body: JsonObject, statuses: string[], packed: boole
   for (const member of ["application", "displayBounds", "displaySelection", "acquisition", "ocrScope", "scaling", "pageStale", "timings"]) {
     if (body[member] !== undefined && !isObject(body[member])) problems.push(`${member} must be an object`);
   }
-  const front = body.frontWindow;
-  if (front !== undefined && !(isObject(front) && ((Object.keys(front).join() === "windowID" && whole(front.windowID)) ||
-    (Object.keys(front).join() === "cause" && typeof front.cause === "string")))) {
-    problems.push("frontWindow must be { windowID } with a whole number or { cause } with a string");
+  if (body.frontWindow !== undefined && !frontWindow(body.frontWindow)) {
+    problems.push("frontWindow must be { windowID } with a whole number, { cause } with a string, or { cause: \"not-listed\", unlisted } stating its windowID and inInventory");
   }
   return problems;
+}
+
+function frontWindow(front: Json): boolean {
+  if (!isObject(front)) return false;
+  const keys = Object.keys(front).sort().join();
+  if (keys === "windowID") return whole(front.windowID);
+  if (keys === "cause") return typeof front.cause === "string";
+  if (keys !== "cause,unlisted" || front.cause !== "not-listed") return false;
+  const unlisted = front.unlisted;
+  return isObject(unlisted) && whole(unlisted.windowID) && typeof unlisted.inInventory === "boolean";
 }
 
 function accessibilityProblems(body: Json, packed: boolean): string[] {

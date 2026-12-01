@@ -1616,19 +1616,23 @@ describe("one copy of a read", () => {
 });
 
 describe("a stuck read", () => {
-  it("takes the door with it: two reads stuck past their bound hold a short read, an exchange or a third long read's answer, say READ_TOO_LONG, or start a second copy of their route", async () => {
+  it("takes the door with it: three reads stuck past their bound hold a short read, an exchange or a fourth long read's answer, say READ_TOO_LONG, or start a second copy of their route", async () => {
     const reach = new Map<string, () => void>();
     const reads = await heldReads({ readBound: (path) => new Promise<void>((resolve) => { reach.set(path, resolve); }) });
     writePrepared(openHomeFolder(reads.at.root), preparedFileOf(preparedDirOf(reads.at.root, machine().dir, "people"), "people"), PEOPLE,
       { rows: new Map([["answer", new Map([["list", { people: [] }]])]]), position: "0:0" });
     reads.stick("first");
+    reads.stick("second");
     reads.stick("connectors");
     const record = await reads.read("first");
+    const records = await reads.read("second", "records");
     const connectors = await reads.ask("/v1/connectors", "the connectors report");
-    await until("both reads stuck in their step", () => reads.started().includes("first") && reads.started().includes("connectors"));
+    await until("all three reads stuck in their step", () =>
+      reads.started().includes("first") && reads.started().includes("second") && reads.started().includes("connectors"));
     reach.get("/v1/record")!();
+    reach.get("/v1/records")!();
     reach.get("/v1/connectors")!();
-    const cut = [await record.answer, await connectors.answer];
+    const cut = [await record.answer, await records.answer, await connectors.answer];
     for (const answer of cut) expect(answer).toMatchObject({ status: 503, retry: "300", body: { code: "NOT_NOW", message: "Lifestream took too long to read this: try again in a few minutes." } });
     expect(reads.ended()).toEqual([]);
     expect(await get(reads.url, "/v1/people", auth(reads.at, "reader"))).toMatchObject({ status: 200, body: { people: [] } });
@@ -1642,14 +1646,15 @@ describe("a stuck read", () => {
     expect(JSON.stringify([...cut, busy, phone])).not.toContain("READ_TOO_LONG");
     await reads.unstick("connectors");
     await until("the connectors report's thread gone", () => reads.ended().some((line) => line.why === "/v1/connectors read past its bound"));
-    const again = await reads.read("second");
+    const again = await reads.read("next");
     expect(await get(reads.url, counts, auth(reads.at, "reader"))).toMatchObject({ status: 200, body: { counts: { note: 4 } } });
-    expect(reads.started()).not.toContain("second");
+    expect(reads.started()).not.toContain("next");
     await reads.unstick("first");
+    await reads.unstick("second");
     await until("the record's thread gone", () => reads.ended().some((line) => line.why === "/v1/record read past its bound"));
-    await until("the record read again", () => reads.started().includes("second"));
-    reads.release("second");
-    expect(await again.answer).toMatchObject({ status: 200, body: { text: { title: "second" } } });
+    await until("the record read again", () => reads.started().includes("next"));
+    reads.release("next");
+    expect(await again.answer).toMatchObject({ status: 200, body: { text: { title: "next" } } });
     expect(reads.logs.join("\n")).not.toContain("READ_TOO_LONG");
     report.read_stuck = { cut, busy, phone: phone.body.needs, ended: reads.ended(), started: reads.started() };
   });

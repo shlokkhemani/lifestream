@@ -102,7 +102,7 @@ async function syntheticHome() {
 
 before(async () => {
   [home, lifestream] = await Promise.all([syntheticHome(), bundledCommand()]);
-  mcp = await listen(createHandler({ door: home.url, machine: home.ask.machine, log: () => undefined }));
+  mcp = await listen(createHandler({ door: home.url, machine: home.ask.machine, log: () => undefined, version: 'v1' }));
 });
 
 after(async () => {

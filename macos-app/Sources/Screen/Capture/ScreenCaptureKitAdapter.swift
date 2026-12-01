@@ -15,6 +15,7 @@ final class ScreenCaptureKitAdapter: CaptureAdapter {
         let plan: SitePlan
         let front: FrontWindowReading
         let owners: WindowOwners
+        let displays: [DisplaySelection.Display]
         let selection: CaptureDisplaySelection
         let pipeline: CapturePipeline
         let ticket: CapturePipeline.Ticket
@@ -118,7 +119,10 @@ final class ScreenCaptureKitAdapter: CaptureAdapter {
             application: application, windows: windows,
             status: ObservationStatus.activityOnly.rawValue, reason: reason.rawValue)
         observation.site = site
-        observation.frontWindow = front.stated(in: windows, application: application.pid)
+        observation.frontWindow = front.stated(in: windows, application: application.pid) {
+            inventory.unlisted($0, owner: application.pid, privacy: privacy, displays: [], captured: nil,
+                               application: lookup)
+        }
         return observation
     }
 
@@ -193,15 +197,16 @@ final class ScreenCaptureKitAdapter: CaptureAdapter {
             browsers.contains($0.processID) && !hidden.contains($0)
         }
         let kept = content.windows.filter { keptIDs.contains($0.windowID) }
+        let displayFacts = content.displays.map { DisplaySelection.Display(id: $0.displayID, bounds: CaptureRect($0.frame)) }
         let selection = DisplaySelection.select(
-            displays: content.displays.map { .init(id: $0.displayID, bounds: CaptureRect($0.frame)) },
+            displays: displayFacts,
             windows: inventory.selection, foregroundPID: application.pid,
             primaryDisplayID: CGMainDisplayID(), allDisplays: configuration.allDisplays)
         let liveDisplays = Set(selection.displayIDs)
         guard !liveDisplays.isEmpty else { throw CapturePipeline.Failure.rejected(.noValidDisplay) }
         recognizer.retain(displays: Set(content.displays.map(\.displayID)))
         let batch = Batch(witness: witness, admission: admission, modes: modes, excluded: excluded, kept: kept,
-            privacy: privacy, plan: plan, front: front, owners: owners,
+            privacy: privacy, plan: plan, front: front, owners: owners, displays: displayFacts,
             selection: selection.provenance, pipeline: pipeline, ticket: ticket)
         let displays = content.displays.filter { liveDisplays.contains($0.displayID) }
         let requests = displays.enumerated().map { index, display in
@@ -302,7 +307,7 @@ final class ScreenCaptureKitAdapter: CaptureAdapter {
         settings.capturesAudio = false
         var scope = Self.frameScope(inventory: inventory, bounds: CaptureRect(display.frame), displayID: display.displayID,
             application: batch.witness.application, privacy: batch.privacy, plan: batch.plan, modes: batch.modes,
-            front: batch.front, selection: batch.selection, at: started,
+            front: batch.front, displays: batch.displays, selection: batch.selection, at: started,
             lookup: WindowOwners(inventory.selection, carrying: batch.owners).application)
         scope.observation.scaling = scaling
         return FrameRequest(filter: filter, configuration: settings, scope: scope)
@@ -310,7 +315,7 @@ final class ScreenCaptureKitAdapter: CaptureAdapter {
 
     static func frameScope(inventory: WindowInventory, bounds: CaptureRect, displayID: UInt32,
         application: CaptureApplication, privacy: WindowPrivacy, plan: SitePlan, modes: RecordingModes,
-        front: FrontWindowReading, selection: CaptureDisplaySelection,
+        front: FrontWindowReading, displays: [DisplaySelection.Display], selection: CaptureDisplaySelection,
         at started: Date, lookup: (Int32) -> CaptureApplication) -> FrameScope {
         let pid = application.pid
         let windows = inventory.visible(in: bounds, privacy: privacy, application: lookup)
@@ -337,7 +342,10 @@ final class ScreenCaptureKitAdapter: CaptureAdapter {
             reason: "foreground-pid-matched-around-image-acquisition; non-atomic-observation")
         observation.displayBounds = bounds
         observation.displaySelection = selection
-        observation.frontWindow = front.stated(in: windows, application: pid)
+        observation.frontWindow = front.stated(in: windows, application: pid) {
+            inventory.unlisted($0, owner: pid, privacy: privacy, displays: displays, captured: displayID,
+                               application: lookup)
+        }
         let targets = accounted && (!browser || pages != nil) ? readable : []
         let walked = observation.frontWindow?.windowID.flatMap { id in targets.contains { $0.windowID == id } ? id : nil }
         return FrameScope(bounds: bounds, observation: observation, targetWindows: targets, pages: pages,

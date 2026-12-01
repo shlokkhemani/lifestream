@@ -1,5 +1,6 @@
 import { isObject, mmssSeconds, type CallAudioPart, type CallTrack, type Json } from "@lifestreamprotocol/core";
-import { THRESHOLDS, type Span } from "./rule.js";
+import type { Span } from "../calls/join.js";
+import { THRESHOLDS } from "./rule.js";
 
 export interface KeptSegment {
   readonly start_s: number;

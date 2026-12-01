@@ -37,6 +37,7 @@ import * as folder_places from "./places/index.js";
 import * as folder_screen from "./screen/index.js";
 import * as folder_social_facebook from "./social/facebook/index.js";
 import * as folder_social_instagram from "./social/instagram/index.js";
+import * as folder_social_threads from "./social/threads/index.js";
 import * as folder_social_x from "./social/x/index.js";
 import * as folder_stations from "./stations/index.js";
 import * as folder_upload from "./upload/index.js";
@@ -83,6 +84,7 @@ export const FOLDERS = [
   { folder: "screen", module: folder_screen },
   { folder: "social/facebook", module: folder_social_facebook },
   { folder: "social/instagram", module: folder_social_instagram },
+  { folder: "social/threads", module: folder_social_threads },
   { folder: "social/x", module: folder_social_x },
   { folder: "stations", module: folder_stations },
   { folder: "upload", module: folder_upload },

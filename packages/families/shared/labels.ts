@@ -2,10 +2,10 @@ import {
   callingCode, canonical, canonicalJid, canonicalPhone, civilDay, digest, GONE, handleFrom, handleId, handleOf, isObject, readPersonRecord,
   type Adapter, type DaySettings, type Handle, type HandleKind, type Json, type LabelsAdapter, type MessageLabel, type MessagesAdapter, type PersonRecord, type SourceRow, type SourceSelector, type Version, type View,
 } from "@lifestreamprotocol/core";
-import type { Family, FamilyInput, Given, Labels, PersonLabel, ProviderLabel, RecordRead, RecordText } from "../family.js";
+import type { ChatLabel, Family, FamilyInput, Given, Labels, PersonLabel, ProviderLabel, RecordRead, RecordText } from "../family.js";
 import { quiet as quietOn, type Span } from "../messages/groups.js";
-import { networksOf, partyHandle, providerUnit, type Networks } from "../messages/networks.js";
-import { chatName, nameId, type NamedBy } from "./cast.js";
+import { networksOf, partnerOf, partyHandle, providerUnit, sameName, type Naming, type Networks } from "../messages/networks.js";
+import { chatName, nameId, partyNamed, type NamedBy } from "./cast.js";
 import { areaOf } from "./geography.js";
 import { cardParts, readCard, readRecord, resolve, type Card, type OwnHandle, type RecordState } from "./people.js";
 import { hiddenAt, nearestPlace, placeOf, placeTable, type Circle, type GoogleName, type Hidden, type Place, type PlaceTable, type Where } from "./places.js";
@@ -54,6 +54,8 @@ const DEVICE_THRESHOLD = 50;
 const PAIRED_CAMERA = "phone/";
 export const CAMERA_UNIT = "camera:";
 export const GROUP_UNIT = "group:";
+const OWNER_UNIT = "owner:";
+const CHAT_UNIT = "chat:";
 export const MONTH_KIND = "month";
 
 export function groupSources(home: string | null): SourceSelector {
@@ -254,6 +256,8 @@ export function buildLabels(input: {
   providers?: readonly (readonly [product: string, labels: ReadonlyMap<string, ProviderLabel>])[];
   networks?: Networks;
   cameras?: readonly [string, CameraLabel][];
+  owners?: readonly (readonly [network: string, names: readonly string[]])[];
+  chats?: readonly (readonly [network: string, shown: ReadonlyMap<string, string>])[];
 }): DayLabels {
   const networks = input.networks ?? networksOf([]);
   const providers = new Map((input.providers ?? []).flatMap(([product, labels]) => [...labels].map(([id, label]) => [providerUnit(networks, product, id), label] as const)));
@@ -269,6 +273,8 @@ export function buildLabels(input: {
     cameras: [...input.cameras ?? []].sort(([left], [right]) => compare(left, right)).map(([id, label]) => [id, copyCamera(label)]),
   };
   const contents = labelContents(table);
+  for (const [network, names] of input.owners ?? []) if (names.length > 0) contents.set(`${OWNER_UNIT}${network}`, { owner: [...names] });
+  for (const [network, shown] of input.chats ?? []) for (const [chat, label] of chatLabels(shown)) contents.set(`${CHAT_UNIT}${network}:${chat}`, label as unknown as Json);
   const read = (unit: string): LabelRow | undefined => (contents.has(unit) ? { content: contents.get(unit)! } : undefined);
   return { version: digest(servedTable(table)), table, contents, ...labelsFrom(read, UTC_DAY) };
 }
@@ -327,7 +333,7 @@ export function labelTable(units: Iterable<LabelRow & { unit: string }>): LabelT
       if (label !== undefined) table.cameras.push([unit.slice(CAMERA_UNIT.length), copyCamera(label)]);
       continue;
     }
-    if (unit.startsWith(GROUP_UNIT)) continue;
+    if (unit.startsWith(GROUP_UNIT) || unit.startsWith(OWNER_UNIT) || unit.startsWith(CHAT_UNIT)) continue;
     const id = content as IdLabels;
     const colon = unit.indexOf(":");
     const [kind, handle] = HANDLE_UNITS.includes(unit.slice(0, colon)) ? [unit.slice(0, colon), unit.slice(colon + 1)] : ["network", unit];
@@ -377,7 +383,76 @@ export function labelsFrom(read: (unit: string) => LabelRow | undefined, day: Da
       const yours = groupUnit(units(`${GROUP_UNIT}${network}:${chat}:${on.slice(0, 7)}`));
       return yours !== undefined && quietOn(yours, on);
     },
+    owner(network) {
+      const content = units(`${OWNER_UNIT}${network}`)?.content;
+      const names = isObject(content) && Array.isArray(content.owner) ? content.owner : [];
+      return names.filter((name): name is string => typeof name === "string");
+    },
+    chat(network, chat) {
+      return units(`${CHAT_UNIT}${network}:${chat}`)?.content as ChatLabel | undefined;
+    },
   };
+}
+
+function chatLabels(shown: ReadonlyMap<string, string>): Map<string, ChatLabel> {
+  const out = new Map<string, ChatLabel>();
+  const of = (chat: string): ChatLabel => {
+    let found = out.get(chat);
+    if (found === undefined) out.set(chat, found = {});
+    return found;
+  };
+  for (const [chat, as] of [...shown].sort(([left], [right]) => compare(left, right))) {
+    if (as === chat) continue;
+    of(chat).shown = as;
+    (of(as).spelled ??= []).push(chat);
+  }
+  return out;
+}
+
+interface StatedShown {
+  chat: string;
+  shown: string;
+  source: string;
+  kind: string;
+  key: string;
+  stated_ms: number;
+}
+
+function foldShown(stated: readonly StatedShown[]): Map<string, string> {
+  const ordered = [...stated].sort((left, right) => right.stated_ms - left.stated_ms || compare(left.source, right.source) || compare(left.kind, right.kind) || compare(left.key, right.key));
+  const out = new Map<string, string>();
+  for (const { chat, shown } of ordered) if (!out.has(chat)) out.set(chat, shown);
+  return out;
+}
+
+function statedShown(view: View, adapter: MessagesAdapter, network: string): Map<string, string> {
+  const stated: StatedShown[] = [];
+  if (adapter.labels !== undefined && adapter.chatShown !== undefined) {
+    for (const source of view.sources({ product: [network] })) {
+      for (const kind of adapter.labels.kinds) {
+        for (const { head, version } of view.records(source.id, kind)) {
+          const said = adapter.chatShown({ source, version });
+          if (said !== null) stated.push({ chat: said[0], shown: said[1], source: source.id, kind, key: head.key, stated_ms: head.stated_ms });
+        }
+      }
+    }
+  }
+  return foldShown(stated);
+}
+
+const shownByView = new WeakMap<View, Map<string, Map<string, string>>>();
+
+function shownIn(view: View, adapter: MessagesAdapter, network: string): Map<string, string> {
+  let cache = shownByView.get(view);
+  if (cache === undefined) shownByView.set(view, cache = new Map());
+  let shown = cache.get(network);
+  if (shown === undefined) cache.set(network, shown = statedShown(view, adapter, network));
+  return shown;
+}
+
+export function spelledIn(view: View, networks: Networks, network: string, chat: string): string {
+  const adapter = networks.of(network);
+  return adapter?.chatShown === undefined ? chat : shownIn(view, adapter, network).get(chat) ?? chat;
 }
 
 export function readLabels(view: View, home: string | null, networks: Networked): DayLabels {
@@ -420,23 +495,29 @@ export function readLabelRecords(view: View, home: string | null, books: Cards =
   }
   const networks = networksOf(networked.messages);
   const providers: [string, Map<string, ProviderLabel>][] = [];
+  const owners: [string, string[]][] = [];
+  const chats: [string, Map<string, string>][] = [];
   for (const { product, adapter } of networked.messages) {
+    if (adapter.chatShown !== undefined) chats.push([product, shownIn(view, adapter, product)]);
     const label = adapter.label;
     const sources = view.sources({ product: [product] }).sort((left, right) => compare(left.id, right.id));
     if (adapter.labels === undefined || label === undefined) continue;
     const said: ProviderRecord[] = [];
     const own = new Set<string>();
+    const owner = new Set<string>();
     for (const source of sources) {
       for (const kind of adapter.labels.kinds) {
         for (const { head, version } of view.records(source.id, kind)) {
           const saying = label({ source, version });
           if (saying === null) continue;
+          if (saying.owner !== undefined) for (const name of everyOwner(view, adapter, source, { source: source.id, kind, key: head.key })) owner.add(name);
           said.push({ source: source.id, kind, key: head.key, stated_ms: head.stated_ms, said: saying });
           const self = adapter.self?.(source.account) ?? null;
           if (self !== null) own.add(self);
         }
       }
     }
+    if (owner.size > 0) owners.push([product, [...owner].sort(compare)]);
     if (said.length === 0) continue;
     const reread = (record: ProviderRecord, version: Version) => label({ source: sources.find((each) => each.id === record.source)!, version });
     providers.push([product, foldProviders(said, own, (record) => began(view, record, reread))]);
@@ -444,8 +525,71 @@ export function readLabelRecords(view: View, home: string | null, books: Cards =
   return {
     people: records, contacts: cards, country: ownCountry(view, networks),
     own: ownHandles(view, networked.own, networks), ...placeTable(view, home),
-    ...(providers.length === 0 ? {} : { providers }), networks,
+    ...(providers.length === 0 ? {} : { providers }), ...(owners.length === 0 ? {} : { owners }), ...(chats.length === 0 ? {} : { chats }), networks,
   };
+}
+
+function everyOwner(view: View, adapter: MessagesAdapter, source: SourceRow, record: { source: string; kind: string; key: string }): string[] {
+  const names: string[] = [];
+  for (const id of new Set(view.history(record).map((statement) => statement.version))) {
+    if (id === GONE) continue;
+    for (const name of adapter.label?.({ source, version: view.version(id) })?.owner ?? []) {
+      const same = sameName(name);
+      if (same !== "") names.push(same);
+    }
+  }
+  return names;
+}
+
+const ownersByView = new WeakMap<View, Map<string, readonly string[]>>();
+const titlesByView = new WeakMap<View, Map<string, Map<string, { name: string; stated_ms: number }>>>();
+
+export function ownerNamesOf(view: View, networks: Networks, network: string): readonly string[] {
+  let cache = ownersByView.get(view);
+  if (cache === undefined) ownersByView.set(view, cache = new Map());
+  const known = cache.get(network);
+  if (known !== undefined) return known;
+  const adapter = networks.of(network);
+  const names = new Set<string>();
+  if (adapter?.labels !== undefined && adapter.label !== undefined) {
+    for (const source of view.sources({ product: [network] })) {
+      for (const kind of adapter.labels.kinds) {
+        for (const { head, version } of view.records(source.id, kind)) {
+          if (adapter.label({ source, version })?.owner === undefined) continue;
+          for (const name of everyOwner(view, adapter, source, { source: source.id, kind, key: head.key })) names.add(name);
+        }
+      }
+    }
+  }
+  const folded = [...names].sort(compare);
+  cache.set(network, folded);
+  return folded;
+}
+
+export function namingIn(view: View, networks: Networks, source: SourceRow, chat: string): Naming {
+  const partner = partnerOf(networks, source.product, chat);
+  return { owner: ownerNamesOf(view, networks, source.product), title: partner === null ? null : sourceTitles(view, networks, source).get(partner.id)?.name ?? null };
+}
+
+function sourceTitles(view: View, networks: Networks, source: SourceRow): Map<string, { name: string; stated_ms: number }> {
+  let cache = titlesByView.get(view);
+  if (cache === undefined) titlesByView.set(view, cache = new Map());
+  const known = cache.get(source.id);
+  if (known !== undefined) return known;
+  const adapter = networks.of(source.product);
+  const titles = new Map<string, { name: string; stated_ms: number }>();
+  if (adapter?.labels !== undefined && adapter.label !== undefined) {
+    for (const kind of adapter.labels.kinds) {
+      for (const { head, version } of view.records(source.id, kind)) {
+        for (const [id, name] of adapter.label({ source, version })?.names ?? []) {
+          const held = titles.get(id);
+          if (held === undefined || head.stated_ms > held.stated_ms) titles.set(id, { name, stated_ms: head.stated_ms });
+        }
+      }
+    }
+  }
+  cache.set(source.id, titles);
+  return titles;
 }
 
 export function ownCountry(view: View, networks: Networks): string | null {
@@ -483,7 +627,7 @@ export type ResolvedName = [id: string, name: string, by: NamedBy, person: strin
 export function resolvedName(id: string, labels: Labels, networks: Networks): ResolvedName {
   const colon = id.indexOf(":");
   const network = colon > 0 && colon < id.length - 1 && networks.of(id.slice(0, colon)) !== undefined ? id.slice(0, colon) : undefined;
-  const { name, by, person } = network === undefined ? nameId(id, labels) : nameId(id.slice(colon + 1), labels, "network", network);
+  const { name, by, person } = network === undefined ? nameId(id, labels) : partyNamed(networks, network, { id: id.slice(colon + 1), kind: "network" }, labels);
   return [id, name, by, person];
 }
 

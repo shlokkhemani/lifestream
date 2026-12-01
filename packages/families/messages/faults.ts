@@ -15,7 +15,9 @@ export function messagesFaults({ adapter, member, record, value }: Stated<Messag
   (Array.isArray(message.parts) ? message.parts : []).forEach((part, index) => {
     if (part.blob !== undefined && (typeof part.blob !== "string" || !BLOB_HASH.test(part.blob))) faults.push(`\`parts[${index}].blob\` ${HASH_RULE}: ${quoted(part.blob)} is none`);
     if ((part.lat === undefined) !== (part.lon === undefined)) faults.push(`\`parts[${index}]\` states \`lat\` and \`lon\` together or neither: it states only \`${part.lat === undefined ? "lon" : "lat"}\``);
+    if (part.ask !== undefined && adapter.asks !== undefined && !adapter.asks.includes(part.ask)) faults.push(`\`parts[${index}].ask\` is one of the adapter's \`asks\`: ${quoted(part.ask)} is none of ${quoted(adapter.asks.join(", "))}`);
   });
+  if (message.from?.kind === "name" && (typeof message.from.id !== "string" || message.from.id.trim() === "")) faults.push(`a \`name\` party's id is the display name the network states: ${quoted(message.from.id)} is none`);
   const key = record?.version.key;
   if (adapter.keyed === "chat" && key !== undefined && typeof message.chat === "string") {
     if (message.chat.includes(":") || !key.startsWith(`${message.chat}:`)) {

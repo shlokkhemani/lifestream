@@ -5,10 +5,12 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openHomeFolder, VECTOR_SEGMENT, type HomeFolder } from "@lifestreamprotocol/core";
 import { keyedFolder } from "@lifestreamprotocol/core/test/keyed";
-import { DIM, ROW_BYTES } from "./screen-scan-wasm.js";
 import {
-  changeVectorModel, compactVectors, createVectorTables, landVectors, nearest, quantize, scopeOf, sweepVectorFiles, textsOf, VECTOR_FILE, vectorFileOf, vectorFiles, VectorScan,
-  type VectorReply,
+  DIM, ROW_BYTES, rowBytesOf, scanLayout, sketchBytesOf, sketchRowBytesOf, sketchScanLayout, sketchScanModuleBytes,
+} from "./screen-scan-wasm.js";
+import {
+  changeVectorModel, compactVectors, createVectorTables, landVectors, nearest, nearestSearch, openVectorPort, packSketch, purgeVectors, quantize, quarterShardOf, ScanError, scopeOf, sketchFileOf, sliceAndNormalize, sweepVectorFiles, textsOf, VECTOR_FILE, vectorFileOf, vectorFiles, VectorScan, yearShardOf,
+  type VectorConfig, type VectorReply,
 } from "./screen-vectors.js";
 
 const MODEL = "embeddinggemma-2-q8-512";
@@ -373,5 +375,308 @@ describe("a keyed home's vectors", () => {
     mkdirSync(join(vectors, "another-model"));
     sweepVectorFiles(db, keyed, vectors);
     expect([existsSync(`${stray}.k1`), existsSync(join(vectors, "another-model")), keyed.names(join(vectors, MODEL))]).toEqual([false, false, ["2026-11.1.q8"]]);
+  });
+});
+
+function vectorOfDim(next: () => number, dim: number): Float32Array {
+  const values = new Float32Array(dim);
+  let sum = 0;
+  for (let at = 0; at < dim; at++) {
+    const v = next() - 0.5;
+    values[at] = v;
+    sum += v * v;
+  }
+  const inv = 1 / Math.sqrt(sum);
+  for (let at = 0; at < dim; at++) values[at] = values[at]! * inv;
+  return values;
+}
+
+function exactHammingScore(a: Uint8Array, b: Uint8Array, dim: number): number {
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    let x = a[i]! ^ b[i]!;
+    while (x !== 0) {
+      diff += x & 1;
+      x >>>= 1;
+    }
+  }
+  return (dim - 2 * diff) / dim;
+}
+
+describe("384d Matryoshka normalization, sketch packing, shard helpers and WASM SIMD .b1 scanner", () => {
+  it("slices and L2-normalizes 384d vectors, handles zero vectors safely, packs little-endian sign bits, and computes yearly/quarterly shards", () => {
+    const next = random(101);
+    const full = vectorOf(next);
+    const sliced = sliceAndNormalize(full, 384);
+    expect(sliced.length).toBe(384);
+    const norm = Math.sqrt(sliced.reduce((sum, v) => sum + v * v, 0));
+    expect(norm).toBeCloseTo(1, 6);
+    const ratio = sliced[0]! / full[0]!;
+    for (let i = 1; i < 384; i++) expect(sliced[i]! / full[i]!).toBeCloseTo(ratio, 5);
+    expect([...sliceAndNormalize(new Float32Array(512), 384)]).toEqual(new Array(384).fill(0));
+    expect(() => sliceAndNormalize(full, 0)).toThrow();
+    expect(() => sliceAndNormalize(full, 600)).toThrow();
+
+    const tiny = Float32Array.from([
+      1, -1, 0, -0.5, 2, -2, 3, -3,
+      -1, 1, -1, 1, -1, 1, -1, 1,
+    ]);
+    expect([...packSketch(tiny)]).toEqual([0b01010101, 0b10101010]);
+    expect(packSketch(sliced).length).toBe(48);
+
+    expect(rowBytesOf(384)).toBe(388);
+    expect(sketchBytesOf(384)).toBe(48);
+    expect(sketchRowBytesOf(384)).toBe(52);
+    expect(scanLayout(128, 384).out).toBe(384 * 4);
+    expect(sketchScanLayout(128, 384).out).toBe(48);
+    expect(() => rowBytesOf(0)).toThrow();
+    expect(() => rowBytesOf(385)).toThrow();
+
+    const boundary = Date.UTC(2026, 11, 31, 20, 0, 0);
+    expect(yearShardOf(boundary)).toBe("2026");
+    expect(yearShardOf(boundary, "Asia/Kolkata")).toBe("2027");
+    expect(quarterShardOf(Date.UTC(2026, 0, 15))).toBe("2026-q1");
+    expect(quarterShardOf(Date.UTC(2026, 3, 1))).toBe("2026-q2");
+    expect(quarterShardOf(Date.UTC(2026, 8, 30))).toBe("2026-q3");
+    expect(quarterShardOf(boundary)).toBe("2026-q4");
+    expect(quarterShardOf(boundary, "Asia/Kolkata")).toBe("2027-q1");
+  });
+
+  it("WASM SIMD .b1 scanner matches exact Hamming signed-match similarity for 384d and non-128-aligned 48d", () => {
+    interface Compiled {
+      Module: new (bytes: Uint8Array) => object;
+      Instance: new (module: object) => { exports: { memory: { buffer: ArrayBuffer }; scan(rows: number, count: number, ask: number, out: number): void } };
+    }
+    const { Module, Instance } = (globalThis as unknown as { WebAssembly: Compiled }).WebAssembly;
+    for (const dim of [384, 48]) {
+      const next = random(dim);
+      const count = 64;
+      const layout = sketchScanLayout(count, dim);
+      const wasm = new Instance(new Module(sketchScanModuleBytes(layout.pages, dim))).exports;
+      const memory = wasm.memory.buffer;
+      const askBuf = new Uint8Array(memory, layout.ask, sketchBytesOf(dim));
+      const outBuf = new Float32Array(memory, layout.out, count);
+      const rowBytes = sketchRowBytesOf(dim);
+      const rowsBuf = Buffer.from(memory, layout.rows, count * rowBytes);
+      const query = vectorOfDim(next, dim);
+      const qSketch = packSketch(query);
+      askBuf.set(qSketch);
+      const sketches: Uint8Array[] = [];
+      for (let i = 0; i < count; i++) {
+        const vec = i === 0 ? query : i === 1 ? query.map((v) => -v) : vectorOfDim(next, dim);
+        const sketch = packSketch(vec);
+        sketches.push(sketch);
+        rowsBuf.writeUInt32LE(i, i * rowBytes);
+        rowsBuf.set(sketch, i * rowBytes + 4);
+      }
+      wasm.scan(layout.rows, count, layout.ask, layout.out);
+      expect(outBuf[0]).toBeCloseTo(1, 6);
+      expect(outBuf[1]).toBeCloseTo(-1, 6);
+      for (let i = 0; i < count; i++) {
+        expect(outBuf[i]).toBeCloseTo(exactHammingScore(sketches[i]!, qSketch, dim), 6);
+      }
+    }
+  });
+});
+
+describe("384d .b1 + .q8 lifecycle, 2-stage recall, maxRows budget and MessageChannel RPC", () => {
+  const MODEL_V2 = "embeddinggemma-2-q8-384";
+  const V2_CONFIG: VectorConfig = {
+    dim: 384,
+    sketch: true,
+    shardOf: (ms) => quarterShardOf(ms),
+    tables: {
+      meta: "v2_meta",
+      files: "v2_vector_file",
+      vectors: "v2_vector",
+      queue: "v2_embed_queue",
+      units: "v2_unit",
+      shardColumn: "shard",
+      unitShardColumn: "vshard",
+      unitRowColumn: "vrow",
+      unitDayColumn: "day",
+      hashColumn: "unit_hash",
+    },
+  };
+
+  function setupV2(atDir: string): { v2Db: Database.Database; v2Vectors: string; queueV2: (hash: string, day: string) => void; forgetV2: (...hashes: string[]) => void } {
+    const v2Db = new Database(join(atDir, "index-v2.db"));
+    const v2Vectors = join(atDir, "v2-vectors");
+    v2Db.exec(`
+      CREATE TABLE v2_meta(name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE v2_unit(id INTEGER PRIMARY KEY, day TEXT NOT NULL, unit_hash TEXT NOT NULL, vshard TEXT, vrow INTEGER);
+      CREATE INDEX v2_unit_hash ON v2_unit(unit_hash);
+      CREATE TABLE v2_embed_queue(unit_hash TEXT PRIMARY KEY, day TEXT NOT NULL) WITHOUT ROWID;
+      INSERT INTO v2_meta VALUES ('generation', 'g1');
+    `);
+    createVectorTables(v2Db, V2_CONFIG);
+    changeVectorModel(v2Db, v2Vectors, MODEL_V2, () => {}, V2_CONFIG);
+    const queueV2 = (hash: string, day: string) => {
+      v2Db.prepare("INSERT INTO v2_unit(day, unit_hash) VALUES (?, ?)").run(day, hash);
+      v2Db.prepare("INSERT OR IGNORE INTO v2_embed_queue(unit_hash, day) VALUES (?, ?)").run(hash, day);
+    };
+    const forgetV2 = (...hashes: string[]) => {
+      for (const hash of hashes) v2Db.prepare("DELETE FROM v2_unit WHERE unit_hash = ?").run(hash);
+      const gone = v2Db.prepare("DELETE FROM v2_vector WHERE NOT EXISTS (SELECT 1 FROM v2_unit u WHERE u.unit_hash = v2_vector.unit_hash) RETURNING model, shard").all() as { model: string; shard: string }[];
+      for (const { model, shard } of gone) v2Db.prepare("UPDATE v2_vector_file SET named = named - 1 WHERE model = ? AND shard = ?").run(model, shard);
+    };
+    return { v2Db, v2Vectors, queueV2, forgetV2 };
+  }
+
+  for (const mode of ["plain", "keyed"] as const) {
+    it(`maintains aligned .b1 + .q8 shards across land, compact, empty-shard purge, and sweep on a ${mode} folder`, async () => {
+      const subDir = mkdtempSync(join(tmpdir(), `screen-vectors-v2-${mode}-`));
+      const f = mode === "keyed" ? keyedFolder(subDir) : openHomeFolder(subDir);
+      const s = new VectorScan(f);
+      const { v2Db, v2Vectors, queueV2, forgetV2 } = setupV2(subDir);
+      try {
+        const next = random(mode === "keyed" ? 202 : 201);
+        const vAsked = { model: MODEL_V2, generation: "g1" };
+        const vecs = {
+          a: sliceAndNormalize(vectorOf(next), 384),
+          b: sliceAndNormalize(vectorOf(next), 384),
+          c: sliceAndNormalize(vectorOf(next), 384),
+          d: sliceAndNormalize(vectorOf(next), 384),
+        };
+        queueV2("a", "2026-10-10");
+        queueV2("b", "2026-10-15");
+        queueV2("c", "2026-10-20");
+        queueV2("d", "2026-11-05");
+        expect(landVectors(v2Db, f, v2Vectors, vAsked, Object.entries(vecs).map(([textHash, vector]) => ({ textHash, vector })), undefined, V2_CONFIG))
+          .toEqual({ landed: 4, dropped: 0 });
+
+        const files = vectorFiles(v2Db, v2Vectors, MODEL_V2, V2_CONFIG);
+        expect(files).toHaveLength(1);
+        expect(files[0]!.month).toBe("2026-q4");
+        expect(files[0]!.sketchPath).toBe(sketchFileOf(v2Vectors, MODEL_V2, "2026-q4"));
+        const q8Bytes = f.file(VECTOR_FILE, files[0]!.path).read()!;
+        const b1Bytes = f.file(VECTOR_FILE, files[0]!.sketchPath!).read()!;
+        expect(q8Bytes.length).toBe(4 * rowBytesOf(384));
+        expect(b1Bytes.length).toBe(4 * sketchRowBytesOf(384));
+        for (let row = 0; row < 4; row++) expect(b1Bytes.readUInt32LE(row * 52)).toBe(row);
+
+        if (mode === "keyed") {
+          expect(f.names(join(v2Vectors, MODEL_V2)).sort()).toEqual(["2026-q4.b1", "2026-q4.q8"]);
+          const diskFiles = readdirSync(subDir, { recursive: true, withFileTypes: true })
+            .filter((each) => each.isFile())
+            .map((each) => join(each.parentPath, each.name));
+          const sketchCanary = b1Bytes.subarray(4, 52);
+          expect(diskFiles.filter((p) => readFileSync(p).includes(sketchCanary))).toEqual([]);
+        }
+
+        forgetV2("a", "b");
+        expect(compactVectors(v2Db, f, v2Vectors, MODEL_V2, undefined, V2_CONFIG)).toEqual(["2026-q4"]);
+        expect(f.names(join(v2Vectors, MODEL_V2)).sort()).toEqual(["2026-q4.1.b1", "2026-q4.1.q8"]);
+        const compactedB1 = f.file(VECTOR_FILE, sketchFileOf(v2Vectors, MODEL_V2, "2026-q4", 1)).read()!;
+        expect(compactedB1.length).toBe(2 * 52);
+        expect([compactedB1.readUInt32LE(0), compactedB1.readUInt32LE(52)]).toEqual([0, 1]);
+        expect((await nearest(v2Db, s, MODEL_V2, scopeOf(v2Db, v2Vectors, MODEL_V2, undefined, V2_CONFIG), vecs.c, 1, V2_CONFIG)).map((each) => each.textHash)).toEqual(["c"]);
+
+        forgetV2("c", "d");
+        expect(purgeVectors(v2Db, f, v2Vectors, MODEL_V2, V2_CONFIG)).toEqual(["2026-q4"]);
+        expect(f.names(join(v2Vectors, MODEL_V2))).toEqual([]);
+        expect(vectorFiles(v2Db, v2Vectors, MODEL_V2, V2_CONFIG)).toEqual([]);
+
+        const strayB1 = sketchFileOf(v2Vectors, MODEL_V2, "2025-q1", 3);
+        const strayQ8 = vectorFileOf(v2Vectors, MODEL_V2, "2025-q1", 3);
+        f.file(VECTOR_FILE, strayB1).append(Buffer.alloc(52));
+        f.file(VECTOR_FILE, strayQ8).append(Buffer.alloc(388));
+        sweepVectorFiles(v2Db, f, v2Vectors, V2_CONFIG);
+        expect(f.names(join(v2Vectors, MODEL_V2))).toEqual([]);
+
+        queueV2("e", "2026-12-01");
+        expect(landVectors(v2Db, f, v2Vectors, vAsked, [{ textHash: "e", vector: vecs.a }], undefined, V2_CONFIG)).toEqual({ landed: 1, dropped: 0 });
+        expect(f.names(join(v2Vectors, MODEL_V2)).sort()).toEqual(["2026-q4.2.b1", "2026-q4.2.q8"]);
+        expect((await nearest(v2Db, s, MODEL_V2, scopeOf(v2Db, v2Vectors, MODEL_V2, undefined, V2_CONFIG), vecs.a, 1, V2_CONFIG)).map((each) => each.textHash)).toEqual(["e"]);
+      } finally {
+        await s.close();
+        v2Db.close();
+        rmSync(subDir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("achieves exact 2-stage .b1 -> .q8 recall against brute-force .q8, enforces minScore, only bitmaps, maxRows budget, and serves MessageChannel RPC", async () => {
+    const subDir = mkdtempSync(join(tmpdir(), "screen-vectors-2stage-"));
+    const f = openHomeFolder(subDir);
+    const s = new VectorScan(f);
+    const yearlyConfig: VectorConfig = { ...V2_CONFIG, shardOf: (ms) => yearShardOf(ms) };
+    const { v2Db, v2Vectors, queueV2 } = setupV2(subDir);
+    try {
+      const next = random(303);
+      const ask = sliceAndNormalize(vectorOf(next), 384);
+      const total = 3_000;
+      const days = ["2024-06-15", "2025-07-20", "2026-11-10"];
+      const items: { hash: string; day: string; vector: Float32Array }[] = [];
+      for (let i = 0; i < total; i++) {
+        const vector = i % 300 === 17
+          ? sliceAndNormalize(ask.map((v) => v + (next() - 0.5) * 0.04 * (Math.floor(i / 300) + 1)), 384)
+          : sliceAndNormalize(vectorOf(next), 384);
+        items.push({ hash: `u${i}`, day: days[i % 3]!, vector });
+      }
+      v2Db.transaction(() => {
+        for (const item of items) queueV2(item.hash, item.day);
+      })();
+      const vAsked = { model: MODEL_V2, generation: "g1" };
+      for (let i = 0; i < items.length; i += 250) {
+        landVectors(v2Db, f, v2Vectors, vAsked, items.slice(i, i + 250).map((each) => ({ textHash: each.hash, vector: each.vector })), undefined, yearlyConfig);
+      }
+
+      const allScope = scopeOf(v2Db, v2Vectors, MODEL_V2, undefined, yearlyConfig);
+      expect(allScope.files.map((each) => each.month)).toEqual(["2024", "2025", "2026"]);
+      expect(() => landVectors(v2Db, f, v2Vectors, vAsked, [{ textHash: "bad", vector: new Float32Array(512) }], undefined, yearlyConfig)).toThrow(RangeError);
+
+      const brute = await s.search(allScope.files, ask, 10, { sketch: false });
+      const twoStage = await s.search(allScope.files, ask, 10, { sketch: true, stage1K: 1_000 });
+      expect(twoStage.capped).toBe(false);
+      expect(twoStage.oldestShard).toBe("2024");
+      expect(twoStage.scannedRows).toBe(total);
+      expect(twoStage.hits.map((h) => `${h.month}:${h.row}`)).toEqual(brute.hits.map((h) => `${h.month}:${h.row}`));
+      twoStage.hits.forEach((hit, at) => expect(hit.score).toBeCloseTo(brute.hits[at]!.score, 5));
+
+      const floor = brute.hits[4]!.score - 1e-4;
+      const floored = await s.search(allScope.files, ask, 10, { sketch: true, minScore: floor });
+      expect(floored.hits.length).toBeGreaterThanOrEqual(5);
+      expect(floored.hits.length).toBeLessThan(10);
+      expect(floored.hits.every((h) => h.score >= floor)).toBe(true);
+
+      const only2026 = scopeOf(v2Db, v2Vectors, MODEL_V2, { from: "2026-01-01", to: "2026-12-31" }, yearlyConfig);
+      expect(only2026.only).toBeDefined();
+      const scopedTwoStage = await s.search(only2026.files, ask, 5, { sketch: true, only: only2026.only! });
+      expect(scopedTwoStage.hits.every((h) => h.month === "2026")).toBe(true);
+      expect(scopedTwoStage.scannedRows).toBe(1_000);
+      expect(scopedTwoStage.capped).toBe(false);
+
+      const capped = await nearestSearch(v2Db, s, MODEL_V2, allScope, ask, 10, yearlyConfig, { maxRows: 1_250 });
+      expect(capped.capped).toBe(true);
+      expect(capped.scannedRows).toBe(1_250);
+      expect(capped.oldestShard).toBe("2025");
+      expect(capped.hits.every((h) => h.month === "2026" || (h.month === "2025" && h.row >= 750))).toBe(true);
+
+      const cappedOnly = await s.search(only2026.files, ask, 5, { sketch: true, only: only2026.only!, maxRows: 120 });
+      expect(cappedOnly.capped).toBe(true);
+      expect(cappedOnly.scannedRows).toBe(120);
+      expect(cappedOnly.oldestShard).toBe("2026");
+      expect(cappedOnly.hits.every((h) => h.row >= 880)).toBe(true);
+
+      const client = openVectorPort(s.port());
+      try {
+        const [rpcTwoStage, rpcBrute] = await Promise.all([
+          client.search(allScope.files, ask, 10, { sketch: true, stage1K: 1_000 }),
+          client.scan(allScope.files, ask, 10),
+        ]);
+        expect(rpcTwoStage.hits).toEqual(twoStage.hits);
+        expect(rpcBrute).toEqual(brute.hits);
+
+        const missing = [{ month: "2099", file: 0, path: vectorFileOf(v2Vectors, MODEL_V2, "2099"), sketchPath: sketchFileOf(v2Vectors, MODEL_V2, "2099"), rows: 10, dead: 0 }];
+        await expect(client.search(missing, ask, 5, { sketch: true })).rejects.toSatisfy((error: unknown) => error instanceof ScanError && error.moved);
+      } finally {
+        client.close();
+      }
+    } finally {
+      await s.close();
+      v2Db.close();
+      rmSync(subDir, { recursive: true, force: true });
+    }
   });
 });

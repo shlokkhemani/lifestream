@@ -2,7 +2,7 @@
 /** The versions of the connector contract this home serves. */
 export const CONTRACTS: readonly number[] = [3];
 
-export type { Check, Client, Connector, Field, GuideStep, ImportProductOf, KindExport, MacStore, OwnExport, Probe, SignIn, SqliteStore, Test, ValueRule, Work } from "./declaration.js";
+export type { Check, Client, Connector, Field, GuideStep, ImportProductOf, KindExport, MacStore, OwnExport, Probe, SignIn, SqliteStore, Test, ValueRule, Work, WrongDownload } from "./declaration.js";
 export type { Acquirer, Fetched, FetchedFile, FetchedNew, FetchedPage, ImportStated, Lent, Memory, OpenPage, Reader, ReaderView, Secrets, SignedIn, SignInChecked, SignInGiven, ViewHead, ViewVersion } from "./seams.js";
 export type { AcquirerSettings, Dependencies, ImapClient, ImapConnection, ImapMailbox, ImapMessage, ImapQuery, ImapSizeQuery } from "./shared/dependencies.js";
 export type { Recipe } from "./shared/recipe.js";
@@ -12,7 +12,7 @@ export type {
   InstrumentWorkout, LabelsAdapter, Line, LineAdapter, ListeningAdapter, MailAdapter, MailItem, Meeting, MessageFact, MessageImages, MessageLabel,
   MessagePart, MessageParty, MessagesAdapter, MoneyAdapter, Months, Motion, Note, NotesAdapter, PartyKind, PhoneAdapter, PhotoFile, PhotoHead, PhotoPosition,
   PhotoResource, PhotosAdapter, PhotoView, PhysioDay, Play, PlayEntry, PlayHeard, PlayItem, Recording, Recovery, RecoveryFacts, Reminder, Report,
-  Sample, ScreenAdapter, Sleep, SleepFacts, SourceRecords, Stage, Strain, Trial, Txn, Usage, Vigilance, Visit, VoiceAdapter, WebAdapter, WebItem,
+  Sample, ScreenAdapter, Sleep, SleepFacts, SocialAct, SocialAdapter, SocialItem, SocialPicture, SocialTarget, SourceRecords, Stage, Strain, Trial, Txn, Usage, Vigilance, Visit, VoiceAdapter, WebAdapter, WebItem,
   WebVisit, Witness, Workout,
 } from "@lifestreamprotocol/core";
 

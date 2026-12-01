@@ -7,7 +7,8 @@ import { mmssSeconds, piecesText, type Ask, type BlobReader, type ExtractRow, ty
 import { callAudioView, type CallAudioTurn } from "../packages/families/callaudio/view.js";
 import { CALL_PROMPTS, CALL_TRANSCRIPT, callaudioFamily, callContent, type CallContent, type CallPart } from "../packages/families/callaudio/family.js";
 import { holderName } from "../packages/families/callaudio/lines.js";
-import { callRule, holderOf, joins, stretchesOf, THRESHOLDS, unitOf, type Stretch } from "../packages/families/callaudio/rule.js";
+import { joins } from "../packages/families/calls/join.js";
+import { callRule, holderOf, stretchesOf, THRESHOLDS, unitOf, type Stretch } from "../packages/families/callaudio/rule.js";
 import { readTranscript, turnsOf, type EchoRule, type Heard, type KeptSegment } from "../packages/families/callaudio/turns.js";
 import type { Labels } from "../packages/families/family.js";
 import { readLive, type Live } from "../packages/families/callaudio/test/live.js";

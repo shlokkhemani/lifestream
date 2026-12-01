@@ -570,7 +570,8 @@ describe("the connectors", () => {
       "spotify.kind: two declarations share it",
     ]);
     expect(importConformance(kinds, { icons: ICONS })).toEqual([]);
-    expect(kinds.map((kind) => kind.id)).toEqual(["google-takeout", "iphone-backup", "chatgpt", "claude", "google-timeline", "spotify"]);
+    expect(kinds.map((kind) => kind.id)).toEqual(["google-takeout", "iphone-backup", "chatgpt", "claude", "facebook", "google-timeline", "instagram", "spotify", "threads", "x"]);
+    expect(imports.offeredKinds(declarations(), providers().flatMap((provider) => provider.readers)).map((kind) => kind.id)).toEqual(["google-takeout", "iphone-backup", "chatgpt", "claude", "google-timeline", "instagram", "spotify", "threads", "x"]);
     expect(declarations().filter((connector) => imports.importOf(connector) !== null).map((connector) => [connector.id, imports.importOf(connector)!.kind]).sort()).toEqual([
       ["apple-calls", "iphone-backup"], ["apple-contacts", "google-takeout"], ["gmail", "google-takeout"], ["google", "google-takeout"], ["google-calendar", "google-takeout"],
       ["google-photos", "google-takeout"], ["imessage", "iphone-backup"], ["whatsapp", "iphone-backup"],
@@ -603,6 +604,27 @@ describe("the connectors", () => {
       }
     }
     expect([...stated]).toEqual([]);
+  });
+
+  it("reads a posted picture as reached when a day prints its photo, and as nothing when its file never arrived", async () => {
+    const work = makeRootOnce(roots);
+    const { settings } = effectiveOf({ "day.zone": "UTC", unit: MAC }, "the conformance test");
+    const entry = FOLDERS.find((each) => each.folder === "social/x")!.module as unknown as Entry;
+    const folder = { ...entry, connectors: entry.connectors.map(withRoadDefaults) };
+    const PICTURE = "1800000000000000001-AbCdEfGhIjKlMnO.jpg";
+    const { MEDIA_FILES, xFixture } = (await import(new URL("../connect/social/x/test/fixtures.ts", import.meta.url).href)) as { MEDIA_FILES: { photo: string }; xFixture: Fixture };
+    const offered = await fixtureDay({ work, settings, fixtures: { "x-archive": xFixture }, folder });
+    expect(offered.faults).toEqual([]);
+    expect(offered.lines.filter((line) => line.startsWith(`search img ${PICTURE}:`) || line.startsWith(`search img-file ${PICTURE}:`)))
+      .toEqual([`search img ${PICTURE}: Image (its day line's words)`, `search img-file ${PICTURE}: Image (its day line's words)`]);
+    const unfiled: Fixture = (dir) => {
+      const delivered = xFixture(dir);
+      rmSync(join(dir, MEDIA_FILES.photo));
+      const { [MEDIA_FILES.photo]: _lost, ...files } = delivered.files;
+      return { ...delivered, files };
+    };
+    const lost = await fixtureDay({ work, settings, fixtures: { "x-archive": unfiled }, folder });
+    expect(lost.faults).toEqual([`adapters.x.photos: reads 1 img record as nothing (${PICTURE}): no day prints it and no search finds it (one its adapter leaves out on purpose, test/fixture.ts names in \`export const skipped = ["<kind> <key>"]\`)`]);
   });
 
   it("lets a template break a rule the release keeps (packages/connect/templates)", async () => {

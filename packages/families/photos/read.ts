@@ -380,7 +380,7 @@ export function snapshotOf(key: string): string | null {
 
 export function photoRecords(view: View, routes: PhotoRoutes, sha256: string): RecordRef[] {
   const records = new Map<string, RecordRef>();
-  const add = (record: RecordRef) => records.set(`${record.source}\0${record.key}`, { source: record.source, kind: record.kind, key: record.key });
+  const add = (record: RecordRef) => records.set(`${record.source}\0${record.kind}\0${record.key}`, { source: record.source, kind: record.kind, key: record.key });
   for (const version of view.naming(`sha256:${sha256}`)) {
     if (!PHOTO_KINDS.includes(version.kind)) continue;
     for (const route of routesOf(view, routes).values()) {
@@ -390,7 +390,7 @@ export function photoRecords(view: View, routes: PhotoRoutes, sha256: string): R
       if (route.library) for (const kind of PHOTO_KINDS) view.keyedUnder(route.id, kind, `${version.key.split(":")[0]}:`).forEach(add);
     }
   }
-  return [...records.values()].sort((left, right) => compare(left.source, right.source) || compare(left.key, right.key));
+  return [...records.values()].sort((left, right) => compare(left.source, right.source) || compare(left.key, right.key) || compare(left.kind, right.kind));
 }
 
 const labelers = new WeakMap<View, { cameras?: string[]; faces?: string[] }>();

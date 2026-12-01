@@ -1,5 +1,5 @@
 // @ts-check
-import { HANDLE } from '../hiding.mjs';
+import { HANDLE } from '../pieces.mjs';
 import { linksIn, unnoticed } from '../shape.mjs';
 
 
@@ -12,6 +12,8 @@ const words = value => (typeof value === 'string' && value.trim() !== '' ? value
 export function openHandles(seed = {}) {
   /** @type {Map<string, string>} */
   const named = new Map();
+  /** @type {Map<string, import('./conversations.mjs').Cited>} */
+  const seeded = new Map();
   /** @type {Set<string>} */
   const links = new Set();
 
@@ -25,6 +27,9 @@ export function openHandles(seed = {}) {
   };
 
   for (const [handle, cited] of Object.entries(seed)) {
+    if (isHandle(handle) && typeof cited?.ref === 'string' && cited.ref !== '' && cited.ref !== handle && !HANDLE.test(cited.ref)) {
+      seeded.set(handle, cited);
+    }
     note(handle, 'title' in cited ? cited.title : 'name' in cited ? cited.name : 'asked' in cited ? cited.asked : undefined);
   }
 
@@ -36,12 +41,15 @@ export function openHandles(seed = {}) {
     ran(ran) {
       for (const { handle, title } of ran.cited) note(handle, title);
       for (const link of ran.links) links.add(link);
+      const raw = unnoticed(ran.text);
       /** @type {unknown} */
       let parsed;
-      try {
-        parsed = JSON.parse(unnoticed(ran.text));
-      } catch {
-        parsed = undefined;
+      if (raw.startsWith('{')) {
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          parsed = undefined;
+        }
       }
       const given = [...new Set([...givenIn(parsed), ...ran.cited.map(cited => cited.handle).filter(isHandle)])];
       for (const handle of given) note(handle);
@@ -49,12 +57,21 @@ export function openHandles(seed = {}) {
     },
     /** @param {string} handle */
     name: handle => named.get(handle) || undefined,
+    /** @param {string} handle */
+    has: handle => named.has(handle),
+    /** @param {string} handle */
+    seeded: handle => seeded.get(handle),
     /**
      * @param {number} from
      * @param {number} to
+     * @param {string} [prefix]
      */
-    within: (from, to) => [...named.keys()].map(handle => Number(handle.slice(1))).filter(n => n >= from && n <= to)
-      .sort((left, right) => left - right).map(n => `r${n}`),
+    within: (from, to, prefix = 'r') => [...named.keys()]
+      .filter(handle => handle.startsWith(prefix))
+      .map(handle => Number(handle.slice(prefix.length)))
+      .filter(n => Number.isFinite(n) && n >= from && n <= to)
+      .sort((left, right) => left - right)
+      .map(n => `${prefix}${n}`),
     /** @param {string} text */
     heard: text => { for (const link of linksIn(text)) links.add(link); },
     /** @param {string} url */

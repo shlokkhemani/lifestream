@@ -235,6 +235,24 @@ final class StagedUploadWorkerTests: XCTestCase {
         try await until("all ready") { hexes.allSatisfy { worker.isReady(source: Self.source, sha256: $0) } }
         XCTAssertEqual(link.mostInFlight, 2)
     }
+
+    func testQueuedItemsAreVerifiedInABatchedHoldingCall() async throws {
+        let link = FakeStaging()
+        let (worker, _) = worker(link, uploads: 2)
+        await worker.stop()
+        var hexes: [String] = []
+        for letter in ["a", "b", "c", "d"] as [Character] {
+            let (hex, url) = try file(letter)
+            hexes.append(hex)
+            if letter == "a" || letter == "c" { link.holds("sha256:" + hex) }
+            await worker.add(source: Self.source, sha256: hex, url: url, bytes: 300 * 1024, kept: false, kind: .new)
+        }
+        await worker.start()
+        try await until("all ready") { hexes.allSatisfy { worker.isReady(source: Self.source, sha256: $0) } }
+        XCTAssertEqual(link.stages.count, 2)
+        XCTAssertEqual(link.holdingCalls.count, 1)
+        XCTAssertEqual(link.holdingCalls.first, Set(hexes.map { "sha256:" + $0 }))
+    }
 }
 
 final class FakeStaging: StagingLink, @unchecked Sendable {
@@ -252,6 +270,7 @@ final class FakeStaging: StagingLink, @unchecked Sendable {
     private var parts: [String: Int64] = [:]
     private var failures: [String: [LinkFailure]] = [:]
     private var made: [Stage] = []
+    private var holdings: [Set<String>] = []
     private var flying = 0
     private var most = 0
     private var gate = false
@@ -267,6 +286,7 @@ final class FakeStaging: StagingLink, @unchecked Sendable {
         set { lock.withLock { gate = newValue } }
     }
     var stages: [Stage] { lock.withLock { made } }
+    var holdingCalls: [Set<String>] { lock.withLock { holdings } }
     var inFlight: Int { lock.withLock { waiting.count } }
     var mostInFlight: Int { lock.withLock { most } }
 
@@ -287,7 +307,10 @@ final class FakeStaging: StagingLink, @unchecked Sendable {
     }
 
     func holding(_ blobs: Set<String>) async throws -> HomeLink.Holding {
-        lock.withLock { HomeLink.Holding(held: blobs.intersection(held), partly: parts.filter { blobs.contains($0.key) }) }
+        lock.withLock {
+            holdings.append(blobs)
+            return HomeLink.Holding(held: blobs.intersection(held), partly: parts.filter { blobs.contains($0.key) })
+        }
     }
 
     func stage(file: HomeLink.File, source: String, from offset: Int64, kind: WriteKind, pressed: Bool,

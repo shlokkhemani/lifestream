@@ -501,9 +501,11 @@ struct Drawn {
     static let keyed: UInt32 = 0xF0000
     private static let unresolved = "\u{200B}"
 
-    private static var cited: Regex<(Substring, Substring)> { /\[(r\d+(?:\s*,\s*r\d+)*)\]/ }
+    private static var cited: Regex<(Substring, Substring)> {
+        /\[((?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*)\]/
+    }
     private static var codeOrCited: Regex<(Substring, Substring?, Substring?, Substring?)> {
-        /(`+)[\s\S]*?\1|\]\([^)\s]*\)|([ \t]*)((?:\[r\d+(?:\s*,\s*r\d+)*\][ \t]*)*\[r\d+(?:\s*,\s*r\d+)*\])/
+        /(`+)[\s\S]*?\1|\]\([^)\s]*\)|([ \t]*)((?:\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\][ \t]*)*\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\])/
     }
     private static var target: Regex<Substring> { /\]\([^)\n]*\)/ }
     private static var autolink: Regex<Substring> {
@@ -518,7 +520,9 @@ struct Drawn {
     static func group(of link: String) -> Int? {
         link.split(separator: ";").dropFirst().first.flatMap { Int($0) }
     }
-    private static var unfinished: Regex<Substring> { /\[(?:r\d*(?:\s*,\s*(?:r\d*)?)*)?$/ }
+    private static var unfinished: Regex<Substring> {
+        /\[(?:(?:p0|g0|[pcliwg][1-9]\d*|r\d+)\s*,\s*)*(?:p0|g0|[pcliwg](?:[1-9]\d*)?|r\d*)?$/
+    }
 
     static func copied(_ markdown: String) -> String {
         citations(in: withoutSources(markdown)) { _, _, _ in "" }.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -536,7 +540,7 @@ struct Drawn {
             return String(line.replacing(codeOrCited) { match in
                 guard let list = match.output.3 else { return String(match.output.0) }
                 var handles: [String] = []
-                for handle in list.matches(of: /r\d+/).map({ String($0.output) }) where !handles.contains(handle) { handles.append(handle) }
+                for handle in list.matches(of: /(?:p0|g0|[pcliwg][1-9]\d*|r\d+)/).map({ String($0.output) }) where !handles.contains(handle) { handles.append(handle) }
                 return put(match.output.2 ?? "", handles, list)
             })
         }.joined(separator: "\n")

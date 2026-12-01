@@ -17,6 +17,7 @@ const LITERAL = new Set([
   "/v1/search/state", "/v1/search/kinds",
   "/v1/runners", "/v1/runners/exchange", "/v1/runners/calls",
   "/v1/stations", "/v1/stations/exchange", "/v1/errands", "/v1/sites",
+  "/v2/resolve", "/v2/search", "/v2/count", "/v2/read", "/v2/catalog",
 ]);
 
 type Shows = (segment: string) => string;

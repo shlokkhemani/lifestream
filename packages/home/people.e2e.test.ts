@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 import { contactPersonId, contactId } from "@lifestreamprotocol/families";
 import { serveDoor, type Door } from "./door.js";
+import { readEntitiesById, readPersonThreads, readSelfEntity, searchEntityDir } from "./directory.js";
 import { readNameTable } from "./people.js";
 import { personRef } from "./refs.js";
 import { startHome, type Home } from "./home.js";
@@ -1030,6 +1031,33 @@ describe("You through the door", () => {
       expect(table.owner).toEqual({ who: "person:sam-example", shown: "Sam" });
       expect(table.people.find((each) => each.who === "person:sam-example")).toMatchObject({ names: ["Sam Example", "Sam", "Sammy"] });
       expect(table.people.find((each) => each.who === "person:riley")).toMatchObject({ names: ["Riley Example", "Big Riley", "Riley", "Bear"] });
+
+      const directory = readPrepared(openHomeFolder(dirname(file)), file, PEOPLE_FILE.format, (read) => ({
+        self: readSelfEntity(read.db),
+        meSearch: searchEntityDir(read.db, "me"),
+        rileySearch: searchEntityDir(read.db, "Riley"),
+        aliasSearch: searchEntityDir(read.db, "Bear"),
+        phoneSearch: searchEntityDir(read.db, "+1 (555) 000-0021"),
+        emailSearch: searchEntityDir(read.db, "riley@work.example"),
+        rileyThreads: readPersonThreads(read.db, "person:riley", { kind: "messages" }),
+        byId: readEntitiesById(read.db, ["person:sam-example", "person:riley"]),
+      }))!.value;
+      expect(directory.self).toMatchObject({ entity_id: "person:sam-example", type: "person", is_self: true, name: "Sam" });
+      expect(directory.meSearch.map((hit) => hit.entity.entity_id)).toEqual(["person:sam-example"]);
+      expect(directory.rileySearch.map((hit) => hit.entity.entity_id)).toEqual(["person:riley", "person:phone:+15550000022"]);
+      expect(directory.rileySearch[0]!.entity).toMatchObject({
+        entity_id: "person:riley",
+        type: "person",
+        is_self: false,
+        name: "Riley",
+        subtitle: "Synthetic Works",
+      });
+      expect(directory.rileySearch[0]!.entity.reach.messages?.[0]).toBe(4);
+      expect(directory.aliasSearch.map((hit) => hit.entity.entity_id)).toEqual(["person:riley"]);
+      expect(directory.phoneSearch.map((hit) => hit.entity.entity_id)).toEqual(["person:riley"]);
+      expect(directory.emailSearch.map((hit) => hit.entity.entity_id)).toEqual(["person:riley"]);
+      expect(directory.rileyThreads.map((t) => t.source_slug).sort()).toEqual(["imessage", "whatsapp"]);
+      expect([...directory.byId.keys()].sort()).toEqual(["person:riley", "person:sam-example"]);
 
       const served = { you, me, person: riley };
       mkdirSync(join(REPO, "packages", "home", ".build", "e2e"), { recursive: true });

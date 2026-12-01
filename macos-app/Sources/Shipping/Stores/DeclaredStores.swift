@@ -34,12 +34,20 @@ public final class DeclaredStores: @unchecked Sendable {
         public var road: StoreFiles { StoreFiles(home: home, lifestream: lifestream()) }
     }
 
+    private struct Computed {
+        let lifestream: [String]
+        let overallDigest: String?
+        let digests: [String: String]
+        let faults: [String: [String]]
+    }
+
     public let mac: Mac
     public let consent: StoreConsent
     private let file: URL
     private let files: DeviceFiles
     private let lock = NSLock()
     private var kept: [String: HomeLink.DeclaredStore]?
+    private var computed: Computed?
     private var refusedAtUse: [String: String] = [:]
 
     public init(file: URL, consent: StoreConsent, mac: Mac) {
@@ -65,23 +73,50 @@ public final class DeclaredStores: @unchecked Sendable {
         let data = try encoder.encode(declarations)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try ShippingState.replace(file, with: data, files: files)
-        lock.withLock { kept = declarations }
+        lock.withLock {
+            kept = declarations
+            computed = nil
+        }
+    }
+
+    private func cached() -> (held: [String: HomeLink.DeclaredStore]?, computed: Computed) {
+        let own = lifestream
+        return lock.withLock {
+            if let computed, computed.lifestream == own { return (kept, computed) }
+            let held = kept
+            let entries = held ?? [:]
+            let next = Computed(
+                lifestream: own,
+                overallDigest: held.map { StoreDigest.of($0) },
+                digests: entries.mapValues(\.digest),
+                faults: entries.mapValues { StoreFiles.faults(of: $0.store, lifestream: own) }
+            )
+            computed = next
+            return (held, next)
+        }
     }
 
     public func stated() -> HomeLink.StoresStated {
-        let held = lock.withLock { kept }
-        return HomeLink.StoresStated(digest: held.map { StoreDigest.of($0) },
-                                     states: (held ?? [:]).mapValues(state))
+        let (held, info) = cached()
+        let states = (held ?? [:]).reduce(into: [String: HomeLink.StoreState]()) { out, pair in
+            out[pair.key] = state(digest: info.digests[pair.key]!, faults: info.faults[pair.key] ?? [])
+        }
+        return HomeLink.StoresStated(digest: info.overallDigest, states: states)
     }
 
 
     public func state(of connector: String) -> HomeLink.StoreState? {
-        declarations[connector].map(state)
+        let (held, info) = cached()
+        guard held?[connector] != nil, let digest = info.digests[connector] else { return nil }
+        return state(digest: digest, faults: info.faults[connector] ?? [])
     }
 
     private func state(_ declaration: HomeLink.DeclaredStore) -> HomeLink.StoreState {
-        let digest = declaration.digest
-        if !StoreFiles.faults(of: declaration.store, lifestream: lifestream).isEmpty || lock.withLock({ refusedAtUse[digest] }) != nil {
+        state(digest: declaration.digest, faults: StoreFiles.faults(of: declaration.store, lifestream: lifestream))
+    }
+
+    private func state(digest: String, faults: [String]) -> HomeLink.StoreState {
+        if !faults.isEmpty || lock.withLock({ refusedAtUse[digest] }) != nil {
             return .unsafe
         }
         switch consent.answer(digest) {
@@ -92,9 +127,9 @@ public final class DeclaredStores: @unchecked Sendable {
     }
 
     public func faults(of connector: String) -> [String] {
-        guard let declaration = declarations[connector] else { return [] }
-        return StoreFiles.faults(of: declaration.store, lifestream: lifestream)
-            + (lock.withLock { refusedAtUse[declaration.digest] }.map { [$0] } ?? [])
+        let (held, info) = cached()
+        guard held?[connector] != nil, let digest = info.digests[connector] else { return [] }
+        return (info.faults[connector] ?? []) + (lock.withLock { refusedAtUse[digest] }.map { [$0] } ?? [])
     }
 
     private var lifestream: [String] {

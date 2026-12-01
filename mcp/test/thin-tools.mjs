@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { inputSchemaOf, shapeOf } from '../lib/params.mjs';
-import { ASK_TOOLS, INSTRUCTIONS, SKILL_FILE, TOOLS, serverOf, unfit } from '../lib/tools.mjs';
+import { ASK_TOOLS, INSTRUCTIONS, SKILL_FILE, TOOLS, V1_INSTRUCTIONS, V1_SKILL, serverOf, unfit } from '../lib/tools.mjs';
 import { count } from '../lib/tools/count.mjs';
 import { PAGE_CHARS, PAGE_MOST, modelChars, read, readTool } from '../lib/tools/read.mjs';
 import { search, withoutPending } from '../lib/tools/search.mjs';
@@ -322,12 +322,15 @@ test('7: the descriptions are the search spec\'s, character for character; the t
   assert.equal(sha(readTool({ links: true }).description), '054eefd9ba413fec32070f4ff70f7e302610896c90899ce5c8ec3b03fdffc260');
   assert.deepEqual(TOOLS.map(tool => tool.name), ['search_people', 'search', 'count', 'read', 'feedback', 'access']);
   assert.deepEqual(ASK_TOOLS.map(tool => tool.name), ['search_people', 'search', 'count', 'read', 'feedback']);
-  for (const [what, text] of [['the skill', SKILL_FILE], ['the instructions', INSTRUCTIONS], ...ASK_TOOLS.map(tool => [tool.name, tool.description])]) {
+  for (const [what, text] of [['the skill', SKILL_FILE], ['the instructions', INSTRUCTIONS], ['the v1 skill', V1_SKILL], ['the v1 instructions', V1_INSTRUCTIONS], ...ASK_TOOLS.map(tool => [tool.name, tool.description])]) {
     assert.doesNotMatch(text, /`who`|\bwho,|\bstats\b/u, what);
   }
-  assert.match(SKILL_FILE, /`search_people` names/u);
-  assert.match(SKILL_FILE, /`count` counts and adds up/u);
-  assert.match(INSTRUCTIONS, /Call `count` with no `of` first: it is the map/u);
+  assert.match(V1_SKILL, /`search_people` names/u);
+  assert.match(V1_SKILL, /`count` counts and adds up/u);
+  assert.match(V1_INSTRUCTIONS, /Call `count` with no `of` first: it is the map/u);
+  assert.match(SKILL_FILE, /name: lifestream-retrieval/u);
+  assert.match(SKILL_FILE, /## Retrieval Method/u);
+  assert.match(INSTRUCTIONS, /## Retrieval Method/u);
 });
 
 /** @param {Record<string, unknown>} args @param {any[]} counts */
@@ -512,7 +515,7 @@ test('11: each route tool takes its route\'s parameters as the params file state
   assert.deepEqual(ROUTED.map(([tool]) => sha(JSON.stringify(schemaOf(tool.inputSchema)))), SCHEMA_PINS);
 
   const [near, far] = InMemoryTransport.createLinkedPair();
-  const server = serverOf(/** @type {any} */ ({ door: { json: async () => ({ text: 'Your access to this Lifestream:\n1. Everything · all time' }) } }), () => undefined);
+  const server = serverOf(/** @type {any} */ ({ door: { pass: 'p', json: async () => ({ text: 'Your access to this Lifestream:\n1. Everything · all time' }) } }), () => undefined, { version: 'v1' });
   await server.connect(far);
   const client = new Client({ name: 'synthetic-agent', version: '1.0.0' });
   await client.connect(near);

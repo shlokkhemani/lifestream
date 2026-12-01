@@ -1,0 +1,15 @@
+Day 2026-09-01 (Tuesday) in America/New_York, 04:00 to 2026-09-02 04:00 (24 h)
+4 atoms: photos 1, social 3
+
+13:05 Photo
+13:05–15:00 Threads (2)
+  13:05 Posted: "Long day, good day" (photo)
+  15:00 Posted: "Agreed, @person.b"
+
+No time stated
+Threads
+  Liked 2 posts
+
+Coverage
+photos: threads:person.a:export read into the day
+social: threads:person.a:export read into the day

@@ -1,6 +1,6 @@
 import { isObject, type AiAdapter, type AiTurn, type InputRecord } from "@lifestreamprotocol/connect/sdk";
 
-const CITATION = /[ \t]*\[r[0-9]+\]/gu;
+const CITATION = /[ \t]*(?:\[(?:p0|g0|[pcliwg][1-9]\d*)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\]|\[r\d+\])/gu;
 
 export const aiAdapter: AiAdapter = {
   version: "2",

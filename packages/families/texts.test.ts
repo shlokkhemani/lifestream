@@ -20,7 +20,7 @@ describe("search texts", () => {
     const byFamily: Record<string, string[]> = {};
     for (const [kind, family] of [...read].sort(([left], [right]) => left < right ? -1 : 1)) (byFamily[family] ??= []).push(kind);
     expect(byFamily).toEqual({
-      messages: ["apple-contacts contact", "google-contacts contact", "imessage msg", "people person", "whatsapp business", "whatsapp chat", "whatsapp msg", "whatsapp pushname"],
+      messages: ["apple-contacts contact", "google-contacts contact", "imessage msg", "instagram chat", "instagram msg", "instagram profile", "people person", "whatsapp business", "whatsapp chat", "whatsapp msg", "whatsapp pushname", "x msg"],
       mail: ["gmail mailmsg"],
       ai: ["ask chat", "ask msg", "chatgpt chat", "chatgpt msg", "claude chat", "claude msg", "claude-code agent-turn", "codex agent-turn"],
       voice: ["aqua-voice dictation", "wispr-flow dictation"],
@@ -30,13 +30,14 @@ describe("search texts", () => {
       calls: ["apple-calls call", "whatsapp call"],
       listening: ["now-playing now-playing", "spotify play"],
       web: ["chrome page-visit", "chrome search", "safari page-visit"],
+      social: ["instagram bookmark", "instagram comment", "instagram like", "instagram post", "instagram repost", "instagram story", "threads like", "threads post", "x like", "x post"],
       none: [
         "apple-health day-summary", "apple-health sample", "apple-health workout", "apple-photos img", "apple-photos img-file", "camera img", "camera img-file",
         "cameras camera", "cameras photo", "checkin report", "checkin vigilance", "chrome download", "coast ax", "coast frame", "coast session", "devices camera",
         "faces model-image", "google-maps place", "google-photos img", "google-photos img-file", "google-timeline place-visit", "google-timeline trip", "groups month",
-        "imessage chat", "imessage chat-state", "input input", "location fix", "machine machine-event", "motion motion", "places hidden", "places place",
-        "safari tab", "screen frame", "screen recorder", "screen-time app-focus", "screen-time usage", "stations tab", "voice-notes voice", "whoop cycle", "whoop physio-day",
-        "whoop recovery", "whoop sample", "whoop sleep", "whoop workout",
+        "imessage chat", "imessage chat-state", "input input", "instagram img", "instagram img-file", "location fix", "machine machine-event", "motion motion", "places hidden", "places place",
+        "safari tab", "screen frame", "screen recorder", "screen-time app-focus", "screen-time usage", "stations tab", "threads img", "threads img-file", "voice-notes voice", "whoop cycle", "whoop physio-day",
+        "whoop recovery", "whoop sample", "whoop sleep", "whoop workout", "x img", "x img-file",
       ],
     });
   });

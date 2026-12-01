@@ -47,7 +47,7 @@ export default function registry(settings: Settings, home: RegistryHome): Regist
   } as never;
   return {
     connectors: connectorsWith(declared), readers: [...granola.readers, ...github.readers, ...mail.readers], feeders: feedersOf(declared),
-    families: [notesFamily(RELEASE_FED.notes), labelsFamily({ home: settings.unit, messages: RELEASE_FED.messages, mail: RELEASE_FED.mail })(RELEASE_FED.labels)],
+    families: [notesFamily({ books: RELEASE_FED.labels, calls: RELEASE_FED.calls })(RELEASE_FED.notes), labelsFamily({ home: settings.unit, messages: RELEASE_FED.messages, mail: RELEASE_FED.mail })(RELEASE_FED.labels)],
     acquirers: acquirers(declared, factories, settings, home),
     signins: { "granola-mcp": granola.granolaMcpSignedIn(issuer), "gmail-imap": (values) => mail.gmailSignedIn(values, { imap }) },
   };

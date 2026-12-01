@@ -108,4 +108,54 @@ final class CountTableTests: XCTestCase {
             XCTAssertEqual(failure.code, "BAD_CURSOR")
         }
     }
+
+    func testTrackPageAndCitationPageSendTheirParametersAndMapCursorExpired() async throws {
+        let bars = (1...12).map { String(format: #"{"month":"2026-%02d","plays":%d}"#, $0, $0 == 11 ? 2 : 0) }.joined(separator: ",")
+        let trackBody = """
+        {"position":"1:100","today":"2026-11-14","track":"Riverside","artist":"The Quiet Hours","album":"Low Tide","total":2,"first_day":"2026-11-01","last_day":"2026-11-14","bars":[\(bars)],"plays":[{"id":"p1","day":"2026-11-14","clock":"20:05","at_ms":1794686700000,"app":"Music","times":1}],"next":"v2t.next"}
+        """
+        let citationFacts = """
+        {"position":"1:100","today":"2026-11-14","opened":{"kind":"facts","n":7,"now":8,"columns":["day","payee","amount"],"rows":[["2026-03-02","ACME","50.00"]],"next":"v2c.next"}}
+        """
+        let citationGone = #"{"position":"1:100","today":"2026-11-14","opened":{"kind":"gone"}}"#
+        let expired = #"{"code":"CURSOR_EXPIRED","message":"what this page was read from changed since it was given: ask again"}"#
+        let (link, transport) = try await paired([
+            .reply(200, trackBody),
+            .reply(200, trackBody),
+            .reply(409, expired),
+            .reply(200, citationFacts),
+            .reply(200, citationGone),
+            .reply(409, expired),
+        ])
+        let first = try await link.trackPage(track: "Riverside", artist: "The Quiet Hours")
+        XCTAssertEqual(first.track, "Riverside")
+        XCTAssertEqual(first.album, "Low Tide")
+        XCTAssertEqual(first.total, 2)
+        XCTAssertEqual(first.plays.count, 1)
+        XCTAssertEqual(first.next, "v2t.next")
+        XCTAssertEqual(transport.requests[0].url.path, HomeLink.Pages.Track.route)
+        XCTAssertEqual(transport.requests[0].url.query, "track=Riverside&artist=The%20Quiet%20Hours")
+
+        _ = try await link.trackPage(track: "Riverside", artist: "", cursor: "v2t.next")
+        XCTAssertEqual(transport.requests[1].url.query, "track=Riverside&cursor=v2t.next", "empty artist omitted")
+
+        do {
+            _ = try await link.trackPage(track: "Riverside", cursor: "v2t.old")
+            XCTFail("expired")
+        } catch is HomeLink.CursorExpired {}
+
+        let cited = try await link.citationPage(ref: "row.r8", cursor: "v2c.1")
+        XCTAssertEqual(cited.opened, .facts(n: 7, now: 8, columns: ["day", "payee", "amount"], rows: [["2026-03-02", "ACME", "50.00"]], next: "v2c.next"))
+        XCTAssertEqual(transport.requests[3].url.path, HomeLink.Pages.Citation.route)
+        XCTAssertEqual(transport.requests[3].url.query, "ref=row.r8&cursor=v2c.1")
+
+        let gone = try await link.citationPage(ref: "row.gone")
+        XCTAssertEqual(gone.opened, .gone)
+        XCTAssertEqual(transport.requests[4].url.query, "ref=row.gone")
+
+        do {
+            _ = try await link.citationPage(ref: "row.r8", cursor: "v2c.old")
+            XCTFail("expired")
+        } catch is HomeLink.CursorExpired {}
+    }
 }

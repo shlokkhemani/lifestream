@@ -906,6 +906,16 @@ export interface OwnExport {
   file?: string;
   /** Member patterns its reader passes over on purpose. */
   leaves?: readonly string[];
+  /** The wrong downloads the provider also makes, each refused whole in its own words when none of a file's members is of the export. */
+  refuses?: readonly WrongDownload[];
+}
+
+/** A download the provider makes that is not the export, known by its members. */
+export interface WrongDownload {
+  /** The member patterns by which a file is known to be this wrong download. */
+  members: readonly string[];
+  /** What the person is told: what the file is and what to ask the provider for instead. */
+  words: string;
 }
 
 /** A product of an import kind that several connectors read. */

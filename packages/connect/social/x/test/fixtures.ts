@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { isObject, type Json, type JsonObject } from "@lifestreamprotocol/core";
 import type { Fixture, Spoiled } from "../../../test/drive.js";
 import { writeZip } from "../../../test/drive.js";
+import { postPictures } from "../pictures.js";
 
 export const ACCOUNT = "1000000000000000001";
 export const OTHER = "1000000000000000002";
@@ -164,9 +165,14 @@ export function archiveZip(dir: string, members: Record<string, Buffer>, name = 
   return readFileSync(path);
 }
 
+const postHeads = (element: JsonObject): string[] => {
+  const tweet = element.tweet as JsonObject;
+  return [`post ${tweet.id_str as string}`, ...postPictures(tweet).map((picture) => `img ${picture.name}`)];
+};
+
 const HEADS: Readonly<Record<string, (element: JsonObject) => string[]>> = {
-  tweets: (element) => [`post ${(element.tweet as JsonObject).id_str as string}`],
-  "deleted-tweets": (element) => [`post ${(element.tweet as JsonObject).id_str as string}`],
+  tweets: postHeads,
+  "deleted-tweets": postHeads,
   like: (element) => [`like ${(element.like as JsonObject).tweetId as string}`],
   "direct-messages": messageHeads,
   "direct-messages-group": messageHeads,

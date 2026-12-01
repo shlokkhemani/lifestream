@@ -14,6 +14,8 @@ import { readerOf, type Inputs, type Loaded } from "./registry.js";
 import { SCREEN_INDEX, SCREEN_KINDS } from "./screen-job.js";
 import { screenRoles } from "./screen-source.js";
 import { RECORD_INDEX, searchInputs } from "./search.js";
+import { RECORD_INDEX_V2 } from "./v2/index-db.js";
+import { SCREEN_INDEX_V2 } from "./v2/screen-db.js";
 import type { Settings } from "./settings.js";
 import { judgeThrough } from "./through.js";
 
@@ -103,12 +105,21 @@ export class Due {
       ...(home.registry.labelers ?? []).map((labeler) => ({
         cursor: `label:${labeler.name}`, kind: "label", key: labeler.name, inputs: labeler.inputs, own: labeler.source, ...(labeler.events === undefined ? {} : { events: labeler.events }),
       })),
-      ...(searched.length === 0 ? [] : [{ cursor: RECORD_INDEX.name, kind: "index", key: RECORD_INDEX.name, inputs: searched }]),
+      ...(searched.length === 0 ? [] : [
+        { cursor: RECORD_INDEX.name, kind: "index", key: RECORD_INDEX.name, inputs: searched },
+        { cursor: RECORD_INDEX_V2.name, kind: "index", key: RECORD_INDEX_V2.name, inputs: searched },
+      ]),
       { cursor: HANDED, kind: HANDED, key: HANDED_KEY, inputs: HANDED_INPUTS },
-      ...(screen === undefined ? [] : [{
-        cursor: SCREEN_INDEX.name, kind: "index", key: SCREEN_INDEX.name, events: ["erase"], forward: true,
-        inputs: [{ sources: screen.selector("frames", "prior"), kinds: SCREEN_KINDS }],
-      }]),
+      ...(screen === undefined ? [] : [
+        {
+          cursor: SCREEN_INDEX.name, kind: "index", key: SCREEN_INDEX.name, events: ["erase"], forward: true,
+          inputs: [{ sources: screen.selector("frames", "prior"), kinds: SCREEN_KINDS }],
+        },
+        {
+          cursor: SCREEN_INDEX_V2.name, kind: "index", key: SCREEN_INDEX_V2.name, events: ["erase"], forward: true,
+          inputs: [{ sources: screen.selector("frames", "prior"), kinds: SCREEN_KINDS }],
+        },
+      ]),
     ];
   }
 
@@ -238,12 +249,14 @@ export class Due {
   }
 
   #search(tx: Tx, now: number): void {
-    if (!this.#consumers.some((consumer) => consumer.cursor === RECORD_INDEX.name)) return;
     const days = [...tx.moved.rendered];
     if (days.length === 0) return;
     const recent = civilDay(now - RECENT_MS, this.home.settings.day);
     const lane = days.some((day) => day >= recent) ? LANE.live : LANE.backfill;
-    this.#enqueue(tx, "index", RECORD_INDEX.name, lane, tx.tables.jobs.get("index", RECORD_INDEX.name));
+    for (const name of [RECORD_INDEX.name, RECORD_INDEX_V2.name]) {
+      if (!this.#consumers.some((consumer) => consumer.cursor === name)) continue;
+      this.#enqueue(tx, "index", name, lane, tx.tables.jobs.get("index", name));
+    }
   }
 
   watch(tx: Tx): void {

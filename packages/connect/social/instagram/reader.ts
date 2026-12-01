@@ -1,16 +1,21 @@
 import { isObject, type Json, type JsonObject } from "@lifestreamprotocol/connect/sdk";
 import * as metaExport from "../../shared/meta-export.js";
 
-const { labelledLink, metaConnector, textOf } = metaExport;
+const { firstFile, labelledLink, metaConnector, soleLink, textOf } = metaExport;
 type ItemFile = metaExport.ItemFile;
 
 export const ACTIVITY = "your_instagram_activity";
 export const PROFILE = "personal_information/personal_information/personal_information.json";
 
+export const POSTED = ["media/posts/", "media/igtv/", "media/reels/", "media/stories/"];
+
 export const FILES: readonly ItemFile[] = [
-  { path: /^your_instagram_activity\/media\/posts\.json$/u, kind: "post", key: (item) => textOf(item, "fbid"), time: (item) => item.timestamp },
-  { path: /^your_instagram_activity\/media\/igtv_videos\.json$/u, kind: "post", under: "ig_igtv_media", time: earliestMedia },
-  { path: /^your_instagram_activity\/media\/stories\.json$/u, kind: "story", under: "ig_stories", time: (item) => item.creation_timestamp },
+  { path: /^your_instagram_activity\/media\/posts\.json$/u, kind: "post", key: firstFile, time: (item) => item.timestamp, posted: true },
+  { path: /^your_instagram_activity\/media\/igtv_videos\.json$/u, kind: "post", under: "ig_igtv_media", key: firstFile, time: earliestMedia, posted: true },
+  { path: /^your_instagram_activity\/media\/reels\.json$/u, kind: "post", under: "ig_reels_media", key: firstFile, time: earliestMedia, posted: true },
+  { path: /^your_instagram_activity\/media\/stories\.json$/u, kind: "story", under: "ig_stories", key: firstFile, time: (item) => item.creation_timestamp, posted: true },
+  { path: /^your_instagram_activity\/media\/reposts\.json$/u, kind: "repost", key: (item) => soleLink(item) ?? firstFile(item), time: (item) => item.timestamp },
+  { path: /^your_instagram_activity\/saved\/saved_posts\.json$/u, kind: "bookmark", key: soleLink, time: (item) => item.timestamp },
   { path: /^your_instagram_activity\/comments\/post_comments_\d+\.json$/u, kind: "comment", time: mappedTime },
   { path: /^your_instagram_activity\/comments\/reels_comments\.json$/u, kind: "comment", under: "comments_reels_comments", time: mappedTime },
   { path: /^your_instagram_activity\/likes\/liked_posts\.json$/u, kind: "like", key: labelledLink, time: (item) => item.timestamp },
@@ -18,7 +23,9 @@ export const FILES: readonly ItemFile[] = [
   { path: /^connections\/followers_and_following\/following\.json$/u, kind: "follow", under: "relationships_following", key: (item) => textOf(item, "title"), time: listedTime },
 ];
 
-export const instagram = metaConnector({ product: "instagram", name: "instagram-export", activity: ACTIVITY, profile: PROFILE, accounts: handles, files: FILES });
+export const instagram = metaConnector({
+  product: "instagram", title: "Instagram", name: "instagram-export", activity: ACTIVITY, messages: `${ACTIVITY}/messages`, profile: PROFILE, accounts: handles, files: FILES, posted: POSTED, profiled: true,
+});
 
 function handles(profile: JsonObject): string[] {
   const users = Array.isArray(profile.profile_user) ? profile.profile_user : [];

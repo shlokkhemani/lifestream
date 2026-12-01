@@ -1,24 +1,35 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { Json, JsonObject } from "@lifestreamprotocol/core";
+import type { Json, JsonObject, PhotoView } from "@lifestreamprotocol/core";
 import { artifact, collect, counts, deliver, openTestHome, readStoring, type Head, type TestHome } from "../../test/drive.js";
+import { accountsNamed } from "../../shared/import-account.js";
+import { listed } from "../../shared/members.js";
 import { Refused } from "../../shared/refused.js";
+import { postedPhotos } from "../../shared/posted-photos.js";
+import { xSocial } from "./adapter-social.js";
 import { xArchive } from "./reader.js";
 import { ACCOUNT, archiveMembers, archiveZip, dataFile, EXPORTED_AT, LATER_AT, MEDIA, MEDIA_FILES, OTHER, SOURCE, ZIP_NAME } from "./test/fixtures.js";
 
 const hash = (bytes: Buffer): string => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const at = (iso: string): number => Date.parse(iso);
 
+const PHOTO = "1800000000000000001-AbCdEfGhIjKlMnO.jpg";
+const VIDEO = "1800000000000000003-SyntheticVid0003.mp4";
+
 const EXPECTED: [kind: string, key: string, start_ms: number | null, files: string[]][] = [
+  ["img", PHOTO, at("2026-09-01T08:00:00Z"), []],
+  ["img", VIDEO, at("2026-09-03T18:45:00Z"), []],
+  ["img-file", PHOTO, null, [PHOTO]],
+  ["img-file", VIDEO, null, [VIDEO]],
   ["like", "1600000000000000001", null, []],
   ["like", "1600000000000000002", null, []],
   ["msg", "1900000000000000001", at("2026-09-02T10:00:00.250Z"), ["1900000000000000001-AbCdEfGh.jpg"]],
   ["msg", "1900000000000000002", at("2026-09-02T10:05:00.000Z"), []],
   ["msg", "1900000000000000003", at("2026-09-01T07:00:00.000Z"), []],
   ["msg", "1950000000000000011", at("2026-09-05T20:00:00.000Z"), ["1950000000000000011-SyntheticGroupClip.mp4"]],
-  ["post", "1800000000000000001", at("2026-09-01T08:00:00Z"), ["1800000000000000001-AbCdEfGhIjKlMnO.jpg"]],
+  ["post", "1800000000000000001", at("2026-09-01T08:00:00Z"), []],
   ["post", "1800000000000000002", at("2026-09-02T09:30:15Z"), []],
-  ["post", "1800000000000000003", at("2026-09-03T18:45:00Z"), ["1800000000000000003-SyntheticVid0003.mp4"]],
+  ["post", "1800000000000000003", at("2026-09-03T18:45:00Z"), []],
   ["post", "1800000000000000004", at("2026-09-04T07:00:00Z"), []],
 ];
 
@@ -48,10 +59,9 @@ describe("x archive: each of these is impossible", () => {
 
     const photoPost = heads.find((head) => head.key === "1800000000000000001")!;
     const tweet = (photoPost.content as { tweet: JsonObject }).tweet;
-    expect(Object.keys(photoPost.content as JsonObject).sort()).toEqual(["blobs", "tweet", "type"]);
+    expect(Object.keys(photoPost.content as JsonObject).sort()).toEqual(["tweet", "type"]);
     expect(tweet).toMatchObject({ id_str: "1800000000000000001", created_at: "Tue Sep 01 08:00:00 +0000 2026", favorite_count: "2", possibly_sensitive: false });
     expect((tweet.extended_entities as { media: JsonObject[] }).media[0]!.media_url_https).toBe("https://pbs.twimg.com/media/AbCdEfGhIjKlMnO.jpg");
-    expect((photoPost.content as { blobs: Json }).blobs).toEqual([{ hash: hash(MEDIA.photo), bytes: MEDIA.photo.length, media_type: "image/jpeg", role: "attachment", file: "1800000000000000001-AbCdEfGhIjKlMnO.jpg" }]);
     expect(photoPost.time).toEqual({ start_ms: at("2026-09-01T08:00:00Z"), precision: "s" });
 
     const message = heads.find((head) => head.key === "1900000000000000002")!;
@@ -67,11 +77,67 @@ describe("x archive: each of these is impossible", () => {
 
     const rows = await readStoring(xArchive, deliver(home, SOURCE, files, { exported_at: EXPORTED_AT }), home.blobs);
     const handed = rows.flatMap((row) => (row.streamed ?? []).map((each) => [each.hash, row.blobs ?? []] as const));
-    expect(handed.map(([blob]) => blob).sort()).toEqual(Object.values(MEDIA).map(hash).sort());
+    expect([...new Set(handed.map(([blob]) => blob))].sort()).toEqual(Object.values(MEDIA).map(hash).sort());
     for (const [blob, listed] of handed) expect(listed).toContain(blob);
     for (const bytes of Object.values(MEDIA)) expect(home.blobs.bytes(hash(bytes)).equals(bytes)).toBe(true);
     expect(rows.some((row) => JSON.stringify(row.content).includes("synthetic grok") || JSON.stringify(row.content).includes("follower"))).toBe(false);
     artifact(home.dir, "heads.json", { landed: counts(landed), heads });
+  });
+
+  it("an own post's picture and its file land under other names than the social adapter gives the post's pictures, or other content; a repost's picture lands an img; the photos adapter makes no photo of a post's picture and its file, or one of a repost's file", async () => {
+    const home = openTestHome();
+    const members = archiveMembers();
+    const text = members["data/tweets.js"]!.toString("utf8");
+    const repost = {
+      tweet: {
+        id_str: "1800000000000000005", id: "1800000000000000005", created_at: "Sun Sep 06 10:00:00 +0000 2026", full_text: "RT @person_b: synthetic reposted photo https://t.co/AAAAAAAAA5",
+        entities: { hashtags: [], symbols: [], user_mentions: [], urls: [] },
+        extended_entities: { media: [{ type: "photo", url: "https://t.co/AAAAAAAAA5", media_url_https: "https://pbs.twimg.com/media/SyntheticRepost5.jpg" }] },
+      },
+    };
+    const reposted = Buffer.from("synthetic reposted photo 0005");
+    const REPOSTED = "1800000000000000005-SyntheticRepost5.jpg";
+    const files = {
+      ...members,
+      "data/tweets.js": dataFile("tweets", 0, [...JSON.parse(text.slice(text.indexOf("=") + 1)) as Json[], repost]),
+      [`data/tweets_media/${REPOSTED}`]: reposted,
+    };
+    const landed = await land(home, { [ZIP_NAME]: archiveZip(home.dir, files) });
+    expect(landed).toMatchObject({ new: EXPECTED.length + 2, refused: 0 });
+    const heads = home.heads(SOURCE);
+    const keys = (kind: string) => heads.filter((head) => head.kind === kind).map((head) => head.key).sort();
+    expect([keys("img"), keys("img-file")]).toEqual([[PHOTO, VIDEO].sort(), [PHOTO, REPOSTED, VIDEO].sort()]);
+    const named = heads.filter((head) => head.kind === "post").flatMap((head) => {
+      const item = xSocial.item({ source: { id: SOURCE, connector: "x", product: "x", account: ACCOUNT, copy: "export" }, version: { kind: head.kind, key: head.key, content: head.content! } });
+      return item?.pictures.map((picture) => picture.name) ?? [];
+    });
+    expect(named.sort()).toEqual(keys("img"));
+    expect(heads.find((head) => head.kind === "img" && head.key === VIDEO)!.content).toEqual({
+      type: "x.img", uri: "https://video.twimg.com/ext_tw_video/1800000000000000103/pu/vid/SyntheticVid0003.mp4?tag=12",
+    });
+    expect(heads.find((head) => head.kind === "img-file" && head.key === PHOTO)!.content).toEqual({
+      type: "x.img-file", file: `tweets_media/${PHOTO}`,
+      blobs: [{ hash: hash(MEDIA.photo), bytes: MEDIA.photo.length, media_type: "image/jpeg", role: "attachment", file: PHOTO }],
+    });
+    expect((heads.find((head) => head.kind === "img-file" && head.key === REPOSTED)!.content as { blobs: { hash: string }[] }).blobs.map((blob) => blob.hash)).toEqual([hash(reposted)]);
+
+    const source = { id: SOURCE, connector: "x", product: "x", account: ACCOUNT, copy: "export" };
+    const versions = new Map(heads.map((head) => [head.version, { kind: head.kind, key: head.key, content: head.content!, ...(head.time === null ? {} : { time: head.time }) }]));
+    const view: PhotoView = {
+      head: (ref) => heads.filter((head) => head.kind === ref.kind && head.key === ref.key).map((head) => ({ ...ref, version: head.version, start_ms: head.start_ms }))[0],
+      heads: () => [], keyedUnder: () => [], erasedUnder: () => false,
+      version: (id) => versions.get(id)!,
+    };
+    const photos = Object.fromEntries([PHOTO, VIDEO, REPOSTED].map((key) => {
+      const copy = postedPhotos.copy(view, source, key);
+      return [key, copy === null ? null : { at_ms: copy.at_ms, video: copy.video, originals: copy.originals }];
+    }));
+    expect(photos).toEqual({
+      [PHOTO]: { at_ms: at("2026-09-01T08:00:00Z"), video: false, originals: [{ sha256: hash(MEDIA.photo).slice(7), media_type: "image/jpeg" }] },
+      [VIDEO]: { at_ms: at("2026-09-03T18:45:00Z"), video: true, originals: [{ sha256: hash(MEDIA.video).slice(7), media_type: "video/mp4" }] },
+      [REPOSTED]: null,
+    });
+    artifact(home.dir, "posted-photos.json", { landed: counts(landed), photos });
   });
 
   it("the archive's extracted members land other records than its ZIP", async () => {
@@ -110,9 +176,26 @@ describe("x archive: each of these is impossible", () => {
     const home = openTestHome();
     const error = await refusal(home, { [ZIP_NAME]: archiveZip(home.dir, archiveMembers("first", "1000000000000000009")) });
     expect(error).toBeInstanceOf(Refused);
-    expect(error.message).toMatch(/data\/account\.js names account 1000000000000000009, not the source's account 1000000000000000001/u);
+    expect(error.message).toBe("This X archive is account 1000000000000000009's, not 1000000000000000001's, so none of it is filed under 1000000000000000001.");
     expect(home.heads(SOURCE)).toEqual([]);
     artifact(home.dir, "account.json", { refusal: error.message });
+  });
+
+  it("an archive, zipped or extracted, states another time than its manifest's generationDate, its account rule names another account than the reader checks, or one missing its account or manifest file is not refused in the person's words", async () => {
+    const home = openTestHome();
+    const look = async (files: Record<string, Buffer>) => (await listed(deliver(home, "upload:local:test", files, {}, 0), home.blobs, async (members) => ({
+      named: await accountsNamed(members, xArchive.account!),
+      stated: await xArchive.states!(members, null).catch((thrown: unknown) => (thrown as Error).message),
+    }))).found;
+    const whole = { named: { named: [ACCOUNT] }, stated: { time_ms: at(EXPORTED_AT) } };
+    expect(await look({ [ZIP_NAME]: archiveZip(home.dir, archiveMembers()) })).toEqual(whole);
+    expect(await look(Object.fromEntries(Object.entries(archiveMembers()).map(([path, bytes]) => [`twitter-2026-09-10/${path}`, bytes])))).toEqual(whole);
+    const { "data/account.js": _account, ...unaccounted } = archiveMembers();
+    expect(await look({ [ZIP_NAME]: archiveZip(home.dir, unaccounted, "unaccounted.zip") })).toEqual({
+      named: { named: [] }, stated: "This X archive is missing data/account.js, so whose it is can't be checked. Download the archive from X again.",
+    });
+    const { "data/manifest.js": _manifest, ...unlisted } = archiveMembers();
+    expect((await look({ [ZIP_NAME]: archiveZip(home.dir, unlisted, "unlisted.zip") })).stated).toBe("This X archive is missing data/manifest.js. Download the archive from X again.");
   });
 
   it("a delivery that holds no archive yields a row, or a source that is not an export reads one", async () => {
@@ -158,7 +241,7 @@ describe("x archive: each of these is impossible", () => {
     refusals["a file named .zip that is no zip"] = named.refusals[0]!.violations[0]!;
     const { "data/account.js": _account, ...unaccounted } = members;
     const wholes: [string, Record<string, Buffer>, RegExp][] = [
-      ["no account file", unaccounted, /the delivery holds no data\/account\.js/u],
+      ["no account file", unaccounted, /^This X archive is missing data\/account\.js, so whose it is can't be checked\./u],
       ["a ZIP and its extraction together", { ...members, [ZIP_NAME]: archiveZip(home.dir, members) }, /the delivery holds 2 X archives/u],
     ];
     for (const [name, files, message] of wholes) {

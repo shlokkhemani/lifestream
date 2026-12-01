@@ -75,14 +75,17 @@ export class DoorRefusal extends ToolError {
    * @param {Record<string, unknown>} body
    */
   constructor(status, code, said, retryAfter, body = {}) {
+    const designed = typeof body.text === 'string' && body.text !== '' ? body.text : null;
     const retry = retryAfter === null || code === 'OUTCOME_UNKNOWN' ? '' : ` Retry after ${retryAfter} s.`;
     const why = status === 401 ? ' The pass this agent sent is not one the door knows (revoked, suspended or mistyped).' : '';
-    const line = plainLine(code, said, retryAfter, body);
+    const line = designed ?? plainLine(code, said, retryAfter, body);
     super(line === null ? `The door refused: ${status} ${code}: ${sentence(said)}${why}${retry}` : line);
     this.status = status;
     this.code = code;
     this.said = said;
     this.retryAfter = retryAfter;
     this.body = body;
+    this.designed = designed !== null;
+    this.gate = typeof body.gate === 'string' ? body.gate : undefined;
   }
 }

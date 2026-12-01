@@ -352,7 +352,8 @@ final class AskTests: XCTestCase {
         XCTAssertEqual(try changes.map(AgentsTests.encoded), try streamed.map { try AgentsTests.canonical(XCTUnwrap($0["change"])) },
                        "each change read whole and written back as the turn streamed it")
         guard case .narrowed(let id, let reader, let narrowed) = try XCTUnwrap(changes.first) else { return XCTFail("a narrowing first") }
-        XCTAssertEqual([id, reader], ["ch-12", "p-00000001"])
+        let firstChange = try XCTUnwrap(streamed.first?["change"] as? [String: Any])
+        XCTAssertEqual([id, reader], [try XCTUnwrap(firstChange["id"] as? String), "p-00000001"])
         XCTAssertEqual(narrowed.words, [.init("Saved. Synthetic Agent now sees the "), .init("past 24 hours", bold: true), .init(".")])
         XCTAssertEqual(narrowed.undo.expect, 3, "Undo puts back the version the narrowing made")
         guard case .asked(let asked, let snapshot) = try XCTUnwrap(changes.last) else { return XCTFail("a widening asked last") }

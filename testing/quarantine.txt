@@ -7,3 +7,10 @@ ios-app/LifestreamCaptureUITests/DaysFlowUITests/testJourneyDay red on and off i
 ios-app/LifestreamCaptureUITests/DaysFlowUITests/testJourneyUnnamedStay red on and off in main runs, no change reaching it: yesterday never shows in 30 s
 dashboard/test/days-picker.mjs D14 red in main run of 1ea8989c5, no change reaching it: the day before the home's first never drew in 30 s (SHL-389)
 dashboard/test/days-reveal.mjs Y3 red in check of wp-mac-realtime, no change reaching it: days-merge saw one ?limit=1024 read after release instead of two (#1)
+packages/home/read-stretch.e2e.test.ts red before 04:00 UTC in main run of 12114c190 and checks of t3/retrieval-v2, no change reaching it: the `last` brief has no message line (SHL-394)
+homelink/HomeLinkE2ETests/WiFiTests/testAnAddressWithNoRoadIsNeverAskedAndTheRoadedAreLookedAtTogether red once in check of t3/retrieval-v2, no change reaching it: /v1/pair on a just-started home answered SQLITE_BUSY (SHL-395)
+packages/home/v2/retrieval.e2e.test.ts red on time in the merge runs of social-seam and social-retrieval and on main 376a38330 alone, no change reaching it: the ship gate's resolve p50 bound (250 ms) runs out on a loaded Mac, and once 11 of 12 v2 questions (SHL-397)
+packages/home/move.e2e.test.ts red in main runs of 3f996acb5 and 376a38330, no change reaching it: a home helper thread aborts the test process with SIGABRT loading better-sqlite3 (Error::New napi_get_last_error_info) (SHL-398)
+packages/home/screen-embed.e2e.test.ts red in main run of 1dd4d1d57, no change reaching it: "starts the first batch as the file comes ready" (SHL-400)
+homelink/HomeLinkTests/MacWireTests/testAMacBundleThatShrinksGoesGzippedStatingItsPlainLengthAndItsTemporaryIsGone red in main run of 1dd4d1d57, no change reaching it: the .gz temporary still there after the send ended (SHL-401)
+ios-app/LifestreamCaptureUITests/PlacesFlowUITests/testJourneyAPlacesPageAndItsEdit red in main run of 81e0608ca, no change reaching it: the one circle of the edit sheet is not selected (SHL-402)

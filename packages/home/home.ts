@@ -18,6 +18,8 @@ import { markingQueues } from "./index-job.js";
 import { SCREEN_INDEX, SCREEN_KINDS } from "./screen-job.js";
 import { screenRoles } from "./screen-source.js";
 import { RECORD_INDEX, searchInputs } from "./search.js";
+import { IndexV2, RECORD_INDEX_V2, searchV2FileOf } from "./v2/index-db.js";
+import { SCREEN_INDEX_V2, ScreenV2Index, screenV2FileOf } from "./v2/screen-db.js";
 import { marksFileOf, openMarking, type Marking } from "./marking.js";
 import { meaningSettingsOf, ScreenIndex, screenFileOf } from "./screen-index.js";
 import { searchFileOf } from "./search-index.js";
@@ -42,7 +44,8 @@ import { upgradeImports } from "./imports-upgrade.js";
 import { BY_HAND, chromeCame, indexNudged, lookAtInbox, parkPoll, POLL_READ, pollsCut, pollsDue, queuePoll, unparkPoll, type Call, type PollDue } from "./import.js";
 import { needsMet, outcomesOf, targetOf } from "./attempts.js";
 import { devicesDrafter } from "./devices-draft.js";
-import { OwnerWriter } from "./owner-act.js";
+import { OwnerWriter, type WriterHost } from "./owner-act.js";
+import { isChatVerb, OwnerChat, SUBMISSIONS_KEPT_MS } from "./owner-chat.js";
 import { peopleDrafter } from "./people-draft.js";
 import { placesDrafter } from "./places-draft.js";
 import { accountsOf, switchOf } from "./catalog.js";
@@ -174,8 +177,14 @@ function readableReaders(families: Loaded["families"]): ReadableReader[] {
   const screen = screenRoles(families);
   return [
     ...families.map((family) => ({ cursor: extractCursor(family.name), kind: "extract", key: family.name, inputs: family.inputs })),
-    ...(searched.length === 0 ? [] : [{ cursor: RECORD_INDEX.name, kind: "index", key: RECORD_INDEX.name, inputs: searched }]),
-    ...(screen === undefined ? [] : [{ cursor: SCREEN_INDEX.name, kind: "index", key: SCREEN_INDEX.name, inputs: [{ sources: screen.selector("frames", "prior"), kinds: SCREEN_KINDS }] }]),
+    ...(searched.length === 0 ? [] : [
+      { cursor: RECORD_INDEX.name, kind: "index", key: RECORD_INDEX.name, inputs: searched },
+      { cursor: RECORD_INDEX_V2.name, kind: "index", key: RECORD_INDEX_V2.name, inputs: searched },
+    ]),
+    ...(screen === undefined ? [] : [
+      { cursor: SCREEN_INDEX.name, kind: "index", key: SCREEN_INDEX.name, inputs: [{ sources: screen.selector("frames", "prior"), kinds: SCREEN_KINDS }] },
+      { cursor: SCREEN_INDEX_V2.name, kind: "index", key: SCREEN_INDEX_V2.name, inputs: [{ sources: screen.selector("frames", "prior"), kinds: SCREEN_KINDS }] },
+    ]),
   ];
 }
 const NOT_LAST = "kind:import";
@@ -647,6 +656,7 @@ class HomeProcess implements Main {
   #agents!: Agents;
   #programs: Programs | undefined;
   #writer!: OwnerWriter;
+  #chat!: OwnerChat;
   #drive!: string;
   #call!: string;
   #marks: MarksStore | undefined;
@@ -1005,18 +1015,23 @@ class HomeProcess implements Main {
     });
     this.#programs.start();
     const home = this;
-    this.#writer = new OwnerWriter({
+    const writerHost = (lane: string): WriterHost => ({
       folder: this.folder, now: this.now, machine: this.machine.dir,
       get settings() { return home.settings; },
       get registry() { return home.registry; },
       get blobs() { return home.#blobs; },
       log: (line) => this.log(line),
       view: () => this.#db.view(),
-      commit: (work) => this.#commit(work, "owner"),
+      commit: (work) => this.#commit(work, lane),
       turn: (of, work, under) => this.#turns.run(of, work, under),
-    }, { people: peopleDrafter, places: placesDrafter, devices: devicesDrafter }, () => this.#held || this.#stopping || this.#halted !== null);
+    });
+    const writing = () => this.#held || this.#stopping || this.#halted !== null;
+    this.#writer = new OwnerWriter(writerHost("owner"), { people: peopleDrafter, places: placesDrafter, devices: devicesDrafter }, writing);
     const recovered = this.#writer.recover();
     if (recovered.length > 0) this.log({ owner: "recovered", deliveries: recovered });
+    this.#chat = new OwnerChat(writerHost("chat"), writing);
+    const chats = this.#chat.recover();
+    if (chats.length > 0) this.log({ chat: "recovered", deliveries: chats });
     this.#socket = await serveSocket(socketPath(this.machine.dir, this.homeRoot.id), (request, out, call) => this.#turns.request(request.verb as string, call, (begun) => this.#dispatch(request, out, begun)).catch((error: unknown) => {
       this.#storageFailed(error);
       throw error;
@@ -1051,9 +1066,11 @@ class HomeProcess implements Main {
     for (const waiter of [...this.#readable]) waiter.settle("timeout");
     void this.#marking?.stop();
     this.#writer?.close("Lifestream is stopping: try again in a moment.");
+    this.#chat?.close("Lifestream is stopping: try again in a moment.");
     this.#leaving.abort();
     this.#poke();
     await this.#loop;
+    await this.#chat?.idle();
     await reachIdle(this.machine);
     await this.close();
     await reachIdle(this.machine);
@@ -1348,7 +1365,7 @@ class HomeProcess implements Main {
       const seq = tx.tables.cursors.get(reader.cursor)?.seq ?? 0;
       if (seq < target && reads.some(([source, kind]) => tx.tables.statements.after(source, kind, seq))) return false;
     }
-    if (busy("render", "days") || busy("index", RECORD_INDEX.name)) return false;
+    if (busy("render", "days") || busy("index", RECORD_INDEX.name) || busy("index", RECORD_INDEX_V2.name)) return false;
     return !tx.tables.dirty.between(civilDay(now - RECENT_MS, this.settings.day), civilDay(now, this.settings.day)).some((day) => !day.aside);
   }
 
@@ -1507,7 +1524,9 @@ class HomeProcess implements Main {
       const routing = this.#models.tick(tx);
       const meaning = meaningModel(this.settings);
       const ready = meaning !== null && this.#models.fileReady(meaning.unit, meaning.file);
-      if (ready && !this.#meaningReady) this.#due.queueNow(tx, "index", SCREEN_INDEX.name, LANE.backfill);
+      if (ready && !this.#meaningReady) {
+        for (const key of [SCREEN_INDEX.name, SCREEN_INDEX_V2.name, RECORD_INDEX_V2.name]) this.#due.queueNow(tx, "index", key, LANE.backfill);
+      }
       this.#meaningReady = ready;
       if (this.#hider !== undefined) {
         const waits = JSON.stringify(hidingWaits(this.#hider));
@@ -1516,6 +1535,8 @@ class HomeProcess implements Main {
       const paused = (family: string) => covers(this.#controls, { kind: "send", key: family, connector: null }) !== null;
       if (!this.#paused()) for (const family of this.#calls.pick(tx, now, routing, paused)) this.#due.queue(tx, "send", family, LANE.live);
     }, "tick commit");
+    part("chat");
+    this.#chat.due(now);
     part("network");
     if (now >= this.#network.next_ms) {
       this.#network.next_ms = now + NETWORK_ASK_MS;
@@ -1542,6 +1563,9 @@ class HomeProcess implements Main {
         this.#commit((tx) => {
           tx.tables.events.prune(now);
           tx.tables.jobs.prune(now);
+          tx.tables.chat.pruneSubmissions(now - SUBMISSIONS_KEPT_MS);
+          tx.tables.arrivals.prune(now);
+          tx.tables.prints.prune(now);
         });
       }
     }
@@ -1880,7 +1904,13 @@ class HomeProcess implements Main {
       const last = free() === 1;
       const history = this.#room !== "ok" || [...this.#active.values()].some((active) => active.running.job.lane === ONE_HELPER);
       const lanes = last ? [LANE.live] : Object.values(LANE).filter((lane) => !(lane === ONE_HELPER && history));
-      const skip = [...this.#controls, ...heldBy([...this.#active.values()].map((active) => active.running)), ...(last ? [NOT_LAST] : [])];
+      const skip = [
+        ...this.#controls,
+        ...(this.#controls.has(`index:${RECORD_INDEX.name}`) ? [`index:${RECORD_INDEX_V2.name}`] : []),
+        ...(this.#controls.has(`index:${SCREEN_INDEX.name}`) ? [`index:${SCREEN_INDEX_V2.name}`] : []),
+        ...heldBy([...this.#active.values()].map((active) => active.running)),
+        ...(last ? [NOT_LAST] : []),
+      ];
       const now = this.now();
       if (!this.#ready(now, lanes, skip)) return false;
       const job = this.#commit((tx) => tx.tables.jobs.take(now, lanes, skip), "take");
@@ -2020,7 +2050,10 @@ class HomeProcess implements Main {
   #stateMeaning(waitMs: number): void {
     const settings = meaningSettingsOf(meaningModel(this.settings));
     if (settings === this.#meaningStated) return;
-    if (ScreenIndex.stateMeaning(this.folder, screenFileOf(searchFileOf(this.root, this.machine.dir)), settings, waitMs)) this.#meaningStated = settings;
+    const screenOk = ScreenIndex.stateMeaning(this.folder, screenFileOf(searchFileOf(this.root, this.machine.dir)), settings, waitMs);
+    const screenV2Ok = ScreenV2Index.stateMeaning(this.folder, screenV2FileOf(this.root, this.machine.dir), settings, waitMs);
+    const searchV2Ok = IndexV2.stateMeaning(this.folder, searchV2FileOf(this.root, this.machine.dir), settings, waitMs);
+    if (screenOk && screenV2Ok && searchV2Ok) this.#meaningStated = settings;
   }
 
   #stopJob(job: number, why: string): void {
@@ -2514,11 +2547,14 @@ class HomeProcess implements Main {
           this.#pool.privacy(this.settings.privacy);
         }
         if (search) {
+          const meaningKeys = [SCREEN_INDEX.name, SCREEN_INDEX_V2.name, RECORD_INDEX_V2.name] as const;
           if (meaningMoved) {
             this.#stateMeaning(CHANGE_STATE_WAIT_MS);
-            for (const [job, { running }] of [...this.#active]) if (running.job.kind === "index" && running.job.key === SCREEN_INDEX.name) this.#stopJob(job, "search by meaning changed");
+            for (const [job, { running }] of [...this.#active]) if (running.job.kind === "index" && (meaningKeys as readonly string[]).includes(running.job.key)) this.#stopJob(job, "search by meaning changed");
           }
-          this.#commit((tx) => this.#due.queueNow(tx, "index", SCREEN_INDEX.name, LANE.backfill));
+          this.#commit((tx) => {
+            for (const key of meaningKeys) this.#due.queueNow(tx, "index", key, LANE.backfill);
+          });
         }
         if (facesRun(this.settings, this.root) !== faces) this.#commit((tx) => this.facesTurned(tx));
         const turned = this.settings.sources.off.join("\0") !== off;
@@ -2554,6 +2590,7 @@ class HomeProcess implements Main {
     try {
       const copierClosed = this.#copier.close();
       await this.#pool.close();
+      await this.#chat.idle();
       for (const job of [...this.#active.keys()]) this.#stopJob(job, "the home is held");
       sweepDayTemporaries(this.root);
       await copierClosed;
@@ -2565,6 +2602,7 @@ class HomeProcess implements Main {
       }
       this.#held = false;
       this.#writer.drain();
+      this.#chat.drain();
       this.#poke();
     }
   }
@@ -2586,9 +2624,9 @@ class HomeProcess implements Main {
   }
 
   #kept(request: JsonObject): ReturnType<KeptRead> {
-    if (request.verb !== "owner-act") return null;
+    if (request.verb !== "owner-act" && request.verb !== "chat-begin") return null;
     try {
-      const answer = this.#writer.answered(request.action);
+      const answer = request.verb === "chat-begin" ? this.#chat.answered(request) : this.#writer.answered(request.action);
       return answer === null ? null : { kept: answer };
     } catch (error) {
       return { unreadable: error };
@@ -2626,7 +2664,7 @@ class HomeProcess implements Main {
     this.#realRoot ??= realPath(this.root);
     refuseOtherFolder(this.root, this.#realRoot, request.folder);
     const verb = request.verb as string;
-    if (verb !== "owner-act") call.began();
+    if (verb !== "owner-act" && !isChatVerb(verb)) call.began();
     if (verb === "retire") {
       const retired = retire(this.root, this.now());
       this.#why = `retired: ${this.root} holds RETIRED.json`;
@@ -2695,6 +2733,13 @@ class HomeProcess implements Main {
       if (typeof request.device !== "string" || request.device === "") throw new TypeError("owner-act names the device that acted, and the action");
       try {
         return await this.#writer.act(request.device, request.action, call);
+      } finally {
+        this.#poke();
+      }
+    }
+    if (isChatVerb(verb)) {
+      try {
+        return await this.#chat.verb(request, call);
       } finally {
         this.#poke();
       }

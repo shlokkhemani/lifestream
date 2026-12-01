@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { audioCallAudio } from "@lifestreamprotocol/connect";
 import type { AdapterSource, CallAudioAdapter, Instant, Json, JsonObject } from "@lifestreamprotocol/core";
 import { FED } from "../../test/fed.js";
-import type { Part, Span } from "../rule.js";
+import type { Span } from "../../calls/join.js";
+import type { Part } from "../rule.js";
 
 export interface Head {
   readonly stated_ms: number;

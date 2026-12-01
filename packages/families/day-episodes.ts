@@ -143,7 +143,7 @@ const untimed = (atom: Atom): boolean => atom.flags.includes("date_only") || ato
 const unitKind = (atom: Atom): string => atom.unit.slice(0, atom.unit.indexOf("/"));
 const firstLine = (text: string): string => text.split("\n")[0] as string;
 const quietLine = (atom: Atom): boolean => atom.family === "messages" && untimed(atom) && atom.text.includes(" · ");
-const PLAIN = "plain";
+const LINED: ReadonlySet<string> = new Set(["plain", "social"]);
 const streamOf = (atom: Atom): string => atom.record?.source ?? atom.block?.key ?? "";
 const OWNER = "the user";
 const UNKNOWN = "an unknown number";
@@ -414,7 +414,7 @@ function finish(draft: Draft, span: Span, ctx: Context): Episode {
     episode.within = ctx.sittings.get(first.block.key) as string;
   }
   if (folder !== undefined) episode.folder = folder;
-  if (first.family === PLAIN) episode.product = productId(streamOf(first));
+  if (LINED.has(first.family)) episode.product = productId(streamOf(first));
   return episode;
 }
 
@@ -504,7 +504,7 @@ function titleOf(kind: Kind, atoms: Atom[]): string | null {
     case "payment":
       return merchant(first.text);
     default:
-      return first.family === PLAIN ? first.text : first.block?.title ?? first.text;
+      return LINED.has(first.family) ? first.text : first.block?.title ?? first.text;
   }
 }
 
@@ -546,7 +546,7 @@ function nameOf(kind: Kind, atoms: Atom[], title: string | null, count: number, 
     case "other":
       if (quietLine(first)) return first.text.slice(0, first.text.lastIndexOf(" · "));
       if (first.family === "health") return healthLine(first.text)?.name ?? "Health";
-      if (first.family === PLAIN) return productOf(products, streamOf(first)).row;
+      if (LINED.has(first.family)) return productOf(products, streamOf(first)).row;
       return first.block ? title ?? "" : capital(first.family);
     default:
       return title ?? capital(kind.replace("_", " "));

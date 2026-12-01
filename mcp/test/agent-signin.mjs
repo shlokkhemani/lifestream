@@ -320,7 +320,7 @@ before(async () => {
     }
     forward(false);
   });
-  listener = await listen(createHandler({ door, machine: home.ask.machine, log: line => void logged.push(line) }).public({
+  listener = await listen(createHandler({ door, machine: home.ask.machine, log: line => void logged.push(line), version: 'v1' }).public({
     machine: home.ask.machine, now: () => Date.now() + skew, clientDocument: url => readClientDocument(url, { get, waitMs: 500 }),
   }));
 });
@@ -836,7 +836,7 @@ test('17: a copied pass made to read from anywhere: initialize and a tool read t
 test('the operator\'s log blind where an agent fails: a pass refused or not an agent\'s says which listener and which client, a pass the door could not check is said, an agent\'s initialize is a session line naming its principal; never a pass', async () => {
   named('the operator\'s log');
   const lines = /** @type {Record<string, unknown>[]} */ ([]);
-  const local = await listen(createHandler({ door: home.url, machine: home.ask.machine, log: line => void lines.push(line) }));
+  const local = await listen(createHandler({ door: home.url, machine: home.ask.machine, log: line => void lines.push(line), version: 'v1' }));
   const client = `Synthetic-Bot/1.0 ${'x'.repeat(100)}`;
   const cut = client.slice(0, 80);
   /**

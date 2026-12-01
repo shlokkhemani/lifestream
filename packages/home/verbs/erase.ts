@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { canonical, flush, GONE, HOME_DB, isObject, LEDGER_DB, sourceName, tryLock, type FileLock, type HomeFolder, type Json, type OpenView, type RecordRef } from "@lifestreamprotocol/core";
-import { AI_FAMILY, LABELS_FAMILY, labelsFrom, voiceItem, type Change, type Family } from "@lifestreamprotocol/families";
+import { AI_FAMILY, LABELS_FAMILY, labelsFrom, voiceItem, type Change, type Family, type Labels, type Replicas } from "@lifestreamprotocol/families";
 import { holdCalls, type Scrub } from "@lifestreamprotocol/model";
 import { scrub } from "@lifestreamprotocol/privacy";
 import { readRef } from "../refs.js";
@@ -83,12 +83,17 @@ function keepsOf(said: { purge: boolean; rebuilding: boolean; sent: boolean }): 
 export interface Plan {
   family: Family;
   records: RecordRef[];
-  items: string[];
+  items: Forgotten[];
   units: { family: string; unit: string }[];
   days: string[];
   rebuilding: boolean;
   candidates: { id: string; source: string; stated: boolean }[];
   rows: Map<string, string[]>;
+}
+
+interface Forgotten {
+  family: string;
+  item: string;
 }
 
 interface Purged {
@@ -144,9 +149,10 @@ async function answered(ctx: VerbContext, asked: Asked, planned: Planned) {
   const { deliveries, unreadable } = purge ? await holding(ctx, registry, plan) : { deliveries: [], unreadable: [] };
   if (purge) ms.reads = planned.plan_ms + clock();
   if (!asked.apply) {
-    const sent = ctx.ledger.outbound.sentOf({ records: plan.records, items: plan.items, days: plan.days }, ctx.settings.day);
+    const items = plan.items.map((each) => each.item);
+    const sent = ctx.ledger.outbound.sentOf({ records: plan.records, items, days: plan.days }, ctx.settings.day);
     return {
-      applied: false, family: family.name, thing, records: plan.records, items: plan.items, units: plan.units,
+      applied: false, family: family.name, thing, records: plan.records, items, units: plan.units,
       sent, keeps: keepsOf({ purge, rebuilding: plan.rebuilding, sent: sent.length > 0 }),
       ...(purge ? { deliveries, unreadable } : {}),
     };
@@ -185,7 +191,7 @@ function planOf(ctx: ErasureContext, registry: Registry, family: Family, thing: 
   const view = ctx.db.view();
   try {
     const labels = labelsFrom((unit) => view.extract(LABELS_FAMILY, unit), ctx.settings.day);
-    const { records, items } = wholeChats(family.replicas(thing, view, labels), (key) => family.replicas!(key, view, labels), view);
+    const { records, items } = erasing(registry, family, thing, view, labels);
     if (records.length === 0) return { family, records, items, units: [], days: [], rebuilding: false, candidates, rows };
     const runs = new Set<number>();
     const changes = new Map<Family, Change[]>();
@@ -269,10 +275,7 @@ export async function applyErasure(ctx: ErasureContext, intent: Intent, plan: Pl
     const pending = await chatPending(ctx, registry, chats);
     const reached = [...records, ...pending.records];
     await (ctx.feedback ?? reportsOnDisk(ctx.folder, { drop: (hash) => void stagedFile(ctx.folder, hash).remove() }, (line) => ctx.going(JSON.stringify(line)))).forget(reached);
-    const forgotten = [
-      ...items.map((item) => ({ family: family.name, item })),
-      ...pending.items.map((item) => ({ family: AI_FAMILY, item })),
-    ];
+    const forgotten = [...items, ...pending.items.map((item) => ({ family: AI_FAMILY, item }))];
 
     const logsKept: string[] = [];
     const parts: Record<string, number> = {};
@@ -287,6 +290,7 @@ export async function applyErasure(ctx: ErasureContext, intent: Intent, plan: Pl
         units, reason: intent.reason ?? OWNERS, at_ms: now,
       });
       tx.tables.meta.delete(INTENT_META);
+      tx.tables.chat.eraseChats(chats);
       for (const { id } of purged) {
         for (const source of rows.get(id) ?? []) {
           const why = `purged by erasure run ${run}`;
@@ -548,7 +552,7 @@ async function chatPending(ctx: ErasureContext, registry: Registry, chats: reado
   if (erasedChats.size === 0) return { records: [], items: [], carried: [], files: [], others: new Set(), held: new Set() };
   const stage = openStage(ctx.folder);
   stage.erasing(chats);
-  const sealed: { source: string; key: string; files: string[]; audio: string | undefined; erased: boolean }[] = [];
+  const sealed: { source: string; kind: string; key: string; files: string[]; audio: string | undefined; erased: boolean }[] = [];
   const view = ctx.db.view();
   try {
     for (const source of lanes(ctx.folder)) {
@@ -566,10 +570,14 @@ async function chatPending(ctx: ErasureContext, registry: Registry, chats: reado
           const own = new Map(read.files.map((file) => [file.blob, deliveredFile(ctx.folder, directory, file.path)] as const));
           for await (const each of connector.read({ ...read, source }, deliveryReader(ctx.blobs, inboxLane(ctx.folder, source), own), view)) {
             const content = each.content;
+            if (each.kind === "chat") {
+              sealed.push({ source, kind: "chat", key: each.key, files: [], audio: undefined, erased: erasedChats.has(each.key) });
+              continue;
+            }
             if (each.kind !== "msg" || !isObject(content) || typeof content.chat !== "string") continue;
             const audio = isObject(content.voice) && typeof content.voice.audio === "string" ? content.voice.audio : undefined;
-            const photos = Array.isArray(content.photos) ? content.photos.filter((photo): photo is string => typeof photo === "string") : [];
-            sealed.push({ source, key: each.key, files: [...photos, ...(audio === undefined ? [] : [audio])], audio, erased: erasedChats.has(content.chat) });
+            const photos = [...stringsIn(content.photos), ...(isObject(content.seen) ? stringsIn(content.seen.photos) : [])];
+            sealed.push({ source, kind: "msg", key: each.key, files: [...photos, ...(audio === undefined ? [] : [audio])], audio, erased: erasedChats.has(content.chat) });
           }
         } catch {
         }
@@ -581,7 +589,7 @@ async function chatPending(ctx: ErasureContext, registry: Registry, chats: reado
     const held = new Set(files.filter((blob) => view.holds(blob)));
     const notes = new Set(mine.flatMap((question) => (question.audio === undefined ? [] : [question.audio])));
     return {
-      records: mine.map((question) => ({ source: question.source, kind: "msg", key: question.key })),
+      records: mine.map((question) => ({ source: question.source, kind: question.kind, key: question.key })),
       items: [...notes].filter((audio) => !held.has(audio)).map(voiceItem).sort(),
       carried: [...new Map(mine.flatMap((question) => question.files.map((blob) => [`${question.source}\0${blob}`, { source: question.source, blob }]))).values()],
       files, held,
@@ -592,7 +600,29 @@ async function chatPending(ctx: ErasureContext, registry: Registry, chats: reado
   }
 }
 
-type Replicas = { records: RecordRef[]; items: string[] };
+function stringsIn(value: Json | undefined): string[] {
+  return Array.isArray(value) ? value.filter((each): each is string => typeof each === "string") : [];
+}
+
+function erasing(registry: Registry, asked: Family, thing: string, view: OpenView, labels: Labels): { records: RecordRef[]; items: Forgotten[] } {
+  const records = new Map<string, RecordRef>();
+  const items = new Map<string, Forgotten>();
+  const seen = new Set<string>();
+  const name = (family: Family, each: string) => {
+    if (seen.has(`${family.name}\0${each}`)) return;
+    seen.add(`${family.name}\0${each}`);
+    const replicas = (key: string) => family.replicas?.(key, view, labels) ?? fail(`family ${family.name} cannot name a thing's replicas, so it cannot erase`);
+    const named = replicas(each);
+    const whole = wholeChats(named, replicas, view);
+    for (const record of whole.records) records.set(`${record.source}\0${record.kind}\0${record.key}`, record);
+    for (const item of whole.items) items.set(`${family.name}\0${item}`, { family: family.name, item });
+    for (const also of named.also ?? []) {
+      name(registry.families.find((other) => other.name === also.family) ?? fail(`family ${family.name} names ${also.thing} of family ${also.family}, which this home does not run`), also.thing);
+    }
+  };
+  name(asked, thing);
+  return { records: [...records.values()], items: [...items.values()] };
+}
 
 function wholeChats(named: Replicas, replicas: (key: string) => Replicas, view: OpenView): Replicas {
   const asked = named.records.filter((record) => sourceName(record.source).product === "ask");

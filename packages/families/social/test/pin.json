@@ -1,0 +1,11 @@
+{
+  "family": "social",
+  "key": {
+    "code": "1",
+    "adapters": {
+      "social/x": "1"
+    }
+  },
+  "rows": 2,
+  "digest": "sha256:1e3e1648afb0bf2e7ceb46035c53e865e81bff6a0bf8ac0e1df875f8ab716210"
+}

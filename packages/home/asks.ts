@@ -270,6 +270,7 @@ export const planKind: Kind<PlanData, Planned[], PlanResult, PlanState> = {
   },
   chunk(main, running, received) {
     const family = running.job.key;
+    const told = new Set(main.families.get(family)?.told);
     return [{
       work(tx) {
         for (const planned of received) {
@@ -281,12 +282,19 @@ export const planKind: Kind<PlanData, Planned[], PlanResult, PlanState> = {
           if (!tx.tables.dirty.planned(family, unit, marks, read)) continue;
           running.state.planned++;
           let wrote = 0;
-          for (const row of planned.rows) if (tx.derived.enrichments.put(row)) wrote++;
+          const now = main.now();
+          for (const row of planned.rows) {
+            if (!tx.derived.enrichments.put(row)) continue;
+            wrote++;
+            if (told.has(row.prompt) && (row.state === "done" || row.state === "refused" || row.state === "given-up")) {
+              tx.tables.arrivals.answered(family, row.item, row.input_hash, now);
+            }
+          }
           for (const { item, prompt } of planned.gone) wrote += tx.derived.enrichments.delete(family, item, prompt);
           for (const row of planned.asks) tx.tables.asks.put(row);
           for (const { item, prompt } of planned.dropped) tx.tables.asks.delete(family, item, prompt);
           running.state.rows += wrote;
-          if (wrote > 0) tx.tables.events.append({ at_ms: main.now(), kind: "enrichment", key: family, detail: { unit, rows: wrote } });
+          if (wrote > 0) tx.tables.events.append({ at_ms: now, kind: "enrichment", key: family, detail: { unit, rows: wrote } });
         }
       },
     }];

@@ -18,6 +18,8 @@ final class PagesTests: XCTestCase {
         "agentGuides": { _ = try JSONDecoder().decode(HomeLink.Pages.AgentGuides.self, from: $0) },
         "search": { _ = try JSONDecoder().decode(HomeLink.Pages.Search.self, from: $0) },
         "searchKind": { _ = try JSONDecoder().decode(HomeLink.Pages.SearchKind.self, from: $0) },
+        "track": { _ = try JSONDecoder().decode(HomeLink.Pages.Track.self, from: $0) },
+        "citation": { _ = try JSONDecoder().decode(HomeLink.Pages.Citation.self, from: $0) },
         "places": { _ = try JSONDecoder().decode(HomeLink.Pages.Places.self, from: $0) },
         "place": { _ = try JSONDecoder().decode(HomeLink.Pages.Place.self, from: $0) },
         "placeEdit": { _ = try JSONDecoder().decode(HomeLink.Pages.PlaceEdit.self, from: $0) },

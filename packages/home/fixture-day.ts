@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { vendorOf, type Connector, type Entry } from "@lifestreamprotocol/connect";
 import { HOME_STORE, openHome, scratchFolder, type Adapter, type BlobStore, type Head, type HomeDb, type HomeFolder, type InputRecord, type JobRow, type JsonObject, type OpenView, type Tx } from "@lifestreamprotocol/core";
-import { absentMembers, accountFaults, LABELS_FAMILY, renderDay, statedFaults, textFamilyOf, type DayDocument, type Family, type LabelUnits, type RenderedDay } from "@lifestreamprotocol/families";
+import { absentMembers, accountFaults, LABELS_FAMILY, labelsFrom, renderDay, statedFaults, textFamilyOf, type DayDocument, type Family, type LabelUnits, type RenderedDay } from "@lifestreamprotocol/families";
 import { copyOf } from "./catalog.js";
 import { extractCursor, extractKind } from "./derive.js";
 import { declaredOf, releaseAdmitted } from "./folders.js";
@@ -554,6 +554,8 @@ export async function inspectLanding(
     const shownUnits = new Set<string>();
     const printed = new Set<string>();
     const lined = new Map<string, string[]>();
+    const thingLabels = labelsFrom((unit) => view.extract(LABELS_FAMILY, unit), settings.day);
+    const itemRecords = (name: string, item: string) => built.find((each) => each.name === name)?.replicas?.(item, view, thingLabels).records ?? [];
     let printing = 0;
     for (const day of days) {
       let rendered: RenderedDay;
@@ -567,29 +569,31 @@ export async function inspectLanding(
       const shownLines = JSON.parse(rendered.lines) as number[][];
       const shown = new Set(shownLines.flat());
       faults.push(...accountFaults(doc).map((fault) => `days.${fault}`));
-      const its = dayLinesOf(day, doc, shownLines, rendered.txt, ours, throughUnits);
-      if (its.length > 0) printing++;
-      say(...its);
+      const throughItem = new Set<number>();
       for (const atom of doc.atoms) {
         const visible = shown.has(atom.n);
         if (visible) {
           for (const unit of atom.units) shownUnits.add(familyUnit(atom.family, unit));
         }
-        if (atom.record === undefined || !ours.has(atom.record.source)) continue;
-        const key = recordKey(atom.record);
-        if (visible) printed.add(key);
+        const records = (atom.record !== undefined ? [atom.record] : atom.item !== undefined ? itemRecords(atom.family, atom.item) : []).filter((record) => ours.has(record.source));
+        if (atom.record === undefined && records.length > 0) throughItem.add(atom.n);
         const text = [atom.block?.title, atom.text].filter((each) => each !== undefined && each !== "").join(" · ");
-        if (text !== "") {
+        for (const key of records.map(recordKey)) {
+          if (visible) printed.add(key);
+          if (text === "") continue;
           const held = lined.get(key) ?? [];
           if (!held.includes(text)) held.push(text);
           lined.set(key, held);
         }
       }
+      const its = dayLinesOf(day, doc, shownLines, rendered.txt, ours, throughUnits, throughItem);
+      if (its.length > 0) printing++;
+      say(...its);
     }
     if (printing === 0) say("(no line on any day)");
     const chats = new Set<string>();
     const opensNowhere = new Set<string>();
-    const unread = new Map<string, { kind: string; keys: string[] }>();
+    const unread = new Map<string, { member: string; kind: string; keys: string[] }>();
     for (const head of landed) {
       const row = view.source(head.source)!;
       const family = textFamilyOf(built, row, head.kind);
@@ -623,9 +627,9 @@ export async function inspectLanding(
       say(`search ${head.kind} ${head.key}: ${found === "" ? (skip && nothing ? skippedWords : "(no words)") : `${found.replace(/\s+/gu, " ").slice(0, 120)}${own ? "" : " (its day line's words)"}`}`);
       if (nothing && !skip) {
         for (const member of adaptersOf(folder, connector?.id, head.kind)) {
-          const held = unread.get(member) ?? { kind: head.kind, keys: [] };
+          const held = unread.get(`${member}\0${head.kind}`) ?? { member, kind: head.kind, keys: [] };
           held.keys.push(head.key);
-          unread.set(member, held);
+          unread.set(`${member}\0${head.kind}`, held);
         }
       }
       const open = recordOpen(connector, head.kind, { account: row.account, key: head.key, content: version.content });
@@ -650,7 +654,7 @@ export async function inspectLanding(
         }
       }
     }
-    for (const [member, { kind, keys }] of unread) {
+    for (const { member, kind, keys } of unread.values()) {
       const named = `${keys.slice(0, 3).join(", ")}${keys.length > 3 ? ", …" : ""}`;
       faults.push(`${member}: reads ${keys.length} ${kind} record${keys.length === 1 ? "" : "s"} as nothing (${named}): no day prints ${keys.length === 1 ? "it" : "them"} and no search finds ${keys.length === 1 ? "it" : "them"} (one its adapter leaves out on purpose, test/fixture.ts names in \`export const skipped = ["<kind> <key>"]\`)`);
     }
@@ -695,8 +699,8 @@ function adaptersOf(folder: Entry, connector: string | undefined, kind: string):
   });
 }
 
-function dayLinesOf(day: string, doc: DayDocument, printed: readonly number[][], txt: string, sources: ReadonlySet<string>, units: ReadonlySet<string>): string[] {
-  const ours = new Set(doc.atoms.filter((atom) => (atom.record !== undefined && sources.has(atom.record.source)) || atom.units.some((unit) => units.has(familyUnit(atom.family, unit)))).map((atom) => atom.n));
+function dayLinesOf(day: string, doc: DayDocument, printed: readonly number[][], txt: string, sources: ReadonlySet<string>, units: ReadonlySet<string>, items: ReadonlySet<number> = new Set()): string[] {
+  const ours = new Set(doc.atoms.filter((atom) => (atom.record !== undefined && sources.has(atom.record.source)) || items.has(atom.n) || atom.units.some((unit) => units.has(familyUnit(atom.family, unit)))).map((atom) => atom.n));
   return txt.split("\n").flatMap((text, index) => ((printed[index] ?? []).some((n) => ours.has(n)) ? [`${day} ${text}`] : []));
 }
 

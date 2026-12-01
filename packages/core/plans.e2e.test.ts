@@ -499,6 +499,11 @@ function exercise(path: string, during: Window): string[] {
       void view.snapshot;
       view.derived.days.page(undefined, undefined, undefined, 10);
       view.derived.next.units(FAMILY, null, 50);
+      view.tables.arrivals.after(0, 10);
+      view.tables.arrivals.at(1);
+      view.tables.arrivals.top();
+      view.tables.arrivals.startOf(0);
+      view.tables.prints.of("2026-10-26", "inputs");
       view.planUndo(first.run);
     } finally {
       view.close();
@@ -560,6 +565,12 @@ function exercise(path: string, during: Window): string[] {
       tx.tables.runs.unfinished("import", `${A} ${twice.id}`, slices);
       tx.tables.runs.running();
       tx.tables.runs.interrupt(NOW);
+      tx.tables.arrivals.answered("voice", "item-1", "sha256:a", NOW);
+      tx.tables.arrivals.prune(NOW + 40 * DAY_MS);
+      tx.tables.prints.put("2026-10-26", "inputs-1", { [FAMILY]: 1 }, 1, NOW - 5 * DAY_MS);
+      tx.tables.prints.put("2026-10-26", "inputs-1", { [FAMILY]: 2 }, 2, NOW - 4 * DAY_MS);
+      tx.tables.prints.put("2026-10-26", "inputs-2", { [FAMILY]: 3 }, 3, NOW - 3 * DAY_MS);
+      tx.tables.prints.prune(NOW);
     });
   } finally {
     db.close();

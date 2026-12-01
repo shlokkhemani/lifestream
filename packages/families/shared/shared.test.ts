@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { nameParty, unknownName } from "./cast.js";
-import { handleId, piecesText, sha256, type Handle, type Json, type PersonRecord } from "@lifestreamprotocol/core";
+import { handleId, piecesText, sha256, type Handle, type Json, type MessagesAdapter, type PersonRecord } from "@lifestreamprotocol/core";
+import type { Given } from "../family.js";
+import { networksOf } from "../messages/networks.js";
+import { TestHome } from "../test/drive.js";
 import { contactId, contactPhotoBytes } from "./contact.js";
-import { buildLabels, foldProviders, labelReading } from "./labels.js";
+import { buildLabels, foldProviders, labelReading, ownerNamesOf, readLabels } from "./labels.js";
 import {
   alsoCalled, BUSINESS_LEVEL, businessNames, calledId, cardParts, contactPersonId, detailsOf, judged, mergeTree, organise, readCard, resolve, sameIdOf, serviceOf, suggestionId,
   whoseDetails, youOf, type Details, type DetailsStatement, type OwnHandle, type People, type Person, type RecordState, type Seen,
@@ -504,5 +507,28 @@ describe("You: one answer, own accounts always joined, apart from the list", () 
     const both = leaving([person("r", "R", [rPhone]), person("x", "X", [xPhone], { merged_into: "r" })], [`FN:Person R\r\nTEL:${rPhone.value}\r\nEMAIL:${address.value}`, xCard]);
     expect(both).toEqual([["x", ["phone:+15550000611", "phone:+15550000612"]]]);
     record.leaving = { held, both };
+  });
+});
+
+describe("the owner's names on a network", () => {
+  it("folds every version of every label stating them, of every source, so a name the owner went by before still names them", () => {
+    const adapter: MessagesAdapter = {
+      version: "1", kinds: ["msg"], message: () => null, group: () => false, members: () => [],
+      labels: { kinds: ["profile", "chat"] },
+      label: ({ version }) => version.kind === "profile" ? { names: [], owner: (version.content as { names: string[] }).names } : { names: [] },
+    };
+    const given: Given<MessagesAdapter> = { product: "net-m", name: "Example net-m", vendor: "example", type: "messages", adapter };
+    const home = new TestHome("families-owner-names-");
+    try {
+      home.land("net-m:owner-a:export", 1_000, [{ kind: "profile", key: "owner-a", content: { names: ["Owner Before", " owner.a "] } }, { kind: "chat", key: "7", content: {} }]);
+      home.land("net-m:owner-a:export", 2_000, [{ kind: "profile", key: "owner-a", content: { names: ["Owner A\u0301", "owner.a"] } }]);
+      home.land("net-m:owner-b:export", 3_000, [{ kind: "profile", key: "owner-b", content: { names: ["Owner Second"] } }]);
+      const expected = ["Owner Before", "Owner Second", "Owner \u00c1", "owner.a"];
+      expect(home.read((view) => ownerNamesOf(view, networksOf([given]), "net-m"))).toEqual(expected);
+      const labels = home.read((view) => readLabels(view, null, { messages: [given], own: [] }));
+      expect([labels.owner?.("net-m"), labels.contents.get("owner:net-m"), labels.owner?.("net-x")]).toEqual([expected, { owner: expected }, []]);
+    } finally {
+      home.close();
+    }
   });
 });

@@ -15,7 +15,7 @@ import { openHandles } from '../lib/ask/handles.mjs';
 import { DoorRefusal } from '../lib/errors.mjs';
 import { openWrapper } from '../lib/hiding.mjs';
 import { NOTICE } from '../lib/shape.mjs';
-import { ASK_TOOLS, INSTRUCTIONS, NOTE_IT, UNREAD_ACCESS, search, serverOf } from '../lib/tools.mjs';
+import { ASK_TOOLS, NOTE_IT, UNREAD_ACCESS, V1_INSTRUCTIONS as INSTRUCTIONS, search, serverOf } from '../lib/tools.mjs';
 import { ONE_OF } from '../lib/tools/access.mjs';
 import { until } from './until.mjs';
 
@@ -56,7 +56,7 @@ function fakeDoor(routes, access = FULL) {
 /** @param {ReturnType<typeof fakeDoor>} door */
 async function connected(door) {
   const [near, far] = InMemoryTransport.createLinkedPair();
-  const server = serverOf(/** @type {any} */ ({ door }), () => undefined);
+  const server = serverOf(/** @type {any} */ ({ door }), () => undefined, { version: 'v1' });
   await server.connect(far);
   const client = new Client({ name: 'synthetic-agent', version: '1.0.0' });
   await client.connect(near);
@@ -193,7 +193,7 @@ before(async () => {
       else waiting.shift()?.(line);
     });
   });
-  const server = createServer(createHandler({ door: home.url, machine: home.ask.machine, log: () => undefined }));
+  const server = createServer(createHandler({ door: home.url, machine: home.ask.machine, log: () => undefined, version: 'v1' }));
   await new Promise(done => server.listen(0, '127.0.0.1', () => done(undefined)));
   servers.push(server);
   url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;

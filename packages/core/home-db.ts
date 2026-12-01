@@ -121,6 +121,20 @@ const MIGRATIONS: readonly Migration[] = [
     ALTER TABLE poll_cursors ADD COLUMN start_ms INTEGER`),
   (db) => db.exec("DELETE FROM meta WHERE key >= 'people:request:' AND key < 'people:request;'"),
   modelsMove,
+  (db) => db.exec(`CREATE TABLE chat_turns (chat TEXT PRIMARY KEY, submission TEXT NOT NULL UNIQUE, question_n INTEGER NOT NULL, answer_n INTEGER NOT NULL,
+      model TEXT NOT NULL, thinking TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN ('all', 'names', 'none')), started_ms INTEGER NOT NULL,
+      owner_run TEXT NOT NULL, lease_until_ms INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+    CREATE TABLE chat_submissions (submission TEXT PRIMARY KEY, chat TEXT NOT NULL, question_n INTEGER NOT NULL, answer_n INTEGER NOT NULL, at_ms INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+    CREATE INDEX chat_submissions_at ON chat_submissions(at_ms);
+    CREATE INDEX chat_submissions_chat ON chat_submissions(chat)`),
+  (db) => db.exec(`CREATE TABLE arrivals (
+      n INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL,
+      seq INTEGER, family TEXT, item TEXT, input TEXT,
+      CHECK ((seq IS NOT NULL AND coalesce(family, item, input) IS NULL) OR (seq IS NULL AND family IS NOT NULL AND item IS NOT NULL AND input IS NOT NULL))
+    ) STRICT;
+    CREATE UNIQUE INDEX arrivals_answer ON arrivals(family, item, input) WHERE family IS NOT NULL;
+    CREATE TABLE prints (day TEXT NOT NULL, inputs TEXT NOT NULL, seqs TEXT NOT NULL, n INTEGER NOT NULL, at_ms INTEGER NOT NULL,
+      PRIMARY KEY (day, inputs)) STRICT, WITHOUT ROWID`),
 ];
 
 function modelsMove(db: Database.Database): void {
@@ -166,9 +180,9 @@ export function metaAsItLies(folder: HomeFolder, keys: readonly string[]): { ver
   }
 }
 
-const SMALL = ["sources", "devices", "polls", "poll_cursors", "cursors", "jobs", "controls", "grants", "meta", "spans", "backfills", "custody", "attempts", "lost_files"];
+const SMALL = ["sources", "devices", "polls", "poll_cursors", "cursors", "jobs", "controls", "grants", "meta", "spans", "backfills", "custody", "attempts", "lost_files", "chat_turns", "chat_submissions", "prints"];
 export const homeSchema = new Schema({
-  name: "home.db", file: "home.db", base: 22, baseline: readFileSync(new URL("./schema.sql", import.meta.url), "utf8"), migrations: MIGRATIONS, small: SMALL, indexed: [30, 35],
+  name: "home.db", file: "home.db", base: 22, baseline: readFileSync(new URL("./schema.sql", import.meta.url), "utf8"), migrations: MIGRATIONS, small: SMALL, indexed: [30, 35, 40],
 });
 export const SETTINGS_MOVE = { key: "move:settings", version: homeSchema.base + MIGRATIONS.indexOf(modelsMove) + 1 } as const;
 export const MIN_SQLITE = "3.51.3";
@@ -219,7 +233,7 @@ export function openHome(folder: HomeFolder, mode: OpenMode, options: OpenOption
     if (mode !== "read" && options.ownCheckpoints === true) db.pragma("wal_autocheckpoint = 0");
     const clock = options.clock ?? Date.now;
     const day = options.day ?? (() => UTC_DAYS);
-    return new Home(path, mode, db, migrated, () => civilDay(clock(), day()));
+    return new Home(path, mode, db, migrated, clock, () => civilDay(clock(), day()));
   } catch (error) {
     db?.close();
     throw homeError(error);
@@ -235,11 +249,12 @@ class Home implements HomeDb {
     readonly mode: OpenMode,
     private readonly db: Database.Database,
     readonly migrated: Migrated | null,
+    clock: () => number,
     today: () => string,
   ) {
     this.#sql = new Sql(db);
     const stored = new Stored(this.#sql, today);
-    this.#tx = { records: new Records(this.#sql, stored), tables: tables(this.#sql), derived: derived(this.#sql), tally: tallyOf(this.#sql), stored, moved: this.#sql.moved };
+    this.#tx = { records: new Records(this.#sql, stored, clock), tables: tables(this.#sql), derived: derived(this.#sql), tally: tallyOf(this.#sql), stored, moved: this.#sql.moved };
   }
 
   commit<T>(work: (tx: Tx) => T, options: { secure?: boolean } = {}): T {

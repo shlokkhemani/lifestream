@@ -175,7 +175,7 @@ describe("the model package: each way it could fail, written before the code", (
     expect(home.ledger.resting(home.now())).toEqual(new Map());
     home.close();
     const after = schemaOf(path) as typeof before;
-    const hiding = /^(placeholder_|outbound|sent_copies|attempt_copies|reply_marks|sqlite_autoindex_placeholder_|sqlite_autoindex_reply_marks_|access|calls|call_withheld|call_came|call_code|call_opened|call_items|unlisted|reader_reads|reader_kinds|sqlite_autoindex_access|sqlite_autoindex_call|sqlite_autoindex_unlisted|sqlite_autoindex_reader_)/u;
+    const hiding = /^(placeholder_|outbound|sent_copies|attempt_copies|reply_marks|sqlite_autoindex_placeholder_|sqlite_autoindex_reply_marks_|access|calls|call_withheld|call_came|call_code|call_opened|call_items|unlisted|reader_reads|reader_kinds|v2_handle_|sqlite_autoindex_access|sqlite_autoindex_call|sqlite_autoindex_unlisted|sqlite_autoindex_reader_|sqlite_autoindex_v2_handle_)/u;
     expect(before.filter((object) => !after.some((now) => now.name === object.name)).map((object) => object.name)).toEqual(["paid", "paid_grant"]);
     expect(after.filter((object) => !before.some((then) => then.name === object.name)).map((object) => object.name).filter((name) => !hiding.test(name))).toEqual(["prices", "sqlite_autoindex_prices_1"]);
     expect(after.filter((object) => !["prices", "sqlite_autoindex_prices_1"].includes(object.name) && !hiding.test(object.name))).toEqual(before.filter((object) => !["paid", "paid_grant"].includes(object.name)));

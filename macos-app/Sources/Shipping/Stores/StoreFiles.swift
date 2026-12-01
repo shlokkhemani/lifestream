@@ -5,10 +5,21 @@ import HomeLink
 public struct StoreFiles: Sendable {
     public let home: URL
     public let lifestream: [URL]
+    private let homeForms: [URL]
+    private let homeFormParts: [[String]]
+    private let neverFolders: [(folder: String, parts: [String])]
 
     public init(home: URL, lifestream: [URL]) {
         self.home = home
         self.lifestream = lifestream
+        let forms = Self.forms(of: home)
+        homeForms = forms
+        homeFormParts = forms.map(\.pathComponents)
+        let own = lifestream.flatMap { folder in
+            Self.forms(of: folder).flatMap { form in forms.compactMap { Self.parts(of: form.pathComponents, under: $0.pathComponents) } }
+        }
+        neverFolders = NeverRead.folders.map { (folder: $0, parts: Self.partsOf($0)) }
+            + own.map { (folder: "Lifestream's own folder", parts: $0) }
     }
 
     public enum NeverRead {
@@ -99,17 +110,21 @@ public struct StoreFiles: Sendable {
         return url
     }
 
+    func admitDescendant(_ url: URL, resolved: URL) throws {
+        try hold(url, resolved: resolved, spelled: nil)
+    }
+
     private func hold(_ url: URL, resolved: URL, spelled: String?) throws {
         let said = spelled ?? "a file the store names"
-        let homes = Self.forms(of: home)
-        func inside(_ url: URL) -> [String]? { homes.lazy.compactMap { Self.parts(of: url, under: $0) }.first }
-        guard let real = inside(resolved), let lexical = inside(url.standardizedFileURL) else {
+        func inside(_ components: [String]) -> [String]? {
+            homeFormParts.lazy.compactMap { Self.parts(of: components, under: $0) }.first
+        }
+        guard let real = inside(resolved.pathComponents), let lexical = inside(url.standardizedFileURL.pathComponents) else {
             throw Unsafe(reason: "\(said) lies outside the home folder")
         }
         guard !real.isEmpty else { throw Unsafe(reason: "\(said) names the home folder itself") }
-        let own = lifestream.flatMap { folder in Self.forms(of: folder).flatMap { form in homes.compactMap { Self.parts(of: form, under: $0) } } }
         for parts in [lexical, real] {
-            if let fault = Self.denied(parts, own: own) { throw Unsafe(reason: "\(said) \(fault)") }
+            if let fault = Self.denied(parts, never: neverFolders) { throw Unsafe(reason: "\(said) \(fault)") }
         }
     }
 
@@ -122,15 +137,12 @@ public struct StoreFiles: Sendable {
         return forms.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
-    private static func parts(of url: URL, under root: URL) -> [String]? {
-        let rootParts = root.pathComponents
-        let parts = url.pathComponents
+    private static func parts(of parts: [String], under rootParts: [String]) -> [String]? {
         guard parts.count >= rootParts.count, Array(parts.prefix(rootParts.count)) == rootParts else { return nil }
         return parts.dropFirst(rootParts.count).map { $0.lowercased() }
     }
 
-    private static func denied(_ parts: [String], own: [[String]]) -> String? {
-        let never = NeverRead.folders.map { (folder: $0, parts: partsOf($0)) } + own.map { (folder: "Lifestream's own folder", parts: $0) }
+    private static func denied(_ parts: [String], never: [(folder: String, parts: [String])]) -> String? {
         for (folder, folderParts) in never where parts.count >= folderParts.count && Array(parts.prefix(folderParts.count)) == folderParts {
             return "lies under \(folder), which is never read"
         }

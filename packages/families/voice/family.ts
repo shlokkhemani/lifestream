@@ -40,6 +40,7 @@ export function voiceFamily(given: readonly Given<VoiceAdapter>[]): Family {
     code: "2",
     inputs: given.map((each): FamilyInput => ({ sources: { product: [each.product] }, kinds: [...each.adapter.kinds], role: "evidence" })),
     prompts: { [VOICE_TRANSCRIPT]: VOICE_TRANSCRIPT_PROMPT },
+    told: [VOICE_TRANSCRIPT],
     readers: READERS,
     ...(recorders.length === 0 ? {} : { works: { voice: { product: recorders } } }),
 

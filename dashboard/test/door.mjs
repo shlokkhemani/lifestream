@@ -1038,7 +1038,8 @@ test('W1, W2: where the person was shown other than the door says, a guess shown
   assert.deepEqual([nights['2026-09-25'], nights['2026-09-26'], nights['2026-09-27']],
     [{ name: 'Lisbon', guessed: true }, { name: 'Lisbon', guessed: false }, null]);
   const year = await read(`/api/life/where?${new URLSearchParams({ from: '2026-01-01', to: '2026-12-31', grain: 'month' })}`);
-  const months = Array.from({ length: 12 }, (_, index) => `2026-${String(index + 1).padStart(2, '0')}`).filter(month => Date.parse(`${month}-01T00:00:00Z`) < year.to_ms);
+  const lastMonth = lookup(await read('/api/clock'), year.to_ms - 1).day.slice(0, 7);
+  const months = Array.from({ length: 12 }, (_, index) => `2026-${String(index + 1).padStart(2, '0')}`).filter(month => month <= lastMonth);
   assert.deepEqual(year.summaries.map(summary => summary.period), months);
   summary.where = { day: pieces.map(piece => [piece.kind, piece.how, named(piece)]), nights };
 });

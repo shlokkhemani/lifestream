@@ -15,6 +15,7 @@ import { ask, askHome } from "./socket.js";
 import { count, filesUnder, inFlight, left, MINUTE, note, quiet, sharded, SOURCE } from "./test/erasures.js";
 import { artifact, hex, makeRoot, readHome, readLedger, removeRoot, TICK_MS, until } from "./test/harness-root.js";
 import { ship, shipFiles } from "./test/harness-deliveries.js";
+import { startHome } from "./home.js";
 import { startHere } from "./test/harness-home.js";
 import { context, land, messages, openTestHome, removeDir, T0, tempDir, writeFolder, type TestHome } from "./test/ops-support.js";
 import { INTENT_META, recordFailure, resumeErasure, standingIntent } from "./verbs/erase.js";
@@ -778,5 +779,32 @@ describe("an erasure's intent", () => {
     expect(await resumeErasure(ctx, standingIntent(ctx)!)).toBeNull();
     const ended = holds("zqxthirderror");
     expect({ rewritten, applied, ended }).toEqual({ rewritten: false, applied: false, ended: false });
+  });
+});
+
+describe("an erasure of a conversation Chat is answering", () => {
+  it("leaves its turn or its submissions in home.db, keeps another conversation's, and the conversation takes no turn and no answer after", async () => {
+    const root = makeRoot("lifestream-erasure-chat-", { sources: {} });
+    onTestFinished(() => removeRoot(root));
+    const home = await startHome(root, { registry: new URL("./test/ask-registry.ts", import.meta.url), tickMs: TICK_MS, stopGraceMs: 50, log: () => undefined });
+    onTestFinished(() => home.stop());
+    const sock = testSocket(root);
+    const [erased, kept] = ["1795168800000-0a1b2c", "1795168800001-0d0e0f"];
+    const begin = (chat: string, submission: string) => ask(sock, {
+      verb: "chat-begin", submission, chat, title: "A synthetic conversation", question: { text: "A synthetic question?" }, model: "synthetic-model", thinking: "low", level: "all", door_run: "door-run-a",
+    });
+    const rows = () => readHome(root, (db) => ({
+      turns: db.prepare("SELECT chat FROM chat_turns ORDER BY chat").pluck().all(),
+      submissions: db.prepare("SELECT chat FROM chat_submissions ORDER BY chat").pluck().all(),
+    }));
+    await begin(erased, "submission-erased");
+    await begin(kept, "submission-kept");
+    expect(rows()).toEqual({ turns: [erased, kept], submissions: [erased, kept] });
+
+    await askHome(sock, "erase", ["ai", `${erased}:0001`, "--apply"]);
+    expect(rows()).toEqual({ turns: [kept], submissions: [kept] });
+    await expect(begin(erased, "submission-erased")).rejects.toMatchObject({ code: "CHAT_ERASED" });
+    await expect(ask(sock, { verb: "chat-finish", chat: erased, submission: "submission-erased", answer: { at_ms: Date.now(), text: "Too late.", end: "done" } })).rejects.toMatchObject({ code: "CHAT_ERASED" });
+    expect(rows()).toEqual({ turns: [kept], submissions: [kept] });
   });
 });

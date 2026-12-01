@@ -13,6 +13,7 @@ export interface SearchReads {
   building(machine: string): { done: number; of: number } | null;
   product(id: string): string;
   newestDay(month: string, today: string): string | null;
+  withSession?<T>(ask: PageAsk, run: () => Promise<T>): Promise<T>;
 }
 
 type Search = AnswerOf<"search">;
@@ -49,9 +50,12 @@ export function searchPage(reads: SearchReads): PageHandler<Search> {
   return {
     params: WORDS,
     open: async (ask, use) => {
-      const position = reads.position();
-      const body = await searchBody(reads, ask);
-      return use({ position, inputs: [sha256(JSON.stringify(body))], counting: false, build: () => body });
+      const run = async () => {
+        const position = reads.position();
+        const body = await searchBody(reads, ask);
+        return use({ position, inputs: [sha256(JSON.stringify(body))], counting: false, build: () => body });
+      };
+      return reads.withSession === undefined ? run() : reads.withSession(ask, run);
     },
   };
 }
@@ -61,9 +65,12 @@ export function searchKindPage(reads: SearchReads): PageHandler<SearchKind> {
     params: SEEING,
     open: async (ask, use) => {
       if (!ask.query.has("see") && !ask.query.has("cursor")) refuse(422, "BAD_PARAMETER", SEE_OR_CURSOR);
-      const position = reads.position();
-      const body = await kindBody(reads, ask);
-      return use({ position, inputs: [sha256(JSON.stringify(body))], counting: false, build: () => body });
+      const run = async () => {
+        const position = reads.position();
+        const body = await kindBody(reads, ask);
+        return use({ position, inputs: [sha256(JSON.stringify(body))], counting: false, build: () => body });
+      };
+      return reads.withSession === undefined ? run() : reads.withSession(ask, run);
     },
   };
 }

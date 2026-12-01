@@ -1,6 +1,6 @@
 import type { JsonObject } from "@lifestreamprotocol/core";
 import type { Fixture } from "../../../test/drive.js";
-import { labelledLink } from "../../../shared/meta-export.js";
+import { firstFile, labelledLink, statedKey } from "../../../shared/meta-export.js";
 import { JPEG, metaFixture, metaJson, MP4, mojibake, WEBP } from "../../meta/test/fixtures.js";
 
 export const HANDLE = "person-a";
@@ -15,10 +15,16 @@ const A = "your_instagram_activity";
 export const THREAD_B = `${A}/messages/inbox/personb_1000000000000001`;
 export const THREAD_C = "message_requests/personc_1000000000000002";
 
+export const POSTED_MEDIA = ["media/posts/202509/10000000000000001_n.jpg", "media/posts/10000000000000002_n.mp4"];
+export const REEL = "media/reels/202509/10000000000000006_n.mp4";
+export const REPOSTED = "https://www.instagram.com/p/AAAAAAAAAA4/";
+export const SAVED = "https://www.instagram.com/p/AAAAAAAAAA5/";
+
 export const MEDIA: Record<string, Buffer> = {
   "media/posts/202509/10000000000000001_n.jpg": JPEG(1),
   "media/posts/10000000000000002_n.mp4": MP4(2),
   "media/igtv/202509/10000000000000003_n.mp4": MP4(3),
+  "media/reels/202509/10000000000000006_n.mp4": MP4(6),
   "media/stories/202509/10000000000000004_n.jpg": JPEG(4),
   "media/stories/202509/10000000000000005_n.webp": WEBP(5),
   [`${THREAD_B}/photos/10000000000000010_n.jpg`]: JPEG(10),
@@ -30,30 +36,46 @@ function postMedia(uri: string, time: number, title: string): JsonObject {
   return { uri, creation_timestamp: time, media_metadata: camera, title, cross_post_source: { source_app: "FB" }, dubbing_info: [], media_variants: [] };
 }
 
-function post(fbid: string, time: number, caption: string, media: JsonObject): JsonObject {
+function post(time: number, caption: string, media: JsonObject | undefined): JsonObject {
   return {
     timestamp: time,
     media: [],
     label_values: [
       { label: "Caption", value: caption },
-      { label: "Media", media: [media] },
+      ...(media === undefined ? [] : [{ label: "Media", media: [media] }]),
       { label: "Creation time", timestamp_value: time },
       { label: "Marked as AI generated", vec: [] },
       { title: "Metadata", dict: [{ label: "Latitude", value: "0.000001", dict: [{ label: "Source", value: "Synthetic" }], title: "" }] },
       { label: "Visibility", value: "Public" },
     ],
-    fbid,
   };
 }
 
-function liked(fbid: string, time: number, href: string, owner: string): JsonObject {
+export const reelMedia: JsonObject = {
+  uri: REEL, creation_timestamp: at("2026-09-05T19:00:00Z"), title: "A synthetic reel",
+  media_metadata: { video_metadata: { subtitles: { uri: "media/reels/202509/10000000000000006_n.vtt", creation_timestamp: at("2026-09-05T19:00:00Z") }, exif_data: [] }, ...camera },
+  cross_post_source: { source_app: "FB" },
+};
+
+export function reelAsPost(): JsonObject {
+  return post(at("2026-09-05T19:00:00Z"), "A synthetic reel", reelMedia);
+}
+
+function owner(name: string, username: string, link?: string): JsonObject {
+  return {
+    title: "Owner",
+    dict: [{ dict: [...(link === undefined ? [] : [{ label: "URL", value: link, href: link }]), { label: "Name", value: name }, { label: "Username", value: username }], title: "" }],
+  };
+}
+
+function liked(fbid: string, time: number, href: string, by: string): JsonObject {
   return {
     timestamp: time,
     media: [],
     label_values: [
       { label: "URL", value: href, href },
       { label: "Caption", value: "" },
-      { title: "Owner", dict: [{ dict: [{ label: "URL", value: `https://www.instagram.com/${owner}` }, { label: "Name", value: "Synthetic Owner" }, { label: "Username", value: owner }], title: "" }] },
+      { title: "Owner", dict: [{ dict: [{ label: "URL", value: `https://www.instagram.com/${by}` }, { label: "Name", value: "Synthetic Owner" }, { label: "Username", value: by }], title: "" }] },
     ],
     fbid,
   };
@@ -63,15 +85,31 @@ function message(sender: string, time: string, fields: JsonObject): JsonObject {
   return { sender_name: sender, timestamp_ms: Date.parse(time), ...fields, is_geoblocked_for_viewer: false, is_unsent_image_by_messenger_kid_parent: false };
 }
 
+const HINDI = { comment: mojibake("टिप्पणी"), owner: mojibake("मीडिया का मालिक"), time: mojibake("समय"), caption: mojibake("कैप्शन") };
+
+export const PICTURELESS = "A post with no picture";
+
+function picturelessPost(first: boolean): JsonObject {
+  const stated = post(at("2026-09-03T12:00:00Z"), PICTURELESS, undefined);
+  if (first) return stated;
+  const values = stated.label_values as JsonObject[];
+  return { ...stated, label_values: [{ ...values[0]!, label: HINDI.caption }, ...values.slice(1), { label: "Upload identifier", value: "" }] };
+}
+
 export function exportMembers(version: "first" | "later" = "first"): Record<string, Buffer> {
   const first = version === "first";
+  const b = first ? "Person B" : "B. Person";
   const posts = [
-    post("17900000000000001", at("2026-09-01T08:00:00Z"), mojibake(first ? "A synthetic caption, café ☕ 😀" : "A synthetic caption, edited ☕"), postMedia("media/posts/202509/10000000000000001_n.jpg", at("2026-09-01T08:00:00Z"), "")),
-    post("17900000000000002", at("2026-09-02T09:30:00Z"), "Second synthetic post", postMedia("media/posts/10000000000000002_n.mp4", at("2026-09-02T09:30:00Z"), "")),
-    post("17900000000000003", at("2026-09-03T10:00:00Z"), "A post whose file Meta left out", postMedia("media/posts/202509/10000000000000009_n.jpg", at("2026-09-03T10:00:00Z"), "")),
+    post(at("2026-09-01T08:00:00Z"), mojibake(first ? "A synthetic caption, café ☕ 😀" : "A synthetic caption, edited ☕"), postMedia(POSTED_MEDIA[0]!, at("2026-09-01T08:00:00Z"), "")),
+    post(at("2026-09-02T09:30:00Z"), "Second synthetic post", postMedia(POSTED_MEDIA[1]!, at("2026-09-02T09:30:00Z"), "")),
+    post(at("2026-09-03T10:00:00Z"), "A post whose file Meta left out", postMedia("media/posts/202509/10000000000000009_n.jpg", at("2026-09-03T10:00:00Z"), "")),
+    picturelessPost(first),
   ];
+  const lovely = first
+    ? { Comment: { value: mojibake("Lovely 👍") }, "Media Owner": { value: "person-b" }, Time: { timestamp: at("2026-09-04T11:00:00Z") } }
+    : { [HINDI.comment]: { value: mojibake("Lovely 👍") }, [HINDI.owner]: { value: "person-b" }, [HINDI.time]: { timestamp: at("2026-09-04T11:00:00Z") } };
   const comments = [
-    { media_list_data: [{ uri: "" }], string_map_data: { Comment: { value: mojibake("Lovely 👍") }, "Media Owner": { value: "person-b" }, Time: { timestamp: at("2026-09-04T11:00:00Z") } } },
+    { media_list_data: [{ uri: "" }], string_map_data: lovely },
     ...(first ? [{ media_list_data: [{ uri: "" }], string_map_data: { Comment: { value: "A comment on a post of an unknown owner" }, Time: { timestamp: at("2026-09-04T12:00:00Z") } } }] : []),
   ];
   const requests = first ? THREAD_C : THREAD_C.replace("message_requests", "inbox");
@@ -91,6 +129,16 @@ export function exportMembers(version: "first" | "later" = "first"): Record<stri
     [`${A}/media/posts.json`]: metaJson(posts),
     [`${A}/media/posts_1.json`]: metaJson([{ media: [postMedia("media/posts/202509/10000000000000001_n.jpg", at("2026-09-01T08:00:00Z"), "")] }]),
     [`${A}/media/igtv_videos.json`]: metaJson({ ig_igtv_media: [{ media: [postMedia("media/igtv/202509/10000000000000003_n.mp4", at("2026-09-05T18:00:00Z"), "A synthetic video")] }] }),
+    [`${A}/media/reels.json`]: metaJson({ ig_reels_media: [{ media: [reelMedia] }] }),
+    [`${A}/media/reposts.json`]: metaJson([{
+      timestamp: at("2026-09-08T09:00:00Z"),
+      label_values: [{ label: "Text", value: "A synthetic repost" }, { label: "Expiry time", timestamp_value: at("2026-09-09T09:00:00Z") }, owner("Synthetic Owner", "person-c", REPOSTED)],
+    }]),
+    [`${A}/saved/saved_posts.json`]: metaJson([{
+      timestamp: at("2026-09-08T10:00:00Z"),
+      label_values: [{ label: "URL", value: SAVED, href: SAVED }, { label: "Caption", value: "A synthetic saved post" }, owner("Synthetic Owner", "person-d")],
+    }]),
+    [`${A}/threads/threads_and_replies.json`]: metaJson({ text_post_app_text_posts: [{ media: [{ uri: "", creation_timestamp: at("2026-09-08T11:00:00Z"), title: "A synthetic Threads post" }] }] }),
     [`${A}/media/stories.json`]: metaJson({
       ig_stories: [
         {
@@ -118,28 +166,28 @@ export function exportMembers(version: "first" | "later" = "first"): Record<stri
     "connections/followers_and_following/followers_1.json": metaJson([{ title: "", media_list_data: [], string_list_data: [{ href: "https://www.instagram.com/person-d", value: "person-d", timestamp: at("2026-08-03T10:00:00Z") }] }]),
     [`${A}/messages/your_chat_information.json`]: metaJson([{ timestamp: at("2026-09-01T00:00:00Z"), media: [], label_values: [{ label: "Setting", value: "On", vec: [], timestamp_value: 0 }], fbid: "17900000000000900" }]),
     [`${THREAD_B}/message_1.json`]: metaJson({
-      participants: [{ name: "Person B" }, { name: mojibake("Pérson A") }],
+      participants: [{ name: b }, { name: mojibake("Pérson A") }],
       messages: [
-        ...(first ? [] : [message("Person B", "2026-09-21T09:00:00.500Z", { content: "A message after the first download" })]),
+        ...(first ? [] : [message(b, "2026-09-21T09:00:00.500Z", { content: "A message after the first download" })]),
         message(mojibake("Pérson A"), "2026-09-10T10:00:05.250Z", { photos: [{ uri: `${THREAD_B}/photos/10000000000000010_n.jpg`, creation_timestamp: at("2026-09-10T10:00:05Z") }] }),
-        message("Person B", "2026-09-10T10:00:00.125Z", {
+        message(b, "2026-09-10T10:00:00.125Z", {
           content: mojibake("Hello ✨ see you at 6"),
           reactions: [{ reaction: mojibake("❤"), actor: mojibake("Pérson A"), timestamp: at("2026-09-10T10:01:00Z") }],
         }),
       ],
-      title: "Person B", is_still_participant: true, thread_path: THREAD_B.slice(`${A}/messages/`.length), magic_words: [],
+      title: b, is_still_participant: true, thread_path: THREAD_B.slice(`${A}/messages/`.length), magic_words: [],
     }),
     [`${THREAD_B}/message_2.json`]: metaJson({
-      participants: [{ name: "Person B" }, { name: mojibake("Pérson A") }],
+      participants: [{ name: b }, { name: mojibake("Pérson A") }],
       messages: [
-        message("Person B", "2026-09-09T08:00:00.000Z", { content: "An older message", share: { link: "https://www.instagram.com/p/AAAAAAAAAA3/", share_text: "A shared post", original_content_owner: "person-c" } }),
-        message("Person B", "2026-09-09T07:00:00.000Z", { content: "Same words" }),
+        message(b, "2026-09-09T08:00:00.000Z", { content: "An older message", share: { link: "https://www.instagram.com/p/AAAAAAAAAA3/", share_text: "A shared post", original_content_owner: "person-c" } }),
+        message(b, "2026-09-09T07:00:00.000Z", { content: "Same words" }),
       ],
-      title: "Person B", is_still_participant: true, thread_path: THREAD_B.slice(`${A}/messages/`.length), magic_words: [],
+      title: b, is_still_participant: true, thread_path: THREAD_B.slice(`${A}/messages/`.length), magic_words: [],
     }),
     [`${A}/messages/${requests}/message_1.json`]: metaJson({
-      participants: [{ name: "Person C" }, { name: "Person B" }, { name: mojibake("Pérson A") }],
-      messages: [message("Person B", "2026-09-09T07:00:00.000Z", { content: "Same words" })],
+      participants: [...(first ? [{ name: "Person C" }] : []), { name: b }, { name: mojibake("Pérson A") }],
+      messages: [message(b, "2026-09-09T07:00:00.000Z", { content: "Same words" })],
       title: "Person C", is_still_participant: true, thread_path: requests, magic_words: [], ...(first ? { is_pending: true } : {}),
     }),
     ...MEDIA,
@@ -150,11 +198,19 @@ export function exportMembers(version: "first" | "later" = "first"): Record<stri
 export const instagramFixture: Fixture = (folder) => {
   const all = exportMembers();
   const kept = [
-    "personal_information/personal_information/personal_information.json", `${A}/media/posts.json`, `${A}/likes/liked_posts.json`,
-    `${THREAD_B}/message_1.json`, `${THREAD_B}/message_2.json`, "media/posts/202509/10000000000000001_n.jpg", `${THREAD_B}/photos/10000000000000010_n.jpg`,
+    PROFILE, `${A}/likes/liked_posts.json`, ...POSTED_MEDIA,
+    `${THREAD_B}/message_1.json`, `${THREAD_B}/message_2.json`, `${THREAD_B}/photos/10000000000000010_n.jpg`,
   ];
-  return metaFixture(folder, SOURCE, Object.fromEntries(kept.map((path) => [path, all[path]!])), kept[0]!, {
-    [`${A}/media/posts.json`]: (item) => `post ${item.fbid as string}`,
-    [`${A}/likes/liked_posts.json`]: (item) => `like ${labelledLink(item)!}`,
+  const posts = (JSON.parse(all[`${A}/media/posts.json`]!.toString("utf8")) as JsonObject[]).filter((item) => {
+    const file = firstFile(item);
+    return file === undefined || POSTED_MEDIA.some((path) => path.endsWith(`/${file}`));
   });
+  const members = { ...Object.fromEntries(kept.map((path) => [path, all[path]!])), [`${A}/media/posts.json`]: metaJson(posts) };
+  return metaFixture(folder, SOURCE, members, PROFILE, {
+    [`${A}/media/posts.json`]: (item) => {
+      const file = firstFile(item);
+      return file === undefined ? [`post ${statedKey(item, item.timestamp)}`] : [`post ${file}`, `img ${file}`];
+    },
+    [`${A}/likes/liked_posts.json`]: (item) => [`like ${labelledLink(item)!}`],
+  }, [`profile ${HANDLE}`]);
 };

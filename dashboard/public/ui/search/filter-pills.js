@@ -55,22 +55,12 @@ export const pageParams = cursor => new URLSearchParams([['cursor', cursor]]);
 
 /**
  * @param {{ title: string, artist: string | null }} track
- * @param {{ month: string } | null} [month]
+ * @param {string | null} [cursor]
  */
-export function trackParams({ title, artist }, month = null) {
-  const params = new URLSearchParams([['of', 'plays'], ['match.track', `=${title}`]]);
-  if (artist) params.set('match.artist', `=${artist}`);
-  params.set('measure', 'times');
-  params.set('op', 'sum');
-  if (!month) {
-    params.set('by', 'month');
-    if (!artist) params.append('by', 'artist');
-    return params;
-  }
-  params.set('by', 'item');
-  params.set('order', 'time');
-  params.set('from', `${month.month}-01`);
-  params.set('to', monthEnd(month.month));
+export function trackParams({ title, artist }, cursor = null) {
+  const params = new URLSearchParams([['track', title]]);
+  if (artist) params.set('artist', artist);
+  if (cursor) params.set('cursor', cursor);
   return params;
 }
 

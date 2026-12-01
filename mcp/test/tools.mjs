@@ -66,7 +66,7 @@ before(async () => {
     onward.on('error', () => response.destroy());
     request.pipe(onward);
   });
-  url = await listen(createHandler({ door, machine: home.ask.machine, log: () => undefined }));
+  url = await listen(createHandler({ door, machine: home.ask.machine, log: () => undefined, version: 'v1' }));
   agent = await connect(url, home.tokens.agent);
 });
 
@@ -252,7 +252,7 @@ test('5: each refusal is one plain line saying what to do; a home still building
     }
     return json(404, { code: 'NO_ROUTE', message: 'not here' });
   });
-  const client = await connect(await listen(createHandler({ door: buildingDoor, machine: home.ask.machine, log: () => undefined })), home.tokens.agent);
+  const client = await connect(await listen(createHandler({ door: buildingDoor, machine: home.ask.machine, log: () => undefined, version: 'v1' })), home.tokens.agent);
   try {
     const said = await call('count', { of: 'payments', measure: 'amount' }, client);
     assert.equal(said.error, true);

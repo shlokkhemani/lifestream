@@ -21,8 +21,51 @@ struct HashCache {
 
     static let patience: TimeInterval = 3600
 
+    private struct CacheKey: Hashable {
+        let path: String
+        let keyTag: String
+    }
+
+    private struct DiskStamp: Equatable {
+        let inode: UInt64
+        let bytes: Int
+        let modifiedAt: Int
+
+        static func of(_ path: String) -> DiskStamp? {
+            guard let status = FileFacts.of(path) else { return nil }
+            let stamp = FileFacts.stamp(of: status)
+            return DiskStamp(inode: UInt64(status.st_ino), bytes: stamp.bytes, modifiedAt: stamp.modifiedAt)
+        }
+    }
+
+    private struct Cached {
+        let stamp: DiskStamp
+        let entries: [String: Entry]
+        let failures: [String: Failing]
+        let lines: Int
+        let appendable: Bool
+    }
+
+    private final class Memory: @unchecked Sendable {
+        static let shared = Memory()
+        private let lock = NSLock()
+        private var kept: [CacheKey: Cached] = [:]
+
+        func get(_ key: CacheKey, stamp: DiskStamp) -> Cached? {
+            lock.withLock {
+                guard let hit = kept[key], hit.stamp == stamp else { return nil }
+                return hit
+            }
+        }
+
+        func set(_ key: CacheKey, _ value: Cached) {
+            lock.withLock { kept[key] = value }
+        }
+    }
+
     private let file: URL
     private let files: DeviceFiles
+    private let cacheKey: CacheKey
     private var entries: [String: Entry]
     private var failures: [String: Failing]
     private var measured: [String] = []
@@ -32,11 +75,23 @@ struct HashCache {
     init(file: URL, files: DeviceFiles) {
         self.file = file
         self.files = files
+        let key = CacheKey(path: file.standardizedFileURL.path, keyTag: files.name("hash-cache"))
+        cacheKey = key
+        if let stamp = DiskStamp.of(file.path), let hit = Memory.shared.get(key, stamp: stamp) {
+            entries = hit.entries
+            failures = hit.failures
+            lines = hit.lines
+            appendable = hit.appendable
+            return
+        }
         let read = Self.read(file, files: files)
         entries = read.entries
         failures = read.failures
         lines = read.lines
         appendable = read.appendable
+        if let stamp = DiskStamp.of(file.path) {
+            Memory.shared.set(key, Cached(stamp: stamp, entries: entries, failures: failures, lines: lines, appendable: appendable))
+        }
     }
 
     var count: Int { entries.count }
@@ -102,6 +157,9 @@ struct HashCache {
             appendable = true
         }
         measured = []
+        if let stamp = DiskStamp.of(file.path) {
+            Memory.shared.set(cacheKey, Cached(stamp: stamp, entries: entries, failures: failures, lines: lines, appendable: appendable))
+        }
     }
 
     private static let header = JSONText.object([("format", .string(format))]).data + Data("\n".utf8)

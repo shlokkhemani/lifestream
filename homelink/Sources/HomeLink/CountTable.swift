@@ -64,6 +64,29 @@ extension HomeLink {
         }
     }
 
+    public func trackPage(track: String, artist: String? = nil, cursor: String? = nil) async throws -> Pages.Track {
+        try await Self.paged {
+            let query: [(String, String?)] = [
+                ("track", track),
+                ("artist", artist.flatMap { $0.isEmpty ? nil : $0 }),
+                ("cursor", cursor.flatMap { $0.isEmpty ? nil : $0 }),
+            ]
+            guard let response = try await get(Pages.Track.route, query) else { throw LinkFailure.unreadable(304) }
+            return try Self.decoded(Pages.Track.self, response)
+        }
+    }
+
+    public func citationPage(ref: String, cursor: String? = nil) async throws -> Pages.Citation {
+        try await Self.paged {
+            let query: [(String, String?)] = [
+                ("ref", ref),
+                ("cursor", cursor.flatMap { $0.isEmpty ? nil : $0 }),
+            ]
+            guard let response = try await get(Pages.Citation.route, query) else { throw LinkFailure.unreadable(304) }
+            return try Self.decoded(Pages.Citation.self, response)
+        }
+    }
+
     public func countTable(_ query: CountTableQuery) async throws -> CountTable {
         try await Self.paged {
             guard let response = try await get("/v1/count", Self.parameters(query)) else { throw LinkFailure.unreadable(304) }

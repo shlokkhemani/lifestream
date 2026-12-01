@@ -861,6 +861,72 @@ extension HomeLink {
             }
         }
 
+        public struct Track: Decodable, Sendable, Equatable {
+            public static let route = "/v1/page/track"
+
+            public let position: String
+            public let today: String
+            public let track: String
+            public let artist: String?
+            public let album: String?
+            public let total: Int
+            public let firstDay: String?
+            public let lastDay: String?
+            public let bars: [TrackBar]
+            public let plays: [TrackPlay]
+            public let next: String?
+
+            private enum Keys: String, CodingKey {
+                case position
+                case today
+                case track
+                case artist
+                case album
+                case total
+                case firstDay = "first_day"
+                case lastDay = "last_day"
+                case bars
+                case plays
+                case next
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: Keys.self)
+                self.position = try container.decode(String.self, forKey: .position)
+                self.today = try container.decode(String.self, forKey: .today)
+                self.track = try container.decode(String.self, forKey: .track)
+                self.artist = try container.decodeNil(forKey: .artist) ? nil : container.decode(String.self, forKey: .artist)
+                self.album = try container.decodeNil(forKey: .album) ? nil : container.decode(String.self, forKey: .album)
+                self.total = try container.decode(Int.self, forKey: .total)
+                self.firstDay = try container.decodeNil(forKey: .firstDay) ? nil : container.decode(String.self, forKey: .firstDay)
+                self.lastDay = try container.decodeNil(forKey: .lastDay) ? nil : container.decode(String.self, forKey: .lastDay)
+                self.bars = try container.decode([TrackBar].self, forKey: .bars)
+                self.plays = try container.decode([TrackPlay].self, forKey: .plays)
+                self.next = try container.decodeNil(forKey: .next) ? nil : container.decode(String.self, forKey: .next)
+            }
+        }
+
+        public struct Citation: Decodable, Sendable, Equatable {
+            public static let route = "/v1/page/citation"
+
+            public let position: String
+            public let today: String
+            public let opened: OpenedCitation
+
+            private enum Keys: String, CodingKey {
+                case position
+                case today
+                case opened
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: Keys.self)
+                self.position = try container.decode(String.self, forKey: .position)
+                self.today = try container.decode(String.self, forKey: .today)
+                self.opened = try container.decode(OpenedCitation.self, forKey: .opened)
+            }
+        }
+
         public struct Places: Decodable, Sendable, Equatable {
             public static let route = "/v1/page/places"
 
@@ -4766,6 +4832,39 @@ extension HomeLink {
             }
         }
 
+        public enum OpenedCitation: Decodable, Sendable, Equatable {
+            case facts(n: Int, now: Int?, columns: [String], rows: [[String]], next: String?)
+            case gone
+            case unknown
+
+            private enum Keys: String, CodingKey {
+                case kind
+                case n
+                case now
+                case columns
+                case rows
+                case next
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: Keys.self)
+                switch try container.decode(String.self, forKey: .kind) {
+                case "facts":
+                    self = .facts(
+                        n: try container.decode(Int.self, forKey: .n),
+                        now: try container.decodeNil(forKey: .now) ? nil : container.decode(Int.self, forKey: .now),
+                        columns: try container.decode([String].self, forKey: .columns),
+                        rows: try container.decode([[String]].self, forKey: .rows),
+                        next: try container.decodeNil(forKey: .next) ? nil : container.decode(String.self, forKey: .next)
+                    )
+                case "gone":
+                    self = .gone
+                default:
+                    self = .unknown
+                }
+            }
+        }
+
         public enum Opens: Decodable, Sendable, Equatable {
             case days(day: String, focus: String?)
             case month(month: String, day: String?)
@@ -6219,6 +6318,50 @@ extension HomeLink {
                 self.video = try container.decode(Bool.self, forKey: .video)
                 self.durationMs = try container.decodeNil(forKey: .durationMs) ? nil : container.decode(Int.self, forKey: .durationMs)
                 self.live = try container.decode(Bool.self, forKey: .live)
+            }
+        }
+
+        public struct TrackBar: Decodable, Sendable, Equatable {
+            public let month: String
+            public let plays: Int
+
+            private enum Keys: String, CodingKey {
+                case month
+                case plays
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: Keys.self)
+                self.month = try container.decode(String.self, forKey: .month)
+                self.plays = try container.decode(Int.self, forKey: .plays)
+            }
+        }
+
+        public struct TrackPlay: Decodable, Sendable, Equatable {
+            public let id: String
+            public let day: String
+            public let clock: String
+            public let atMs: Int
+            public let app: String?
+            public let times: Int
+
+            private enum Keys: String, CodingKey {
+                case id
+                case day
+                case clock
+                case atMs = "at_ms"
+                case app
+                case times
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: Keys.self)
+                self.id = try container.decode(String.self, forKey: .id)
+                self.day = try container.decode(String.self, forKey: .day)
+                self.clock = try container.decode(String.self, forKey: .clock)
+                self.atMs = try container.decode(Int.self, forKey: .atMs)
+                self.app = try container.decodeNil(forKey: .app) ? nil : container.decode(String.self, forKey: .app)
+                self.times = try container.decode(Int.self, forKey: .times)
             }
         }
 

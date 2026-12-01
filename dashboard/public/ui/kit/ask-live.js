@@ -9,8 +9,9 @@
  */
 
 const THINKING = 'Thinking';
-const CITATION = /\[r\d+(?:\s*,\s*r\d+)*\]/gu;
-const CITATION_ALONE = /^\[r\d+(?:\s*,\s*r\d+)*\][.,;:!?]*$/u;
+const CITATION = /\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\]/gu;
+const CITATION_ALONE = /^\[(?:p0|g0|[pcliwg][1-9]\d*|r\d+)(?:\s*,\s*(?:p0|g0|[pcliwg][1-9]\d*|r\d+))*\][.,;:!?]*$/u;
+const HANDLE_PREFIX = 'pcliwgr';
 const MARKS = /^(?:#{1,6}|>|[-*+]|\d{1,9}[.)]) +/u;
 const ROW_MARK = /^\s*(?:[-*+]\s+|\d{1,9}[.)]\s+|#{1,6}\s+|>\s*)/u;
 
@@ -77,7 +78,8 @@ const unit = (c, start, final) => {
       if (close < 0) return final ? c.length : null;
       index = close + 1;
     } else if (char === '[') {
-      if (index > start && c[index + 1] === 'r') return index;
+      if (index > start && index + 1 < c.length && HANDLE_PREFIX.includes(c[index + 1])
+        && (index + 2 === c.length || (c[index + 2] >= '0' && c[index + 2] <= '9'))) return index;
       const nl = indexOf(c, index, '\n');
       const lineEnd = nl < 0 ? c.length : nl;
       const close = indexOf(c, index, ']', lineEnd);
