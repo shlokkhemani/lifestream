@@ -210,6 +210,20 @@ export interface V2ResolveActivitySpan {
   readonly last_day?: string;
 }
 
+export interface V2ResolveWindowCount {
+  readonly label: string;
+  readonly count: number;
+  readonly more?: boolean;
+}
+
+export interface V2ResolveInWindow {
+  readonly span: string;
+  readonly counts: readonly V2ResolveWindowCount[];
+  readonly last_day?: string;
+  readonly partial?: boolean;
+  readonly uncounted?: boolean;
+}
+
 export interface V2ResolveThreadSummary {
   readonly handle: string;
   readonly title: string;
@@ -228,6 +242,7 @@ export interface V2ResolvePersonMatch {
   readonly subtitle?: string;
   readonly contact_handles?: readonly string[];
   readonly activity?: readonly V2ResolveActivitySpan[];
+  readonly in_window?: V2ResolveInWindow;
   readonly threads?: readonly V2ResolveThreadSummary[];
   readonly total_threads?: number;
   readonly call_transcripts?: readonly V2ResolveThreadSummary[];
@@ -244,6 +259,7 @@ export interface V2ResolveThreadMatch {
   readonly unit_label?: string;
   readonly first_day?: string;
   readonly last_day?: string;
+  readonly in_window?: V2ResolveInWindow;
 }
 
 export interface V2ResolvePlaceMatch {
@@ -299,6 +315,15 @@ function formatResolveThreadItem(thread: V2ResolveThreadSummary, defaultSingular
   return `${formatHandleBracket(thread.handle)} ${JSON.stringify(thread.title)} (${parts.join(" · ")})`;
 }
 
+function inWindowLine(window: V2ResolveInWindow): string {
+  if (window.uncounted) return `  in ${window.span}: not counted`;
+  const counted = window.counts.filter((each) => each.count > 0 || each.more === true);
+  const body = counted.length === 0
+    ? `no activity${window.last_day ? ` (last ${window.last_day})` : ""}`
+    : counted.map((each) => `${formatInteger(each.count)}${each.more ? "+" : ""} ${sanitizeMetaText(each.label)}`).join(", ");
+  return `  in ${window.span}: ${body}${window.partial ? " (count stopped early)" : ""}`;
+}
+
 export function renderResolve(data: V2ResolveData): string {
   const totalMatches = data.total_matches ?? data.sections.reduce((acc, section) => acc + section.matches.length, 0);
   const inputWord = data.mode === "ids"
@@ -340,6 +365,7 @@ export function renderResolve(data: V2ResolveData): string {
             .join(", ");
           lines.push(`  activity: ${activityText}`);
         }
+        if (match.in_window !== undefined) lines.push(inWindowLine(match.in_window));
         if (match.threads && match.threads.length > 0) {
           const total = match.total_threads;
           const label = total !== undefined && (total > 1 || total > match.threads.length)
@@ -364,6 +390,7 @@ export function renderResolve(data: V2ResolveData): string {
           : (match.last_day ? `last ${match.last_day}` : undefined);
         const parts = [sourcePart, `${formatInteger(match.count)} ${unit}`, span].filter(Boolean);
         lines.push(`- ${formatHandleBracket(match.handle)} ${JSON.stringify(match.title)} (${parts.join(" · ")})`);
+        if (match.in_window !== undefined) lines.push(inWindowLine(match.in_window));
       } else {
         const kindLabel = match.kind_label ?? "named place";
         const paren = formatMetaParen([kindLabel, match.subtitle]);
@@ -442,6 +469,12 @@ export interface V2SearchScreenHit {
 
 export type V2SearchHit = V2SearchThreadHit | V2SearchItemHit | V2SearchScreenHit;
 
+export interface V2SearchUnscanned {
+  readonly from?: string;
+  readonly to?: string;
+  readonly days?: number;
+}
+
 export interface V2SearchData {
   readonly query?: string;
   readonly order: SearchOrder;
@@ -451,6 +484,7 @@ export interface V2SearchData {
   readonly next_cursor?: string | null;
   readonly next_cursor_more?: number;
   readonly scanned_from?: string;
+  readonly unscanned?: V2SearchUnscanned;
   readonly semantic_unavailable?: boolean;
   readonly clamped_limit?: number;
   readonly outside_access?: boolean;
@@ -462,6 +496,29 @@ function sizeSuffix(full: boolean | undefined, textLength: number, totalChars: n
   if (full === true && effectiveChars <= V2_INLINE_FULL_CHARS) return " (full)";
   if (totalChars !== undefined) return ` (${formatInteger(totalChars)} chars)`;
   return "";
+}
+
+function searchCapNote(data: V2SearchData): string | undefined {
+  const later = data.order === "oldest";
+  const next = data.next_cursor ? "next_cursor continues" : "narrow from/to or add a rarer term";
+  if (data.unscanned === undefined) {
+    if (!data.scanned_from) return undefined;
+    return `scan stopped early: matches ${later ? "after" : "before"} ${data.scanned_from} may be missing; ${next}`;
+  }
+  const read = data.scanned_from;
+  const reach = read ? `searched ${later ? "forward" : "back"} to ${read} only` : "scan stopped early";
+  const { from, to, days } = data.unscanned;
+  const open = later ? from : to;
+  const rest = from !== undefined && to !== undefined
+    ? days === 0
+      ? `the rest of ${read ?? from} not searched`
+      : `${from === to ? from : `${from}..${to}`} (${formatInteger(days ?? 0)} ${read ? "more " : ""}${days === 1 ? "day" : "days"}) not searched`
+    : read
+      ? `${later ? "later" : "earlier"} days not searched`
+      : open === undefined
+        ? "no day searched"
+        : `${open} and ${later ? "later" : "earlier"} days not searched`;
+  return `${reach}; ${rest}; ${next}`;
 }
 
 export function renderSearch(data: V2SearchData): string {
@@ -485,9 +542,8 @@ export function renderSearch(data: V2SearchData): string {
     `showing ${formatInteger(data.hits.length)} ${unitWord} (${matchedDetail})`,
     `next_cursor: ${cursorPart}`,
   ];
-  if (data.scanned_from) {
-    headerParts.push(`scanned_from: ${data.scanned_from} (capped; narrow from/to or add a rarer term)`);
-  }
+  const capNote = searchCapNote(data);
+  if (capNote !== undefined) headerParts.push(capNote);
   if (data.semantic_unavailable) {
     headerParts.push("semantic: unavailable");
   }
@@ -774,7 +830,19 @@ export interface V2ReadTimelineScreen {
   readonly active_tenths: number;
 }
 
-export type V2ReadTimelineEntry = V2ReadTimelineItem | V2ReadTimelineScreen;
+export interface V2ReadTimelineDigest {
+  readonly kind: "digest";
+  readonly handle?: string;
+  readonly time_span?: string;
+  readonly offset?: string;
+  readonly family: string;
+  readonly source: string;
+  readonly text: string;
+  readonly open_families?: readonly string[];
+  readonly open_sources?: readonly string[];
+}
+
+export type V2ReadTimelineEntry = V2ReadTimelineItem | V2ReadTimelineScreen | V2ReadTimelineDigest;
 
 export interface V2ReadTimelineDay {
   readonly day: string;
@@ -931,7 +999,20 @@ export function formatScreenActivity(activeTenths: number): string {
   return minutes < 1 ? "under 1 min active" : `${formatInteger(minutes)} min active`;
 }
 
+function digestOpen(entry: V2ReadTimelineDigest): string {
+  const named = [
+    ...(entry.open_families === undefined ? [] : [`families ${JSON.stringify(entry.open_families.map(sanitizeMetaText))}`]),
+    ...(entry.open_sources === undefined ? [] : [`sources ${JSON.stringify(entry.open_sources.map(sanitizeMetaText))}`]),
+  ];
+  return named.length === 0 ? "" : ` (read this day with ${named.join(" and ")})`;
+}
+
 function timelineEntryLine(entry: V2ReadTimelineEntry, day: V2ReadTimelineDay): string {
+  if (entry.kind === "digest") {
+    const t = formatItemTime(entry.time_span, entry.offset, day.offset, undefined);
+    const handlePart = entry.handle === undefined ? "" : `${formatHandleBracket(entry.handle)} `;
+    return `${t ? `${t} ` : ""}${handlePart}${sanitizeMetaText(entry.family)} · ${sanitizeMetaText(entry.source)}: ${sanitizeInlineText(entry.text)}${digestOpen(entry)}`;
+  }
   if (entry.kind === "screen") {
     const t = formatItemTime(entry.time_span, entry.offset, day.offset, entry.place);
     return `${t} ${formatHandleBracket(entry.handle)} screen · ${sanitizeMetaText(entry.app)} ${JSON.stringify(entry.title)} (${sanitizeMetaText(entry.machine)} · ${formatScreenActivity(entry.active_tenths)})`;
@@ -1075,11 +1156,18 @@ function sliceNested<T, K extends keyof T>(groups: readonly T[], key: K, lo: num
   return out;
 }
 
+const DIGEST_HEAD = "summarised (open a line's handle, or read this day again with what it names):";
+const FRAME_HEAD = "timeline:";
+
 function timelineRows(days: readonly V2ReadTimelineDay[]): PrintRow[] {
   const rows: PrintRow[] = [];
   for (const day of days) {
     const heading = formatDayHeading(day.day, day.weekday, day.offset, day.place, day.scheduled);
-    for (const entry of day.entries) rows.push({ group: heading, lines: [timelineEntryLine(entry, day)], handle: entry.handle });
+    const digested = day.entries.some((entry) => entry.kind === "digest");
+    for (const entry of day.entries) {
+      const group = !digested ? heading : entry.kind === "digest" ? `${heading}\n${DIGEST_HEAD}` : FRAME_HEAD;
+      rows.push({ group, lines: [timelineEntryLine(entry, day)], ...(entry.handle === undefined ? {} : { handle: entry.handle }) });
+    }
   }
   return rows;
 }

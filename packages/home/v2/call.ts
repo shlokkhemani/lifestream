@@ -955,7 +955,7 @@ export function openV2Coordinator(options: V2CoordinatorOptions): V2Coordinator 
           }
 
           let parsedReq: ParsedResolveRequest | ParsedSearchRequest | ParsedCountRequest | ParsedReadRequest;
-          if (tool === "resolve") parsedReq = parseResolveRequest(effectiveRawArgs);
+          if (tool === "resolve") parsedReq = parseResolveRequest(effectiveRawArgs, parseCtx);
           else if (tool === "search") parsedReq = parseSearchRequest(effectiveRawArgs, parseCtx);
           else if (tool === "count") parsedReq = parseCountRequest(effectiveRawArgs, parseCtx);
           else parsedReq = parseReadRequest(effectiveRawArgs, parseCtx);

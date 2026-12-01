@@ -3712,7 +3712,7 @@ describe("Retrieval v2 Wave 3C: 50-Case Synthetic Golden Suite, Ranking Ablation
           return { ok: r.status === 200 && JSON.stringify(r.body).includes("AB-1234"), chars: r.rawChars };
         },
         async () => {
-          const r = await env.callV2(v2Tok, "POST", "/v2/read", { date: "2026-11-18" });
+          const r = await env.callV2(v2Tok, "POST", "/v2/read", { date: "2026-11-18", families: ["messages"] });
           const text = String(r.body.text);
           return { ok: r.status === 200 && text.includes("AB-1234"), chars: text.length };
         },

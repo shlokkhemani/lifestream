@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import type { DaySettings } from "@lifestreamprotocol/core";
+import { civilDay, type DaySettings } from "@lifestreamprotocol/core";
 import type { V2HandleEntry } from "@lifestreamprotocol/model";
 import {
   compareMatches,
@@ -19,6 +19,7 @@ import {
   v2Error,
   type ParsedResolveRequest,
   type ResolveType,
+  type TimeWindow,
 } from "./contract.js";
 import { openFullV2Gate, type V2Gate } from "./gate.js";
 import type { IndexV2Read } from "./index-db.js";
@@ -30,9 +31,12 @@ import {
   resolveVisiblePersonOutcome,
   resolveVisiblePlaceOutcome,
   resolveVisibleThreadOutcome,
+  windowActivityOf,
+  type ActivityWindow,
   type AmbiguousCandidate,
   type V2Lookup,
   type V2LookupStores,
+  type WindowActivity,
 } from "./lookup.js";
 import { foldText } from "./tokens.js";
 
@@ -40,6 +44,7 @@ const DEFAULT_WORK_BUDGET = 100_000;
 const THREADS_PER_KIND = 5;
 const SUPPRESSION_THREADS_PER_KIND = 50;
 const SELF_ALIASES = new Set(["me", "self", "myself", "p0"]);
+const WINDOW_RANKED = 60;
 
 export const RESOLVE_SQL = LOOKUP_SQL;
 
@@ -76,6 +81,12 @@ export interface ResolvedEntityMatch {
   readonly entity: EntityRecord;
   readonly canonicalHandle?: "p0";
   readonly threads: GroupedPersonThreads;
+  readonly window?: WindowActivity | "uncounted";
+}
+
+export interface ResolveWindow extends ActivityWindow {
+  readonly fromDay: string;
+  readonly toDay: string;
 }
 
 export interface ResolveQuerySection {
@@ -88,6 +99,7 @@ export interface ResolveQuerySection {
 export interface ResolveResult {
   readonly sections: readonly ResolveQuerySection[];
   readonly ids: readonly ResolvedEntityMatch[];
+  readonly window?: ResolveWindow;
   readonly totalMatches: number;
   readonly nextCursor?: ResolveCursorState;
   readonly remaining: number;
@@ -111,12 +123,69 @@ interface InternalCandidate {
   readonly tier: number;
   readonly rank: number;
   readonly canonicalHandle?: "p0";
+  readonly window?: WindowActivity | "uncounted";
 }
 
 const EMPTY_THREADS: GroupedPersonThreads = { messages: [], messagesTotal: 0, callaudio: [], ai: [] };
 
 function compareStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function resolveWindowOf(time: TimeWindow | undefined, stores: V2LookupStores): ResolveWindow | undefined {
+  if (time === undefined) return undefined;
+  const fromMs = time.from_ms ?? 0;
+  const toMs = time.to_ms ?? stores.nowMs;
+  return {
+    fromMs,
+    toMs,
+    fromDay: time.from_day ?? civilDay(fromMs, stores.clock),
+    toDay: time.to_day ?? civilDay(toMs, stores.clock),
+  };
+}
+
+function windowWorkOf(stores: V2LookupStores): Work {
+  return stores.work.inner(Math.max(0, Math.floor(stores.work.left / 2)));
+}
+
+function windowOfEntity(
+  entity: EntityRecord,
+  threads: readonly EntityThread[],
+  window: ActivityWindow | undefined,
+  env: ResolveEnv,
+  stores: V2LookupStores,
+  work: Work,
+): WindowActivity | "uncounted" | undefined {
+  if (window === undefined || env.indexV2 === null || env.indexV2 === undefined) return undefined;
+  if (!isPersonEntityType(entity.type) && entity.type !== "thread") return undefined;
+  if (work.out) return "uncounted";
+  return windowActivityOf(entity, threads, env.indexV2, stores.gate, stores.clock, work, window);
+}
+
+function windowTotal(cand: InternalCandidate): number {
+  return cand.window === undefined || cand.window === "uncounted" ? 0 : cand.window.total;
+}
+
+function rankByWindow(
+  gated: readonly InternalCandidate[],
+  window: ActivityWindow,
+  env: ResolveEnv,
+  stores: V2LookupStores,
+): InternalCandidate[] {
+  const work = windowWorkOf(stores);
+  const counted: InternalCandidate[] = [];
+  let at = 0;
+  for (; at < gated.length && at < WINDOW_RANKED && !work.out; at++) {
+    const cand = gated[at]!;
+    const activity = windowOfEntity(cand.entity, cand.rawThreads, window, env, stores, work);
+    counted.push(activity === undefined ? cand : { ...cand, window: activity });
+  }
+  counted.sort((left, right) =>
+    right.tier - left.tier
+    || Number(left.entity.type === "thread") - Number(right.entity.type === "thread")
+    || windowTotal(right) - windowTotal(left));
+  const uncounted = gated.slice(at).map((cand) => (isPersonEntityType(cand.entity.type) || cand.entity.type === "thread" ? { ...cand, window: "uncounted" as const } : cand));
+  return [...counted, ...uncounted];
 }
 
 function clockOf(env: ResolveEnv): DaySettings {
@@ -209,6 +278,7 @@ function searchSingleQuery(
   types: readonly ResolveType[],
   offset: number,
   limit: number,
+  window: ActivityWindow | undefined,
   env: ResolveEnv,
   stores: V2LookupStores,
 ): { matches: ResolvedEntityMatch[]; totalAvailable: number; hasMore: boolean; withheld: boolean; budgetExhausted: boolean } {
@@ -226,10 +296,12 @@ function searchSingleQuery(
       return { matches: [], totalAvailable: 0, hasMore: false, withheld: true, budgetExhausted: false };
     }
     if (outcome.status === "ok") {
+      const selfWindow = windowOfEntity(outcome.value.entity, outcome.value.threads, window, env, stores, windowWorkOf(stores));
       const match: ResolvedEntityMatch = {
         entity: outcome.value.entity,
         canonicalHandle: "p0",
         threads: groupThreads(outcome.value.threads, outcome.value.entity.thread_count),
+        ...(selfWindow === undefined ? {} : { window: selfWindow }),
       };
       return {
         matches: offset === 0 ? [match] : [],
@@ -339,10 +411,11 @@ function searchSingleQuery(
   }
 
   gated.sort(compareMatches);
+  const ranked = window === undefined ? gated : rankByWindow(gated, window, env, stores);
 
   const dedupedById: InternalCandidate[] = [];
   const seenEntityIds = new Set<string>();
-  for (const cand of gated) {
+  for (const cand of ranked) {
     if (seenEntityIds.has(cand.entity.entity_id)) continue;
     seenEntityIds.add(cand.entity.entity_id);
     dedupedById.push(cand);
@@ -377,6 +450,7 @@ function searchSingleQuery(
     threads: isPersonEntityType(cand.entity.type)
       ? groupThreads(cand.rawThreads, cand.entity.thread_count)
       : EMPTY_THREADS,
+    ...(cand.window === undefined ? {} : { window: cand.window }),
   }));
 
   return {
@@ -393,7 +467,7 @@ function lookupEntityById(
   env: ResolveEnv,
   stores: V2LookupStores,
   lookup: V2Lookup,
-): { match: ResolvedEntityMatch; withheld: boolean; budgetExhausted: boolean } {
+): { match: ResolvedEntityMatch; threads: readonly EntityThread[]; withheld: boolean; budgetExhausted: boolean } {
   const coerced = coerceSelfHandle(rawId);
 
   if (coerced === "p0") {
@@ -411,6 +485,7 @@ function lookupEntityById(
         canonicalHandle: "p0",
         threads: groupThreads(outcome.value.threads, outcome.value.entity.thread_count),
       },
+      threads: outcome.value.threads,
       withheld: outcome.value.withheld,
       budgetExhausted: outcome.value.budgetExhausted,
     };
@@ -430,6 +505,7 @@ function lookupEntityById(
       }
       return {
         match: { entity: outcome.value.entity, threads: EMPTY_THREADS },
+        threads: [],
         withheld: outcome.value.withheld,
         budgetExhausted: outcome.value.budgetExhausted,
       };
@@ -449,6 +525,7 @@ function lookupEntityById(
           ...(outcome.value.canonicalHandle === undefined ? {} : { canonicalHandle: outcome.value.canonicalHandle }),
           threads: groupThreads(outcome.value.threads, outcome.value.entity.thread_count),
         },
+        threads: outcome.value.threads,
         withheld: outcome.value.withheld,
         budgetExhausted: outcome.value.budgetExhausted,
       };
@@ -466,6 +543,7 @@ function lookupEntityById(
       }
       return {
         match: { entity: outcome.value.entity, threads: EMPTY_THREADS },
+        threads: [],
         withheld: outcome.value.withheld,
         budgetExhausted: outcome.value.budgetExhausted,
       };
@@ -484,6 +562,7 @@ function lookupEntityById(
     }
     return {
       match: { entity: outcome.value.entity, threads: EMPTY_THREADS },
+      threads: [],
       withheld: outcome.value.withheld,
       budgetExhausted: outcome.value.budgetExhausted,
     };
@@ -504,6 +583,7 @@ function lookupEntityById(
         ...(outcome.value.canonicalHandle === undefined ? {} : { canonicalHandle: outcome.value.canonicalHandle }),
         threads: groupThreads(outcome.value.threads, outcome.value.entity.thread_count),
       },
+      threads: outcome.value.threads,
       withheld: outcome.value.withheld,
       budgetExhausted: outcome.value.budgetExhausted,
     };
@@ -520,6 +600,7 @@ function lookupEntityById(
     }
     return {
       match: { entity: outcome.value.entity, threads: EMPTY_THREADS },
+      threads: [],
       withheld: outcome.value.withheld,
       budgetExhausted: outcome.value.budgetExhausted,
     };
@@ -539,6 +620,7 @@ export function executeResolve(
   const types = req.types;
   const limit = req.limit;
   const offset = cursorState?.offset ?? 0;
+  const window = resolveWindowOf(req.time, stores);
 
   let needPeople = queries.length > 0 && needsPeopleDbForTypes(types);
   let needPlaces = queries.length > 0 && needsPlacesDbForTypes(types);
@@ -570,7 +652,7 @@ export function executeResolve(
   let anyMore = false;
 
   for (const query of queries) {
-    const res = searchSingleQuery(query, types, offset, limit, env, stores);
+    const res = searchSingleQuery(query, types, offset, limit, window, env, stores);
     if (res.withheld) withheld = true;
     if (res.budgetExhausted) anyBudgetExhausted = true;
     if (res.hasMore) anyMore = true;
@@ -590,7 +672,8 @@ export function executeResolve(
       const res = lookupEntityById(id, env, stores, lookup);
       if (res.withheld) withheld = true;
       if (res.budgetExhausted) anyBudgetExhausted = true;
-      resolvedIds.push(res.match);
+      const idWindow = windowOfEntity(res.match.entity, res.threads, window, env, stores, windowWorkOf(stores));
+      resolvedIds.push(idWindow === undefined ? res.match : { ...res.match, window: idWindow });
     }
   }
 
@@ -600,6 +683,7 @@ export function executeResolve(
   return {
     sections,
     ids: resolvedIds,
+    ...(window === undefined ? {} : { window }),
     totalMatches,
     ...(anyMore ? { nextCursor: { offset: offset + limit } } : {}),
     remaining: maxRemaining,

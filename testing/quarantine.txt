@@ -14,3 +14,5 @@ packages/home/move.e2e.test.ts red in main runs of 3f996acb5 and 376a38330, no c
 packages/home/screen-embed.e2e.test.ts red in main run of 1dd4d1d57, no change reaching it: "starts the first batch as the file comes ready" (SHL-400)
 homelink/HomeLinkTests/MacWireTests/testAMacBundleThatShrinksGoesGzippedStatingItsPlainLengthAndItsTemporaryIsGone red in main run of 1dd4d1d57, no change reaching it: the .gz temporary still there after the send ended (SHL-401)
 ios-app/LifestreamCaptureUITests/PlacesFlowUITests/testJourneyAPlacesPageAndItsEdit red in main run of 81e0608ca, no change reaching it: the one circle of the edit sheet is not selected (SHL-402)
+dashboard/test/place-circle.mjs red in main run of d1f7d83d3, no change reaching it: MapLibre threw "this.expression.evaluate is not a function" from setFeatureState in the circle editor (SHL-405)
+packages/home/import-kinds.e2e.test.ts red in main run of d1f7d83d3, no change reaching it: "is in … once every read is read or given up" saw every home's due jobs unstarted for 30 s (SHL-406)

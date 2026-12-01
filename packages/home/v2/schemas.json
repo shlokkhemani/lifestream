@@ -1,7 +1,7 @@
 {
   "resolve": {
     "name": "resolve",
-    "description": "Resolve one or more names, nicknames, phone numbers, email addresses, chat titles, or saved place names (`Home`, `Office`) to canonical entity handles (`p1` person/bot/business, `c4` chat/thread, `l2` saved place) with activity spans and top threads. Batch multiple names in `queries` in a single call. Skip `resolve` for plain topics, merchants, apps, or cities/countries (pass cities/countries directly to `place` on `search`/`count`/`read`).",
+    "description": "Resolve one or more names, nicknames, phone numbers, email addresses, chat titles, or saved place names (`Home`, `Office`) to canonical entity handles (`p1` person/bot/business, `c4` chat/thread, `l2` saved place) with activity spans and top threads. Batch multiple names in `queries` in a single call. When the question names a time, pass it as `date` or `from`/`to`: same-name matches are then ranked by their activity in that window and each says what it had there. Skip `resolve` for plain topics, merchants, apps, or cities/countries (pass cities/countries directly to `place` on `search`/`count`/`read`).",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -38,6 +38,19 @@
           },
           "minItems": 1,
           "description": "Optional entity types to restrict lookup (default: all three)."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "The civil day YYYY-MM-DD the question is about: people and threads are ranked and labeled by their activity on it."
+        },
+        "from": {
+          "type": "string",
+          "description": "Start of the window the question is about (YYYY-MM-DD, ISO timestamp, or \"now\"): people and threads are ranked and labeled by their activity in it."
+        },
+        "to": {
+          "type": "string",
+          "description": "End of that window (YYYY-MM-DD end-of-day inclusive, ISO timestamp, or \"now\")."
         },
         "limit": {
           "type": "integer",
@@ -321,7 +334,7 @@
   },
   "read": {
     "name": "read",
-    "description": "Read items, threads, entities, count groups, or time windows at controllable detail. Pass `ids` (1–20 handles of any kind), `thread` (`cN` or `wN`), or a time window (`date`, `from` + `to`, `last`, or `arrived`—optionally filtered by `families`, `sources`, `people`, or `place`). Supports bidirectional pagination (`prev_cursor` and `next_cursor`) and four orthogonal `view` modes: \"summary\" (multi-day, weekly, or thread digest), \"items\" (chronological timeline), \"context\" (bidirectional neighborhood around matched items), and \"full\" (exact full record text—paginated via `next_cursor` if `> max_chars`—plus edit history and up to `max_images` photo attachments).",
+    "description": "Read items, threads, entities, count groups, or time windows at controllable detail. Pass `ids` (1–20 handles of any kind), `thread` (`cN` or `wN`), or a time window (`date`, `from` + `to`, `last`, or `arrived`—optionally filtered by `families`, `sources`, `people`, or `place`). Supports bidirectional pagination (`prev_cursor` and `next_cursor`) and four orthogonal `view` modes: \"summary\" (multi-day, weekly, or thread digest), \"items\" (chronological timeline; a bare `date` read is the day's page: one line per call and per chat—open its handle—and one line for each stream too busy for its share of `max_chars`, naming the `families` (with `sources` where needed) that list it whole; then the day's headings and every other stream whole, in time order; it attaches no photos—read the day with `families: [\"photos\"]` for them), \"context\" (bidirectional neighborhood around matched items), and \"full\" (exact full record text—paginated via `next_cursor` if `> max_chars`—plus edit history and up to `max_images` photo attachments).",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,

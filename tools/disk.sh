@@ -5,13 +5,13 @@ merged() {
   main=$(git -C "$(dirname "$0")" worktree list --porcelain | sed -n 's/^worktree //p' | head -1)
   firsts=$(mktemp)
   git -C "$main" rev-list --first-parent main >"$firsts"
-  idle=$(($(git -C "$main" log -1 --format=%ct main) - 86400))
+  idle=$(($(date +%s) - 86400))
   git -C "$main" worktree list --porcelain | awk '/^worktree / { wt = substr($0, 10) } /^branch refs\/heads\// { print substr($0, 19) " " wt }' |
     tail -n +2 | while read -r branch wt; do
       [ "$branch" != wp-main-run ] || continue
       tip=$(git -C "$main" rev-parse -q --verify "refs/heads/$branch") || continue
       git -C "$main" merge-base --is-ancestor "$tip" main || continue
-      ! grep -qx "$tip" "$firsts" || [ "$(git -C "$main" log -1 --format=%ct "$tip")" -lt "$idle" ] || continue
+      ! grep -qx "$tip" "$firsts" || [ "$(stat -f %B "$wt/.git" 2>/dev/null || echo 0)" -lt "$idle" ] || continue
       [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || continue
       case $wt in "$HOME"/Projects/lifestream-wt/*) name=${wt##*/} ;; *) name=$wt ;; esac
       echo "  merged and clean: tools/worktree.sh --remove $name"

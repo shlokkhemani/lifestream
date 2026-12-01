@@ -28,7 +28,6 @@ export interface MetaProduct {
   profile: string;
   accounts(profile: JsonObject, where: string): string[];
   files: readonly ItemFile[];
-  unreadKinds?: readonly ItemKind[];
   posted: readonly string[];
   profiled: boolean;
 }
@@ -104,7 +103,7 @@ export function metaConnector(spec: MetaProduct): Reader {
 function kindsOf(spec: MetaProduct): string[] {
   const messages = spec.messages === undefined ? [] : ["chat", "msg"];
   const posted = spec.posted.length > 0 ? ["img", "img-file"] : [];
-  return [...new Set<string>([...spec.files.map((file) => file.kind), ...(spec.unreadKinds ?? []), ...messages, ...(spec.profiled ? ["profile"] : []), ...posted])];
+  return [...new Set<string>([...spec.files.map((file) => file.kind), ...messages, ...(spec.profiled ? ["profile"] : []), ...posted])];
 }
 
 function checkedProfile(spec: MetaProduct, profile: Member, account: string): JsonObject {

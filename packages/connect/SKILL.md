@@ -573,7 +573,7 @@ Every kind a reader states, with the connectors that state it. A family selects 
 | `sleep-stages` | whoop |
 | `sound-recording` | audio |
 | `state-of-mind` | apple-health |
-| `story` | facebook, instagram |
+| `story` | instagram |
 | `tab` | safari, stations |
 | `tombstone` | safari |
 | `transcript` | granola |

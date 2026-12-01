@@ -29,6 +29,7 @@ import { screenAccounts as readScreenAccounts } from "../screen-reads.js";
 import { readsSource } from "../sources-read.js";
 import { Work } from "../work.js";
 import { COLLECTION_CATALOG, COLLECTION_FAMILY, type V2Collection, type V2Family } from "./contract.js";
+import { isLineTargetKey } from "./handles.js";
 import { accountsRestedOn, canonicalHandle, type IndexV2Read } from "./index-db.js";
 
 const DEFAULT_GATE_WORK_BUDGET = 100_000;
@@ -853,7 +854,7 @@ export function openV2Gate(opts: V2GateOptions = {}): V2Gate {
       }
       if (!isNarrowed) return true;
       if (meta.record !== undefined) return allowsRecord(meta.record, meta.at_ms ?? null, false);
-      if (meta.unit !== undefined && meta.unit.includes(":")) {
+      if (meta.unit !== undefined && meta.unit.includes(":") && !isLineTargetKey(entry.target_key)) {
         return allowsAccounts([accountTokenOf(meta.unit)], meta.at_ms ?? null, false);
       }
       if (!allowsFamily(meta.family)) {

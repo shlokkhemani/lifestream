@@ -13,10 +13,7 @@ import { assertPoint, assertWalk, Work } from "../work.js";
 import { parseCountRequest, V2Error, type ParseContext } from "./contract.js";
 import {
   COUNT_COMBO_KEYS_WALK_SQL,
-  COUNT_COMBO_POINT_SQL,
   COUNT_CREW_MEMBERS_WALK_SQL,
-  COUNT_CREW_POINT_SQL,
-  COUNT_KV_POINT_SQL,
   countGroupFacts,
   executeCount,
   matchesWhereFilter,
@@ -24,6 +21,7 @@ import {
   type CountEnv,
 } from "./count.js";
 import { openV2Gate } from "./gate.js";
+import { FACT_KEYS_SQL } from "./lookup.js";
 import { executeResolve } from "./resolve.js";
 import { IndexV2, type BurstItemInput } from "./index-db.js";
 
@@ -97,9 +95,9 @@ describe("count.ts SQL plan verification", () => {
     try {
       const held = index.hold();
       try {
-        assertPoint(held.read.db, COUNT_COMBO_POINT_SQL);
-        assertPoint(held.read.db, COUNT_KV_POINT_SQL);
-        assertPoint(held.read.db, COUNT_CREW_POINT_SQL);
+        assertPoint(held.read.db, FACT_KEYS_SQL.combo);
+        assertPoint(held.read.db, FACT_KEYS_SQL.kv);
+        assertPoint(held.read.db, FACT_KEYS_SQL.crew);
         assertWalk(held.read.db, COUNT_COMBO_KEYS_WALK_SQL);
         assertWalk(held.read.db, COUNT_CREW_MEMBERS_WALK_SQL);
       } finally {

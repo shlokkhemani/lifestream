@@ -3,6 +3,16 @@
 
 export class ToolError extends Error {}
 
+export const STOPPED_BY_PERSON = 'Stopped: the person stopped this answer.';
+export const STOPPED_BY_CLOSE = 'Stopped: the server closed before this answer finished.';
+export const CANCELLED = 'Stopped: this call was cancelled before it finished.';
+
+/**
+ * @param {AbortSignal | undefined} signal
+ * @param {unknown} [cause]
+ */
+export const stoppedBy = (signal, cause) => new ToolError(signal?.reason instanceof ToolError ? signal.reason.message : CANCELLED, cause === undefined ? undefined : { cause });
+
 const NOT_YET = 'The home could not answer this yet';
 
 /** @param {string | undefined} line */

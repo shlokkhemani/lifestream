@@ -18,7 +18,7 @@ const NAMED = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
 const NAMED_FULL = process.argv.some((arg) => arg.includes("vitest.full.config")) ? [] : NAMED
   .filter((arg) => FULL.some((pattern) => basename(arg).startsWith(basename(pattern).replace(/\.test\.ts$/u, ""))));
 if (NAMED_FULL.length > 0) {
-  say(`${NAMED_FULL.join(", ")} ${NAMED_FULL.length === 1 ? "is" : "are"} the full tier, which this run leaves out: npx vitest run --config vitest.full.config.mts ${NAMED_FULL.join(" ")}`);
+  throw new Error(`${NAMED_FULL.join(", ")} ${NAMED_FULL.length === 1 ? "is" : "are"} the full tier, which a plain run never runs: run ${NAMED_FULL.length === 1 ? "it" : "them"} apart, npx vitest run --config vitest.full.config.mts ${NAMED_FULL.join(" ")}`);
 }
 
 export const PROJECTS = [

@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { civilDay, dayBounds, type DaySettings } from "@lifestreamprotocol/core";
+import { addDays, civilDay, dayBounds, type DaySettings } from "@lifestreamprotocol/core";
 import type { V2HandleEntry } from "@lifestreamprotocol/model";
 import {
   areasKept,
@@ -16,13 +16,14 @@ import {
   sliceAndNormalize,
   type VectorScanner,
 } from "../screen-vectors.js";
-import { MAX_MS, MIN_MS, slotMs, UNTIMED } from "../search-scan.js";
+import { MAX_MS, MIN_MS, slotMs, TIMED, UNTIMED } from "../search-scan.js";
 import { Work } from "../work.js";
 import {
   v2Error,
   type ParsedSearchRequest,
   type SearchGroupBy,
   type SearchOrder,
+  type TimeWindow,
   type V2Family,
 } from "./contract.js";
 import { openFullV2Gate, type V2Gate } from "./gate.js";
@@ -60,6 +61,7 @@ import {
   buildRareTermBackoff,
   compileFtsQuery,
   foldText,
+  formatTagsAnchor,
   isSkeletonTrackable,
   matchesParsedQuery,
   matchesTermInText,
@@ -110,8 +112,8 @@ const STOPWORDS: ReadonlySet<string> = new Set([
 export const SEARCH_SQL = {
   unitsBySlotDesc: "SELECT * FROM search_units WHERE slot >= ? AND slot <= ? ORDER BY slot DESC LIMIT ?",
   unitsBySlotAsc: "SELECT * FROM search_units WHERE slot >= ? AND slot <= ? ORDER BY slot ASC LIMIT ?",
-  unitsByThreadDesc: "SELECT * FROM search_units INDEXED BY search_units_thread WHERE thread_key = ? AND day >= ? AND day <= ? ORDER BY day DESC, slot DESC LIMIT ?",
-  unitsByThreadAsc: "SELECT * FROM search_units INDEXED BY search_units_thread WHERE thread_key = ? AND day >= ? AND day <= ? ORDER BY day ASC, slot ASC LIMIT ?",
+  unitsByThreadDesc: "SELECT * FROM search_units INDEXED BY search_units_thread WHERE thread_key = ? AND day >= ? AND day <= ? AND slot >= ? AND slot <= ? ORDER BY day DESC, slot DESC LIMIT ?",
+  unitsByThreadAsc: "SELECT * FROM search_units INDEXED BY search_units_thread WHERE thread_key = ? AND day >= ? AND day <= ? AND slot >= ? AND slot <= ? ORDER BY day ASC, slot ASC LIMIT ?",
   unitsByHash: "SELECT * FROM search_units INDEXED BY search_units_hash WHERE text_hash = ? LIMIT ?",
 } as const;
 
@@ -153,7 +155,6 @@ export interface SearchCursorState {
   readonly revision: string;
   readonly cursorUnitSlot?: number;
   readonly cursorScreenId?: number;
-  readonly cursorTimeMs?: number;
 }
 
 export interface SearchInlineItem {
@@ -219,6 +220,12 @@ export interface SearchScreenHit {
 
 export type SearchHit = SearchThreadClusterHit | SearchItemHit | SearchScreenHit;
 
+export interface SearchUnscanned {
+  readonly from?: string;
+  readonly to?: string;
+  readonly days?: number;
+}
+
 export interface SearchResult {
   readonly hits: readonly SearchHit[];
   readonly totalMatchedItems: number;
@@ -233,6 +240,7 @@ export interface SearchResult {
   readonly embedCached: boolean;
   readonly capped: boolean;
   readonly scannedFrom: string | null;
+  readonly unscanned?: SearchUnscanned;
   readonly withheld: boolean;
   readonly notes: readonly string[];
 }
@@ -817,6 +825,44 @@ function minDate(a: string | null, b: string | null): string | null {
   return a < b ? a : b;
 }
 
+interface SideStop {
+  readonly read: string | null;
+  readonly edge: string | null;
+}
+
+function unscannedOf(
+  stops: readonly SideStop[],
+  time: TimeWindow,
+  order: "newest" | "oldest",
+  clock: DaySettings,
+): { readonly scannedFrom: string | null; readonly unscanned: SearchUnscanned } {
+  const newest = order === "newest";
+  const reachOf = (stop: SideStop): string | null => stop.read ?? stop.edge;
+  const behind = (a: SideStop, b: SideStop): boolean => {
+    const ra = reachOf(a);
+    const rb = reachOf(b);
+    if (ra === rb) return a.read === null && b.read !== null;
+    if (ra === null || rb === null) return ra === null;
+    return newest ? ra > rb : ra < rb;
+  };
+  const least = stops.reduce((held, each) => (behind(each, held) ? each : held));
+  const first = time.from_day ?? (time.from_ms === null ? undefined : civilDay(time.from_ms, clock));
+  const last = time.to_day ?? (time.to_ms === null ? undefined : civilDay(time.to_ms, clock));
+  const reach = reachOf(least) ?? undefined;
+  const partial = least.read !== null;
+  const from = newest ? first : reach === undefined ? first : partial ? addDays(reach, 1) : reach;
+  const to = newest ? (reach === undefined ? last : partial ? addDays(reach, -1) : reach) : last;
+  const days = from === undefined || to === undefined ? undefined : Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1);
+  return {
+    scannedFrom: least.read,
+    unscanned: {
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
+      ...(days === undefined ? {} : { days }),
+    },
+  };
+}
+
 function readMeta(db: Database.Database, name: string): string | undefined {
   const row = db.prepare("SELECT value FROM meta WHERE name = ?").get(name) as { value: string } | undefined;
   return row?.value;
@@ -1314,9 +1360,6 @@ function buildChronologicalCursor(
     }
   }
 
-  const lastHit = page.at(-1);
-  const cursorTimeMs = lastHit?.sortMs;
-
   if (page.length > 0 && unitAdvanced && screenAdvanced) {
     return {
       offset: 0,
@@ -1326,7 +1369,6 @@ function buildChronologicalCursor(
       revision,
       ...(nextUnitSlot === undefined ? {} : { cursorUnitSlot: nextUnitSlot }),
       ...(nextScreenId === undefined ? {} : { cursorScreenId: nextScreenId }),
-      ...(cursorTimeMs === undefined ? {} : { cursorTimeMs }),
     };
   }
 
@@ -1338,7 +1380,6 @@ function buildChronologicalCursor(
     revision,
     ...(prevUnitSlot === undefined ? {} : { cursorUnitSlot: prevUnitSlot }),
     ...(prevScreenId === undefined ? {} : { cursorScreenId: prevScreenId }),
-    ...(cursorTimeMs === undefined ? {} : { cursorTimeMs }),
   };
 }
 
@@ -1391,6 +1432,75 @@ function buildScreenBackoffQueryString(parsed: ParsedQuery, keptTerms: readonly 
     parts.push(neg.quoted || neg.words.length > 1 ? `-"${clean}"` : `-${clean}`);
   }
   return parts.join(" ");
+}
+
+type UnitChunkWalk = (lo: number, hi: number, limit: number) => { rows: SearchUnitRow[]; more: boolean };
+
+function civilDayOfSlot(slot: number, clock: DaySettings): string | null {
+  if (slot < TIMED || slot > slotMs(MAX_MS)) return null;
+  return civilDay(Math.floor(slot / 1000), clock);
+}
+
+function browseWalker(
+  index: IndexV2Read,
+  work: Work,
+  newest: boolean,
+  threadKey: string | undefined,
+  tagged: string | undefined,
+  clock: DaySettings,
+): UnitChunkWalk {
+  if (threadKey !== undefined) {
+    const stmt = index.db.prepare(newest ? SEARCH_SQL.unitsByThreadDesc : SEARCH_SQL.unitsByThreadAsc);
+    return (lo, hi, limit) => work.walk<SearchUnitRow>(stmt, [
+      threadKey,
+      civilDayOfSlot(lo, clock) ?? "0000-01-01",
+      civilDayOfSlot(hi, clock) ?? "9999-12-31",
+      lo,
+      hi,
+    ], limit);
+  }
+  if (tagged !== undefined) {
+    const match = formatTagsAnchor(tagged);
+    return (lo, hi, limit) => index.walkUnitsMatching({ match, fromSlot: lo, toSlot: hi, newest, limit }, work);
+  }
+  const stmt = index.db.prepare(newest ? SEARCH_SQL.unitsBySlotDesc : SEARCH_SQL.unitsBySlotAsc);
+  return (lo, hi, limit) => work.walk<SearchUnitRow>(stmt, [lo, hi], limit);
+}
+
+export interface OrderedScanStop {
+  readonly short: boolean;
+  readonly edge: number;
+  readonly day: string | null;
+}
+
+export function scanInOrder<T extends { readonly day: string }>(
+  walkChunk: (lo: number, hi: number, limit: number) => { rows: T[]; more: boolean },
+  keyOf: (row: T) => number,
+  range: { readonly lo: number; readonly hi: number; readonly newest: boolean },
+  maxChunks: number,
+  want: number,
+  keep: (row: T) => boolean,
+): { kept: number; stopped: OrderedScanStop | null } {
+  const { newest } = range;
+  let { lo, hi } = range;
+  let kept = 0;
+  let last: T | undefined;
+  const stop = (short: boolean): OrderedScanStop => ({ short, edge: newest ? hi + 1 : lo - 1, day: last?.day ?? null });
+  for (let chunk = 0; chunk < maxChunks; chunk++) {
+    if (lo > hi) return { kept, stopped: null };
+    if (kept >= want) return { kept, stopped: stop(false) };
+    const { rows, more } = walkChunk(lo, hi, BROWSE_CHUNK_SIZE);
+    for (const row of rows) {
+      if (keep(row)) kept++;
+    }
+    if (!more) return { kept, stopped: null };
+    if (rows.length === 0) break;
+    last = rows.at(-1)!;
+    if (newest) hi = keyOf(last) - 1;
+    else lo = keyOf(last) + 1;
+  }
+  if (lo > hi) return { kept, stopped: null };
+  return { kept, stopped: stop(kept < want) };
 }
 
 export async function executeSearch(
@@ -1580,106 +1690,59 @@ export async function executeSearch(
     let unitsTruncated = false;
     let screenTruncated = false;
 
+    let unitEdge: number | undefined;
+    let screenEdge: number | undefined;
+    const stops: SideStop[] = [];
+    const sideStop = (stopped: OrderedScanStop, newest: boolean): SideStop => ({
+      read: stopped.day,
+      edge: civilDayOfSlot(newest ? stopped.edge - 1 : stopped.edge + 1, env.clock),
+    });
     if (nonScreenRequested && env.indexV2 !== null && env.indexV2 !== undefined) {
-      let fromSlot = req.time.from_ms !== null ? slotMs(req.time.from_ms - MAX_BURST_SPAN_MS) : UNTIMED;
-      let toSlot = req.time.to_ms !== null ? slotMs(req.time.to_ms) + 999 : Number.MAX_SAFE_INTEGER;
+      const index = env.indexV2;
+      const newest = browseOrder === "newest";
+      const fromSlot = req.time.from_ms !== null ? slotMs(req.time.from_ms - MAX_BURST_SPAN_MS) : UNTIMED;
+      const toSlot = req.time.to_ms !== null ? slotMs(req.time.to_ms) + 999 : Number.MAX_SAFE_INTEGER;
+      let lo = fromSlot;
+      let hi = toSlot;
       if (cursorState?.cursorUnitSlot !== undefined) {
-        if (browseOrder === "oldest") fromSlot = Math.max(fromSlot, cursorState.cursorUnitSlot + 1);
-        else toSlot = Math.min(toSlot, cursorState.cursorUnitSlot - 1);
+        if (newest) hi = Math.min(hi, cursorState.cursorUnitSlot - 1);
+        else lo = Math.max(lo, cursorState.cursorUnitSlot + 1);
       }
-
-      if (targetThreadKey !== undefined) {
-        let fromDay = req.time.from_ms !== null ? civilDay(req.time.from_ms - MAX_BURST_SPAN_MS, env.clock) : "0000-01-01";
-        let toDay = req.time.to_ms !== null ? civilDay(req.time.to_ms, env.clock) : "9999-12-31";
-        if (cursorState?.cursorUnitSlot !== undefined && cursorState.cursorUnitSlot >= 0) {
-          const cursorDay = civilDay(Math.min(MAX_MS, Math.max(MIN_MS, Math.floor(cursorState.cursorUnitSlot / 1000))), env.clock);
-          if (browseOrder === "oldest" && cursorDay > fromDay) fromDay = cursorDay;
-          if (browseOrder === "newest" && cursorDay < toDay) toDay = cursorDay;
-        }
-        const sql = browseOrder === "oldest" ? SEARCH_SQL.unitsByThreadAsc : SEARCH_SQL.unitsByThreadDesc;
-        const walkLimit = Math.max(targetPool, 200);
-        const { rows, more } = work.walk<SearchUnitRow>(env.indexV2.db.prepare(sql), [targetThreadKey, fromDay, toDay], walkLimit);
-        if (more) {
-          unitsTruncated = true;
-          if (work.out) {
-            capped = true;
-            const last = rows.at(-1);
-            if (last !== undefined) scannedFrom = minDate(scannedFrom, last.day);
-          }
-        }
-        for (const unit of rows) {
-          if (unit.slot < fromSlot || unit.slot > toSlot) continue;
-          const slices = parseSlices(unit);
-          if (!unitPassesFilters(unit, slices)) continue;
-          const { startMs, endMs } = unitTimeMs(unit, env.clock);
-          candidates.push({
-            key: `u:${unit.slot}`,
-            kind: "unit",
-            unit,
-            slices,
-            startMs,
-            endMs,
-            sortMs: browseOrder === "oldest" ? startMs : endMs,
-            lexBm25: null,
-            fromBackoffOnly: false,
-            backoffDiscountVal: 1,
-            semScore: null,
-            lexRank: null,
-            semRank: null,
-            finalScore: 0,
-          });
-        }
+      const peopleTags = buildPeopleTagsExpr(compiledPeople, req.people_mode);
+      const tagged = combineTagsFilters([
+        ...(allowedFamilies === null ? [] : [[...allowedFamilies].filter((f) => f !== "screen").map((f) => familyTagV2(f)).join(" OR ")]),
+        ...(peopleTags === undefined ? [] : [peopleTags]),
+      ]);
+      const walkChunk = browseWalker(index, work, newest, targetThreadKey, tagged, env.clock);
+      const scan = scanInOrder(walkChunk, (unit) => unit.slot, { lo, hi, newest }, maxChunks, targetPool, (unit) => {
+        const slices = parseSlices(unit);
+        if (!unitPassesFilters(unit, slices)) return false;
+        const { startMs, endMs } = unitTimeMs(unit, env.clock);
+        candidates.push({
+          key: `u:${unit.slot}`,
+          kind: "unit",
+          unit,
+          slices,
+          startMs,
+          endMs,
+          sortMs: newest ? endMs : startMs,
+          lexBm25: null,
+          fromBackoffOnly: false,
+          backoffDiscountVal: 1,
+          semScore: null,
+          lexRank: null,
+          semRank: null,
+          finalScore: 0,
+        });
+        return true;
+      });
+      if (scan.stopped === null) {
+        unitEdge = newest ? fromSlot : toSlot;
       } else {
-        const sql = browseOrder === "oldest" ? SEARCH_SQL.unitsBySlotAsc : SEARCH_SQL.unitsBySlotDesc;
-        const stmt = env.indexV2.db.prepare(sql);
-        let lo = fromSlot;
-        let hi = toSlot;
-        let unitCount = 0;
-        for (let chunk = 0; chunk < maxChunks && unitCount < targetPool; chunk++) {
-          if (lo > hi || work.out) {
-            if (work.out) {
-              capped = true;
-              unitsTruncated = true;
-            }
-            break;
-          }
-          const { rows, more } = work.walk<SearchUnitRow>(stmt, [lo, hi], BROWSE_CHUNK_SIZE);
-          if (rows.length === 0) break;
-          for (const unit of rows) {
-            const slices = parseSlices(unit);
-            if (!unitPassesFilters(unit, slices)) continue;
-            const { startMs, endMs } = unitTimeMs(unit, env.clock);
-            candidates.push({
-              key: `u:${unit.slot}`,
-              kind: "unit",
-              unit,
-              slices,
-              startMs,
-              endMs,
-              sortMs: browseOrder === "oldest" ? startMs : endMs,
-              lexBm25: null,
-              fromBackoffOnly: false,
-              backoffDiscountVal: 1,
-              semScore: null,
-              lexRank: null,
-              semRank: null,
-              finalScore: 0,
-            });
-            unitCount++;
-          }
-          if (!more) break;
-          unitsTruncated = true;
-          const last = rows.at(-1)!;
-          if (browseOrder === "oldest") {
-            lo = last.slot + 1;
-          } else {
-            hi = last.slot - 1;
-          }
-          if (chunk === maxChunks - 1 && unitCount < targetPool) {
-            capped = true;
-            scannedFrom = minDate(scannedFrom, last.day);
-          }
-        }
+        unitsTruncated = true;
+        unitEdge = scan.stopped.edge;
+        stops.push(sideStop(scan.stopped, newest));
+        if (scan.stopped.short) capped = true;
       }
     }
 
@@ -1708,28 +1771,27 @@ export async function executeSearch(
           });
         }
       } else {
-        let minRow = req.time.from_ms !== null ? Math.max(0, slotMs(req.time.from_ms - MAX_EPISODE_SPAN_MS)) : 0;
-        let maxRow = req.time.to_ms !== null ? slotMs(req.time.to_ms) + 999 : Number.MAX_SAFE_INTEGER;
+        const newest = browseOrder === "newest";
+        const minRow = req.time.from_ms !== null ? Math.max(0, slotMs(req.time.from_ms - MAX_EPISODE_SPAN_MS)) : 0;
+        const maxRow = req.time.to_ms !== null ? slotMs(req.time.to_ms) + 999 : Number.MAX_SAFE_INTEGER;
+        let lo = minRow;
+        let hi = maxRow;
         if (cursorState?.cursorScreenId !== undefined) {
-          if (browseOrder === "oldest") minRow = Math.max(minRow, cursorState.cursorScreenId + 1);
-          else maxRow = Math.min(maxRow, cursorState.cursorScreenId - 1);
+          if (newest) hi = Math.min(hi, cursorState.cursorScreenId - 1);
+          else lo = Math.max(lo, cursorState.cursorScreenId + 1);
         }
-        const stmt = env.screenDb.prepare(browseOrder === "oldest" ? EPISODES_BY_RANGE_ASC_SQL : EPISODES_BY_RANGE_DESC_SQL);
-        let screenCount = 0;
-        for (let chunk = 0; chunk < maxChunks && screenCount < targetPool; chunk++) {
-          if (minRow > maxRow || work.out) {
-            if (work.out) {
-              capped = true;
-              screenTruncated = true;
-            }
-            break;
-          }
-          const { rows, more } = work.walk<RawScreenWalkRow>(stmt, [minRow, maxRow], BROWSE_CHUNK_SIZE);
-          if (rows.length === 0) break;
-          for (const rawRow of rows) {
+        const screenDb = env.screenDb;
+        const stmt = screenDb.prepare(newest ? EPISODES_BY_RANGE_DESC_SQL : EPISODES_BY_RANGE_ASC_SQL);
+        const scan = scanInOrder(
+          (from, to, size) => work.walk<RawScreenWalkRow>(stmt, [from, to], size),
+          (row) => row.episode_id,
+          { lo, hi, newest },
+          maxChunks,
+          targetPool,
+          (rawRow) => {
             const ep = toScreenEpisodeRow(rawRow);
-            if (!episodePassesFilters(ep)) continue;
-            const detail = getEpisode(env.screenDb, ep.episode_id, work);
+            if (!episodePassesFilters(ep)) return false;
+            const detail = work.left > 0 ? getEpisode(screenDb, ep.episode_id, work) : undefined;
             candidates.push({
               key: `w:${ep.episode_id}`,
               kind: "screen",
@@ -1740,7 +1802,7 @@ export async function executeSearch(
               snippetLines: detail?.lines.slice(0, 3) ?? [],
               startMs: ep.start_ms,
               endMs: ep.end_ms,
-              sortMs: browseOrder === "oldest" ? ep.start_ms : ep.end_ms,
+              sortMs: newest ? ep.end_ms : ep.start_ms,
               lexBm25: null,
               fromBackoffOnly: false,
               backoffDiscountVal: 1,
@@ -1749,20 +1811,16 @@ export async function executeSearch(
               semRank: null,
               finalScore: 0,
             });
-            screenCount++;
-          }
-          if (!more) break;
+            return true;
+          },
+        );
+        if (scan.stopped === null) {
+          screenEdge = newest ? minRow : maxRow;
+        } else {
           screenTruncated = true;
-          const last = rows.at(-1)!;
-          if (browseOrder === "oldest") {
-            minRow = last.episode_id + 1;
-          } else {
-            maxRow = last.episode_id - 1;
-          }
-          if (chunk === maxChunks - 1 && screenCount < targetPool) {
-            capped = true;
-            scannedFrom = minDate(scannedFrom, last.day);
-          }
+          screenEdge = scan.stopped.edge;
+          stops.push(sideStop(scan.stopped, newest));
+          if (scan.stopped.short) capped = true;
         }
       }
     }
@@ -1770,20 +1828,31 @@ export async function executeSearch(
     const emptyHighlights = { phrases: [], words: new Set<string>() };
     const { hits, totalMatchedItems } = buildSearchHits(candidates, groupBy, browseOrder, null, undefined, emptyHighlights, req, env.clock);
     const { page, remaining, hasMore } = applyScreenCapAndPaginate(hits, limit, offset, pageIndex, explicitScreen);
-    const effectiveHasMore = hasMore || (page.length > 0 && (unitsTruncated || screenTruncated));
-    const nextCursor = effectiveHasMore
-      ? buildChronologicalCursor(
-          page,
-          remaining,
-          browseOrder,
-          groupBy,
-          offset,
-          pageIndex,
-          revision,
-          cursorState?.cursorUnitSlot,
-          cursorState?.cursorScreenId,
-        )
-      : undefined;
+    const effectiveHasMore = hasMore || capped || (page.length > 0 && (unitsTruncated || screenTruncated));
+    const nextCursor: SearchCursorState | undefined = !effectiveHasMore
+      ? undefined
+      : capped && remaining.length === 0
+        ? {
+            offset: 0,
+            page: 0,
+            order: browseOrder,
+            groupBy,
+            revision,
+            ...(unitEdge === undefined ? {} : { cursorUnitSlot: unitEdge }),
+            ...(screenEdge === undefined ? {} : { cursorScreenId: screenEdge }),
+          }
+        : buildChronologicalCursor(
+            page,
+            remaining,
+            browseOrder,
+            groupBy,
+            offset,
+            pageIndex,
+            revision,
+            cursorState?.cursorUnitSlot,
+            cursorState?.cursorScreenId,
+          );
+    const cap = capped ? unscannedOf(stops, req.time, browseOrder, env.clock) : undefined;
 
     return {
       hits: page,
@@ -1798,7 +1867,8 @@ export async function executeSearch(
       semanticStatus: "skipped",
       embedCached: false,
       capped,
-      scannedFrom: capped ? scannedFrom : null,
+      scannedFrom: cap?.scannedFrom ?? null,
+      ...(cap === undefined ? {} : { unscanned: cap.unscanned }),
       withheld,
       notes,
     };

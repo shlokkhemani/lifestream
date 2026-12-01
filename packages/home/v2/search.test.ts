@@ -8,18 +8,22 @@ import { presenceOver } from "../presence.js";
 import type { ScreenSegment, ScreenSource } from "../screen-index.js";
 import { openPeopleDb } from "../test/people-db.js";
 import { VectorScan } from "../screen-vectors.js";
+import { UNTIMED } from "../search-scan.js";
 import { assertWalk, Work } from "../work.js";
 import { parseSearchRequest } from "./contract.js";
 import { openV2Gate } from "./gate.js";
-import { INDEX_V2_VECTOR_DIM, IndexV2, type BurstItemInput, type RecordEntryV2 } from "./index-db.js";
+import { familyTagV2, INDEX_V2_VECTOR_DIM, IndexV2, type BurstItemInput, type RecordEntryV2 } from "./index-db.js";
 import { readScreenV2, ScreenV2Index } from "./screen-db.js";
+import { formatTagsAnchor } from "./tokens.js";
 import {
   embedWithSoftDeadline,
   executeSearch,
   QueryEmbedCache,
   recencyMultiplier,
+  scanInOrder,
   SEARCH_SQL,
   unitPriorOf,
+  type SearchHit,
   type SearchItemHit,
   type SearchScreenHit,
   type SearchThreadClusterHit,
@@ -749,6 +753,224 @@ describe("v2 5-primitive hybrid search engine", () => {
       }
       expect(seenTitles.size).toBe(165);
       expect(cursor).toBeUndefined();
+    } finally {
+      held.end();
+      index.close();
+      screen.close();
+    }
+  });
+
+  it("browses a person over a busy month to the match on the 1st, says a complete day is complete, and says what a capped scan left with a cursor that goes on", async () => {
+    const { index, screen } = makeStores();
+    const first = Date.parse("2026-11-01T09:00:00Z");
+    const busyFrom = Date.parse("2026-11-02T00:00:00Z");
+    const busy = 1_200;
+    for (let i = 0; i < busy; i++) {
+      const at = busyFrom + Math.floor((i * 28 * 86_400_000) / busy);
+      index.putStandalone({
+        record: { source: "apple-notes:local:mac", kind: "note", key: `busy-${i}` },
+        family: "notes",
+        version: "v1",
+        start_ms: at,
+        end_ms: at,
+        title: `Busy ${i}`,
+        text: `a synthetic busy note ${i}`,
+        who: [],
+        link: null,
+      });
+    }
+    index.putBurstItems([{
+      family: "messages",
+      source: "whatsapp:+15550000001:mac",
+      threadKey: "wa:sam-dm",
+      start_ms: first,
+      sender: ["phone:+15550000077"],
+      who: ["phone:+15550000001", "phone:+15550000077"],
+      text: "a synthetic message on the first",
+    }], NOW);
+    const peopleDb = openPeopleDb(
+      [{ entity_id: "person:sam", type: "person", name: "Sam Example", handles: [{ id: "phone:+15550000077", kind: "phone", value: "+15550000077" }], score: 5 }],
+      [{ person_id: "person:sam", kind: "messages", thread_key: "wa:sam-dm", title: "Sam Example", source_slug: "whatsapp", is_group: false, msg_count: 1, last_ms: first, rank_score: 5 }],
+    );
+    const ctx = { now_ms: NOW, settings: CLOCK };
+    const dayOf = (hit: SearchHit): string => (hit.kind === "screen" ? hit.episode.day : hit.day);
+    const held = index.hold();
+    try {
+      const person = await executeSearch(
+        parseSearchRequest({ people: ["Sam Example"], from: "2026-11-01", to: "2026-11-30", limit: 10 }, ctx),
+        { indexV2: held.read, peopleDb, clock: CLOCK, nowMs: NOW, work: new Work(1_000, false) },
+      );
+      expect(person.hits.map(dayOf)).toEqual(["2026-11-01"]);
+      expect([person.capped, person.scannedFrom, person.nextCursor, person.hasMore]).toEqual([false, null, undefined, false]);
+
+      const oneDay = await executeSearch(
+        parseSearchRequest({ families: ["notes"], date: "2026-11-15", limit: 100, group_by: "none" }, ctx),
+        { indexV2: held.read, clock: CLOCK, nowMs: NOW },
+      );
+      expect(oneDay.hits.length).toBeGreaterThan(0);
+      expect(oneDay.hits.every((hit) => dayOf(hit) === "2026-11-15")).toBe(true);
+      expect([oneDay.capped, oneDay.scannedFrom, oneDay.nextCursor, oneDay.hasMore]).toEqual([false, null, undefined, false]);
+
+      const request = parseSearchRequest({ sources: ["whatsapp"], from: "2026-11-01", to: "2026-11-30", limit: 10 }, ctx);
+      const capped = await executeSearch(request, { indexV2: held.read, clock: CLOCK, nowMs: NOW, work: new Work(150, false) });
+      expect(capped.hits).toEqual([]);
+      expect(capped.capped).toBe(true);
+      expect(capped.unscanned?.from).toBe("2026-11-01");
+      expect(capped.scannedFrom! > "2026-11-01").toBe(true);
+      expect(capped.nextCursor?.cursorUnitSlot).toBeDefined();
+
+      let cursor = capped.nextCursor;
+      const found: string[] = [];
+      for (let call = 0; call < 20 && cursor !== undefined && found.length === 0; call++) {
+        const next = await executeSearch(request, { indexV2: held.read, clock: CLOCK, nowMs: NOW, work: new Work(150, false) }, cursor);
+        found.push(...next.hits.map(dayOf));
+        cursor = next.nextCursor;
+      }
+      expect(found).toEqual(["2026-11-01"]);
+    } finally {
+      held.end();
+      peopleDb.close();
+      index.close();
+      screen.close();
+    }
+  });
+
+  it("walks family-tagged units across year shards in slot order, lines with no time included, so a resumed walk loses no year in either direction", () => {
+    const { index, screen } = makeStores();
+    const at2025 = Date.parse("2025-03-10T09:00:00Z");
+    const at2026 = Date.parse("2026-11-10T09:00:00Z");
+    const atom = (n: number, start: number | null, text: string) => ({ n, family: "health", unit: `health/${n}`, start_ms: start, end_ms: start, text });
+    index.day("2025-03-10", { inputs: "in-2025", mtime_us: 1, atoms: [atom(1, at2025, "synthetic walk 2025")] });
+    index.day("2026-11-10", {
+      inputs: "in-2026",
+      mtime_us: 1,
+      atoms: [atom(1, at2026, "synthetic walk 2026"), atom(2, null, "synthetic heading one"), atom(3, null, "synthetic heading two")],
+    });
+    const held = index.hold();
+    try {
+      const match = formatTagsAnchor(familyTagV2("health"));
+      const walk = (newest: boolean) => {
+        const seen: string[] = [];
+        const work = new Work(10_000, false);
+        const scan = scanInOrder(
+          (lo, hi) => held.read.walkUnitsMatching({ match, fromSlot: lo, toSlot: hi, newest, limit: 2 }, work),
+          (unit) => unit.slot,
+          { lo: UNTIMED, hi: Number.MAX_SAFE_INTEGER, newest },
+          20,
+          100,
+          (unit) => {
+            seen.push(unit.body);
+            return true;
+          },
+        );
+        return { seen, stopped: scan.stopped };
+      };
+      const newest = walk(true);
+      const oldest = walk(false);
+      expect([newest.stopped, oldest.stopped]).toEqual([null, null]);
+      expect(newest.seen.slice(0, 2)).toEqual(["synthetic walk 2026", "synthetic walk 2025"]);
+      expect(new Set(newest.seen.slice(2))).toEqual(new Set(["synthetic heading one", "synthetic heading two"]));
+      expect(oldest.seen).toEqual([...newest.seen].reverse());
+    } finally {
+      held.end();
+      index.close();
+      screen.close();
+    }
+  });
+
+  it("continues a capped browse from where each side stopped, the side that stopped full included, so no page repeats a line", async () => {
+    const { index, screen, screenFolder, screenFile } = makeStores();
+    const items: BurstItemInput[] = [];
+    for (const day of ["2026-11-19", "2026-11-20"]) {
+      const start = Date.parse(`${day}T00:10:00Z`);
+      for (let i = 0; i < 210; i++) {
+        items.push({
+          family: "messages",
+          source: "whatsapp:+15550000001:mac",
+          threadKey: "wa:busy",
+          start_ms: start + i * 6 * 60_000,
+          sender: ["phone:+15550000031"],
+          who: ["phone:+15550000001", "phone:+15550000031"],
+          text: `synthetic burst ${day} ${i}`,
+        });
+      }
+    }
+    index.putBurstItems(items, NOW);
+    const segments: ScreenSegment[] = Array.from({ length: 30 }, (_, i) => {
+      const start = Date.parse("2026-11-21T08:00:00Z") + i * 10 * 60_000;
+      return {
+        machine: "macbook-pro-0001",
+        start_ms: start,
+        end_ms: start + 5 * 60_000,
+        version: `s-browse-${i}`,
+        frames: [{ t: start + 60_000, app: `App${i}`, title: `Window ${i}`, site: null, lines: [`synthetic screen line ${i}`] }],
+      };
+    });
+    screen.rebuild("macbook-pro-0001", "2026-11-21", makeScreenSource(segments));
+    const screenDb = readScreenV2(screenFolder, screenFile)!;
+    const request = parseSearchRequest({ from: "2026-11-19", to: "2026-11-21", limit: 100 }, { now_ms: NOW, settings: CLOCK });
+    const held = index.hold();
+    try {
+      const probe = new Work(100_000, false);
+      await executeSearch(request, { indexV2: held.read, clock: CLOCK, nowMs: NOW, work: probe });
+      const budget = probe.spent + 25;
+
+      const unitSlots: number[] = [];
+      const screenIds: number[] = [];
+      let cursor = undefined;
+      let pages = 0;
+      let firstCapped = false;
+      do {
+        const res: Awaited<ReturnType<typeof executeSearch>> = await executeSearch(
+          request,
+          { indexV2: held.read, screenDb, clock: CLOCK, nowMs: NOW, work: new Work(budget, false) },
+          cursor,
+        );
+        if (pages === 0) firstCapped = res.capped;
+        for (const hit of res.hits) {
+          if (hit.kind === "thread") unitSlots.push(...hit.unitSlots);
+          else if (hit.kind === "screen") screenIds.push(hit.episodeId);
+        }
+        cursor = res.nextCursor;
+        pages++;
+      } while (cursor !== undefined && pages < 6);
+
+      expect(firstCapped).toBe(true);
+      expect(cursor).toBeUndefined();
+      expect(new Set(unitSlots).size).toBe(unitSlots.length);
+      expect(new Set(screenIds).size).toBe(screenIds.length);
+      expect(unitSlots).toHaveLength(420);
+      expect(screenIds).toHaveLength(30);
+    } finally {
+      held.end();
+      screenDb.close();
+      index.close();
+      screen.close();
+    }
+  });
+
+  it("says a scan that read nothing searched nothing, and its cursor starts where it stood", async () => {
+    const { index, screen } = makeStores();
+    const at = Date.parse("2026-11-10T09:00:00Z");
+    index.putStandalone({
+      record: { source: "apple-notes:local:mac", kind: "note", key: "n-quiet" },
+      family: "notes",
+      version: "v1",
+      start_ms: at,
+      end_ms: at,
+      title: "Quiet note",
+      text: "a synthetic quiet note",
+      who: [],
+      link: null,
+    });
+    const request = parseSearchRequest({ from: "2026-11-01", to: "2026-11-30", limit: 5 }, { now_ms: NOW, settings: CLOCK });
+    const held = index.hold();
+    try {
+      const starved = await executeSearch(request, { indexV2: held.read, clock: CLOCK, nowMs: NOW, work: new Work(1, false) });
+      expect(starved.hits).toEqual([]);
+      expect([starved.capped, starved.scannedFrom, starved.unscanned]).toEqual([true, null, { from: "2026-11-01", to: "2026-11-30", days: 30 }]);
+      const next = await executeSearch(request, { indexV2: held.read, clock: CLOCK, nowMs: NOW }, starved.nextCursor);
+      expect(next.hits.map((hit) => (hit.kind === "screen" ? hit.episode.day : hit.day))).toEqual(["2026-11-10"]);
     } finally {
       held.end();
       index.close();

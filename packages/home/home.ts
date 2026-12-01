@@ -2293,6 +2293,7 @@ class HomeProcess implements Main {
   async #placesSearch(request: JsonObject): Promise<googlePlaces.TypedAnswer> {
     const { latitude, longitude, q } = request;
     if (typeof latitude !== "number" || typeof longitude !== "number" || typeof q !== "string") throw new TypeError("places-search names a latitude, a longitude and the words typed, q");
+    await this.#built;
     const search = this.registry.placesSearch;
     let stored: string | undefined;
     try {

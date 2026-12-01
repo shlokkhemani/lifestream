@@ -673,7 +673,7 @@ async function v2Overview(
         indexV2: stores.indexV2 ?? null, presence: stores.presence ?? null, clock: stores.clock, nowMs: ask.now_ms,
         gate: stores.gate, lookup: stores.lookup, work: stores.work,
       };
-      const resolved = executeResolve(parseResolveRequest({ queries: [rawQuery], types: resolveTypes, limit: KINDS_SHOWN * 2 }), resolveEnv);
+      const resolved = executeResolve(parseResolveRequest({ queries: [rawQuery], types: resolveTypes, limit: KINDS_SHOWN * 2 }, parseCtx), resolveEnv);
       for (const match of resolved.sections[0]?.matches ?? []) {
         if (match.entity.type === "place") {
           if (places.length < KINDS_SHOWN) places.push({ ref: makeRef("place", { id: stripPrefix(match.entity.entity_id, "place:") }), name: match.entity.name, days: match.entity.reach.stays?.[0] ?? 0 });

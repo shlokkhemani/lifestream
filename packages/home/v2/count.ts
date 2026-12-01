@@ -41,7 +41,6 @@ import {
   TALLY_MONTH_COLLECTIONS,
   canonicalHandle,
   collectionTagV2,
-  comboPairs,
   familyTagV2,
   formatMinorUnits,
   measureSlotOf,
@@ -55,7 +54,7 @@ import {
   type TallyMonthRow,
 } from "./index-facts.js";
 import { openFullV2Gate, type V2Gate } from "./gate.js";
-import { openV2Lookup, type V2Lookup } from "./lookup.js";
+import { FactKeys, isFactSealed, openV2Lookup, type V2Lookup } from "./lookup.js";
 import { compileFtsQuery, foldText, matchesParsedQuery, tokenizeWords } from "./tokens.js";
 
 export { COUNT_SCAN };
@@ -233,9 +232,6 @@ export interface StreamGroupResult {
   readonly outsideAccess: boolean;
 }
 
-export const COUNT_COMBO_POINT_SQL = "SELECT keys FROM combos WHERE id = ?";
-export const COUNT_KV_POINT_SQL = "SELECT val FROM fact_kv WHERE id = ?";
-export const COUNT_CREW_POINT_SQL = "SELECT handles FROM crews WHERE id = ?";
 export const COUNT_COMBO_KEYS_WALK_SQL = "SELECT combo FROM combo_keys WHERE of = ? AND key = ? AND kv_id = ? LIMIT ?";
 export const COUNT_CREW_MEMBERS_WALK_SQL = "SELECT crew FROM crew_members WHERE handle = ? LIMIT ?";
 
@@ -542,54 +538,6 @@ function compareBuckets(a: BucketAccum, b: BucketAccum, order: CountOrder, op: C
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
-class IndexCache {
-  readonly #combos = new Map<number, ReadonlyMap<string, string>>();
-  readonly #kvVals = new Map<number, string>();
-  readonly #crews = new Map<number, readonly string[]>();
-  readonly #comboStmt;
-  readonly #kvStmt;
-  readonly #crewStmt;
-
-  constructor(private readonly index: IndexV2Read, private readonly work: Work) {
-    this.#comboStmt = index.db.prepare(COUNT_COMBO_POINT_SQL);
-    this.#kvStmt = index.db.prepare(COUNT_KV_POINT_SQL);
-    this.#crewStmt = index.db.prepare(COUNT_CREW_POINT_SQL);
-  }
-
-  kvVal(kvId: number): string {
-    const cached = this.#kvVals.get(kvId);
-    if (cached !== undefined) return cached;
-    const row = this.work.point<{ val: string }>(this.#kvStmt, [kvId]);
-    const val = row?.val ?? "";
-    this.#kvVals.set(kvId, val);
-    return val;
-  }
-
-  comboKeys(comboId: number): ReadonlyMap<string, string> {
-    const cached = this.#combos.get(comboId);
-    if (cached !== undefined) return cached;
-    const row = this.work.point<{ keys: string }>(this.#comboStmt, [comboId]);
-    const map = new Map<string, string>();
-    if (row !== undefined && row.keys !== "") {
-      for (const [k, kvId] of comboPairs(row.keys)) {
-        map.set(k, this.kvVal(kvId));
-      }
-    }
-    this.#combos.set(comboId, map);
-    return map;
-  }
-
-  crewHandles(crewId: number): readonly string[] {
-    if (crewId === 0) return [];
-    const cached = this.#crews.get(crewId);
-    if (cached !== undefined) return cached;
-    const row = this.work.point<{ handles: string }>(this.#crewStmt, [crewId]);
-    const list = row === undefined || row.handles === "" ? [] : row.handles.split("\x1e");
-    this.#crews.set(crewId, list);
-    return list;
-  }
-}
-
 export function matchesWhereFilter(val: string | undefined, filter: WhereFilter): boolean {
   if (filter.kind === "enum") {
     if (filter.include.length > 0 && (val === undefined || !filter.include.includes(val))) return false;
@@ -880,16 +828,6 @@ function crewMatchesPeople(
   }
   for (let i = 0; i < count; i++) if (matchesIndex(i)) return true;
   return false;
-}
-
-function isFactSealed(
-  handles: readonly string[],
-  chatKey: string | undefined,
-  gate: V2Gate,
-): boolean {
-  if (!gate.hasSeal) return false;
-  if (chatKey !== undefined && chatKey !== "" && gate.isThreadSealed(chatKey)) return true;
-  return !gate.allowsHandles(handles);
 }
 
 function passesMeasureBounds(
@@ -1428,7 +1366,7 @@ function factAllowed(row: FactCoveringRow, gate: V2Gate): boolean {
 
 function buildItemRow(
   full: FactFullRow,
-  cache: IndexCache,
+  cache: FactKeys,
   measures: readonly ParsedMeasureSpec[],
   slugOf: (s: string) => string,
 ): CountItemRow {
@@ -1846,7 +1784,7 @@ function executeCountInner(
       }
     }
     if (edges.length > 0) {
-      const cache = new IndexCache(env.index, env.work);
+      const cache = new FactKeys(env.index, env.work);
       for (const edge of edges) {
         const { rows, more } = env.index.walkFacts(
           { of: collection, fromMs: edge.fromMs, toMs: edge.toMs, newest: true, limit: scanLimit },
@@ -1879,7 +1817,7 @@ function executeCountInner(
   if (!isItem && canUseTallyMonth(req, gate)) {
     const { interior, edges } = splitTallyMonthRanges(req.time, env.clock);
     if (interior !== null) {
-      const cache = new IndexCache(env.index, env.work);
+      const cache = new FactKeys(env.index, env.work);
       const { rows, more } = env.index.walkTallyMonths(
         {
           of: collection,
@@ -1960,7 +1898,7 @@ function executeCountInner(
     }
   }
 
-  const cache = new IndexCache(env.index, env.work);
+  const cache = new FactKeys(env.index, env.work);
   const fullRowCache = new Map<number, FactFullRow | undefined>();
   const matchedItemRows: FactCoveringRow[] = [];
   let executionPath: CountExecutionPath = "fact_of";
@@ -2277,7 +2215,7 @@ function streamMatchingFacts(
   bounds: ScannedBounds = emptyScannedBounds(),
 ): { readonly rows: FactFullRow[]; readonly more: boolean; readonly nextSortKey?: number; readonly outsideAccess: boolean } {
   const { env, gate } = ctx;
-  const cache = new IndexCache(env.index, env.work);
+  const cache = new FactKeys(env.index, env.work);
   const fullRowCache = new Map<number, FactFullRow | undefined>();
   const batchSize = Math.max(64, Math.min(512, opts.limit * 4));
 
@@ -2433,7 +2371,7 @@ export function countGroupFacts(
 ): number {
   const { ctx, effectiveTime, filters, measures } = prepareGroupDescriptor(env, descriptor);
   const { gate } = ctx;
-  const cache = new IndexCache(env.index, env.work);
+  const cache = new FactKeys(env.index, env.work);
   const fullRowCache = new Map<number, FactFullRow | undefined>();
   const scanLimit = env.scanLimit ?? COUNT_SCAN;
   const bounds = emptyScannedBounds();
@@ -2504,7 +2442,7 @@ export function streamGroupFacts(
 ): StreamGroupResult {
   const { ctx, effectiveTime, filters, measures } = prepareGroupDescriptor(env, descriptor);
   const { slugOf } = ctx;
-  const cache = new IndexCache(env.index, env.work);
+  const cache = new FactKeys(env.index, env.work);
 
   const ascending = opts.order === "chronological" || opts.order === "oldest";
   const scanLimit = env.scanLimit ?? COUNT_SCAN;

@@ -77,13 +77,14 @@ import {
   type V2ToolName,
 } from "./draft.js";
 import { openV2Gate, type V2Gate, type V2SealInput } from "./gate.js";
-import { encodeGroupRowRef } from "./handles.js";
+import { encodeGroupRowRef, lineTargetKey } from "./handles.js";
 import { accountsRestedOn, recordV2Hold, searchV2FileOf, type IndexV2Read } from "./index-db.js";
 import { openV2Lookup, type V2Lookup } from "./lookup.js";
 import {
   executeRead,
   type DayDocumentWithSchedule,
   type ReadCursorState,
+  type ReadDigest,
   type ReadEnv,
   type ReadItemEntry,
   type ReadPaging,
@@ -114,9 +115,11 @@ import {
   type V2ReadSummaryDay,
   type V2ReadSummaryWeek,
   type V2ReadTimelineDay,
+  type V2ReadTimelineDigest,
   type V2ReadTimelineEntry,
   type V2ResolveActivitySpan,
   type V2ResolveData,
+  type V2ResolveInWindow,
   type V2ResolveMatch,
   type V2ResolveSection,
   type V2ResolveThreadSummary,
@@ -240,12 +243,19 @@ function itemTargetKey(item: {
   readonly slot?: number | undefined;
   readonly itemIdx?: number | undefined;
   readonly factId?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly lineId?: string | undefined;
+  readonly day?: string | undefined;
+  readonly startMs?: number | null | undefined;
 }): string {
   if (item.record !== undefined && item.record !== null) {
     return `record:${item.record.source}\0${item.record.kind}\0${item.record.key}`;
   }
   if (item.item !== undefined && item.item !== null) {
     return `item:${item.family}\0${item.item}`;
+  }
+  if (item.unit !== undefined && item.lineId !== undefined && item.day !== undefined) {
+    return lineTargetKey({ family: item.family, day: item.day, unit: item.unit, startMs: item.startMs ?? null, lineId: item.lineId });
   }
   if (item.slot !== undefined) {
     return `unit:${item.slot}:${item.itemIdx ?? 0}`;
@@ -640,8 +650,23 @@ export function toResolveDraft(input: {
     refEntity(m.entity, m.canonicalHandle);
   }
 
+  const inWindowOf = (m: ResolvedEntityMatch): V2ResolveInWindow | undefined => {
+    if (m.window === undefined || res.window === undefined) return undefined;
+    const lastDay = Object.values(m.entity.reach).reduce<string | undefined>((last, [, , day]) => (day !== "" && (last === undefined || day > last) ? day : last), undefined);
+    const { fromDay, toDay } = res.window;
+    const span = fromDay === toDay ? fromDay : `${fromDay}..${toDay}`;
+    if (m.window === "uncounted") return { span, counts: [], uncounted: true };
+    return {
+      span,
+      counts: m.window.counts.map((each) => ({ label: stripNullBytes(each.label), count: each.count, ...(each.more ? { more: true } : {}) })),
+      ...(lastDay === undefined ? {} : { last_day: lastDay }),
+      ...(m.window.partial ? { partial: true } : {}),
+    };
+  };
+
   const mapMatch = (m: ResolvedEntityMatch): V2ResolveMatch => {
     const entity = m.entity;
+    const inWindow = inWindowOf(m);
     const handle = refEntity(entity, m.canonicalHandle);
     const cleanName = stripNullBytes(entity.name);
     const cleanSubtitle = entity.subtitle === null ? undefined : stripNullBytes(entity.subtitle);
@@ -669,6 +694,7 @@ export function toResolveDraft(input: {
         ...(isGroup ? { is_group: true } : {}),
         count: reachEntry?.[0] ?? 0,
         ...(reachEntry === undefined ? {} : { first_day: reachEntry[1], last_day: reachEntry[2] }),
+        ...(inWindow === undefined ? {} : { in_window: inWindow }),
       };
     }
     const activity: V2ResolveActivitySpan[] = Object.entries(entity.reach).map(([label, [count, first_day, last_day]]) => ({
@@ -715,6 +741,7 @@ export function toResolveDraft(input: {
       ...(cleanSubtitle === undefined ? {} : { subtitle: cleanSubtitle }),
       ...(contactHandles.length === 0 ? {} : { contact_handles: contactHandles }),
       ...(activity.length === 0 ? {} : { activity }),
+      ...(inWindow === undefined ? {} : { in_window: inWindow }),
       ...(threads.length === 0 ? {} : { threads, total_threads: m.threads.messagesTotal }),
       ...(callTranscripts.length === 0 ? {} : { call_transcripts: callTranscripts }),
       ...(aiThreads.length === 0 ? {} : { ai_threads: aiThreads }),
@@ -942,6 +969,7 @@ export function toSearchDraft(input: {
     ...(res.scope === undefined ? { scope_label: scopeLabelOfTime(req.time) } : { scope_label: stripNullBytes(res.scope) }),
     next_cursor: nextCursor,
     ...(res.scannedFrom === null ? {} : { scanned_from: res.scannedFrom }),
+    ...(res.unscanned === undefined ? {} : { unscanned: res.unscanned }),
     ...(res.semanticStatus === "unavailable" ? { semantic_unavailable: true } : {}),
     ...(res.clampedLimit ? { clamped_limit: res.limit } : {}),
     ...(res.withheld ? { outside_access: true } : {}),
@@ -1226,6 +1254,7 @@ function refReadItem(item: ReadItemEntry, ctx: ReadDraftContext): { readonly han
     source: item.source,
     ...(item.record === undefined ? {} : { record: item.record }),
     ...(item.item === undefined ? {} : { item: item.item }),
+    ...(item.record === undefined && item.item === undefined && item.unit !== undefined ? { unit: item.unit } : {}),
     day: item.day,
     ...(item.startMs === null ? {} : { atMs: item.startMs }),
     ...(item.endMs === null ? {} : { endMs: item.endMs }),
@@ -1236,8 +1265,59 @@ function refReadItem(item: ReadItemEntry, ctx: ReadDraftContext): { readonly han
   return { handle };
 }
 
+function threadRefOf(item: ReadItemEntry, threadKey: string, ctx: ReadDraftContext, audited: boolean): string {
+  const tm = ctx.threadInfo(threadKey);
+  const threadSource = item.source.includes(":") ? item.source : (tm.source ?? item.sourceSlug);
+  return ctx.collector.ref({
+    kind: "thread",
+    targetKey: threadEntityId(threadKey),
+    threadKey,
+    title: stripNullBytes(item.threadTitle ?? threadKey),
+    family: tm.family ?? threadFamilyOf(item.family),
+    source: threadSource,
+    ...(tm.isGroup === undefined ? {} : { isGroup: tm.isGroup }),
+    opensDay: item.day,
+    ...(audited ? { auditDay: item.day } : { audit: false }),
+  });
+}
+
+function digestWords(item: ReadItemEntry, digest: ReadDigest): string {
+  switch (digest.what) {
+    case "chat":
+      return digest.count === 0
+        ? `${item.text} (you were quiet)`
+        : `${item.text} · ${formatInteger(digest.count)} ${digest.count === 1 ? "message" : "messages"}`;
+    case "call":
+      return digest.count === 0
+        ? item.text
+        : `${item.text} · ${formatInteger(digest.count)} transcript ${digest.count === 1 ? "line" : "lines"}`;
+    case "more chats":
+      return `${formatInteger(digest.count)} more ${digest.count === 1 ? "chat" : "chats"}`;
+    case "lines":
+      return `${formatInteger(digest.count)} ${digest.count === 1 ? "line" : "lines"}`;
+  }
+}
+
+function digestEntryOf(item: ReadItemEntry, digest: ReadDigest, ctx: ReadDraftContext): V2ReadTimelineDigest {
+  const start = hhmmOf(item.startMs, ctx.clock.zone);
+  const end = hhmmOf(item.endMs, ctx.clock.zone) ?? start;
+  const handle = item.threadKey === undefined ? undefined : threadRefOf(item, item.threadKey, ctx, true);
+  const open = "open" in digest ? digest.open : undefined;
+  return {
+    kind: "digest",
+    ...(handle === undefined ? {} : { handle }),
+    ...(start === undefined ? {} : { time_span: start === end ? start : `${start}–${end}` }),
+    offset: item.localOffset,
+    family: item.family,
+    source: stripNullBytes(item.sourceSlug),
+    text: stripNullBytes(digestWords(item, digest)),
+    ...(open?.families === undefined ? {} : { open_families: [...open.families] }),
+    ...(open?.sources === undefined ? {} : { open_sources: open.sources.map(stripNullBytes) }),
+  };
+}
+
 export function groupTimelineItems(items: readonly ReadItemEntry[], ctx: ReadDraftContext, windowStartMs?: number): V2ReadTimelineDay[] {
-  const { collector, clock, today, threadInfo } = ctx;
+  const { collector, clock, today } = ctx;
   const runs: ReadItemEntry[][] = [];
   for (const item of items) {
     const run = runs.at(-1);
@@ -1254,6 +1334,10 @@ export function groupTimelineItems(items: readonly ReadItemEntry[], ctx: ReadDra
     const scheduled = list.some((i) => i.scheduled === true) || day > today;
     const entries: V2ReadTimelineEntry[] = [];
     for (const item of list) {
+      if (item.digest !== undefined) {
+        entries.push(digestEntryOf(item, item.digest, ctx));
+        continue;
+      }
       const cleanText = stripNullBytes(item.text);
       const cleanPlace = item.localPlace === undefined ? undefined : stripNullBytes(item.localPlace);
       if (item.screen !== undefined) {
@@ -1275,22 +1359,9 @@ export function groupTimelineItems(items: readonly ReadItemEntry[], ctx: ReadDra
       }
 
       const { handle: iHandle } = refReadItem(item, ctx);
-      let threadHandle: string | undefined;
-      if (item.threadKey !== undefined && item.episodeId === undefined) {
-        const tm = threadInfo(item.threadKey);
-        const threadSource = item.source.includes(":") ? item.source : (tm.source ?? item.sourceSlug);
-        threadHandle = collector.ref({
-          kind: "thread",
-          targetKey: threadEntityId(item.threadKey),
-          threadKey: item.threadKey,
-          title: stripNullBytes(item.threadTitle ?? item.threadKey),
-          family: tm.family ?? threadFamilyOf(item.family),
-          source: threadSource,
-          ...(tm.isGroup === undefined ? {} : { isGroup: tm.isGroup }),
-          opensDay: item.day,
-          audit: false,
-        });
-      }
+      const threadHandle = item.threadKey !== undefined && item.episodeId === undefined
+        ? threadRefOf(item, item.threadKey, ctx, false)
+        : undefined;
 
       const startedBefore = windowStartMs !== undefined && item.startMs !== null && item.endMs !== null && item.startMs < windowStartMs && item.endMs > item.startMs;
       const timeStr = item.dateOnly ? "all-day" : startedBefore ? `${hhmmOf(item.startMs, clock.zone)}–${hhmmOf(item.endMs, clock.zone)}` : hhmmOf(item.startMs, clock.zone);

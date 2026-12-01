@@ -6,7 +6,7 @@ import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createRegistry, defineExtension, defineTool, Harness, hook, MemoryStorage, ProviderDoc, ToolTask, watchEvents } from '@earendil-works/pi-durable';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { GONE } from '../door.mjs';
-import { DoorRefusal, ToolError, argumentError } from '../errors.mjs';
+import { DoorRefusal, STOPPED_BY_CLOSE, STOPPED_BY_PERSON, ToolError, argumentError, stoppedBy } from '../errors.mjs';
 import { HidingFailed, openWrapper } from '../hiding.mjs';
 import { CITED_BLOCK, HANDLE_ATOM, named } from '../pieces.mjs';
 import { BUILDING, compactCatalog } from './catalog.mjs';
@@ -1045,7 +1045,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     turn?.send({ type: 'waiting', words: said });
     for (let first = now() - (conversation?.readied ?? 0) >= READY_POLL_MS; ; first = false) {
       if (!first) await pause(READY_POLL_MS, turn?.stopping.signal);
-      if (turn?.stopping.signal.aborted === true) throw new ToolError('Stopped: the person stopped this answer.');
+      if (turn?.stopping.signal.aborted === true) throw stoppedBy(turn.stopping.signal);
       const state = await door.json('/v1/privacy');
       if (state.ready === true) {
         if (conversation !== undefined) conversation.readied = now();
@@ -1384,7 +1384,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
     /** @param {string} chat */
     stop(chat) {
       const turn = conversations.get(chat)?.running ?? undefined;
-      turn?.stopping.abort();
+      turn?.stopping.abort(new ToolError(STOPPED_BY_PERSON));
       return turn !== undefined;
     },
 
@@ -1409,7 +1409,7 @@ export function openAsk({ codex, claude, memory, machine, door: doorUrl, reach =
       const turns = conversations.all().flatMap(each => each.running === null ? [] : [each.running]);
       for (const turn of turns) {
         turn.restarting = true;
-        turn.stopping.abort();
+        turn.stopping.abort(new ToolError(STOPPED_BY_CLOSE));
       }
       await Promise.race([Promise.all(turns.map(turn => turn.over)), new Promise(done => setTimeout(done, ms).unref())]);
       await Promise.all(conversations.all().flatMap(each => each.live === null ? [] : [dropLive(each, each.live)]));
