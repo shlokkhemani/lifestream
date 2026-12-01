@@ -108,7 +108,7 @@ describe("what the import road says", () => {
     const [admitted, refused, broken, unseen] = ["aa", "bb", "cc", "dd"].map((pair) => pair.repeat(32)) as [string, string, string, string];
     const admit = (id: string, look: Looked) => db.commit((tx) => admitImport(tx, importsRegistry().connectors, { id, facts: { import: { kind: "spotify" } }, stated_ms: NOW }, "import", look, NOW, []));
     const looked = (digest: string, more: Partial<Looked> = {}): Looked => ({
-      kind: "spotify", digest, stamp: null, named: [], account: null, time_ms: null, anchor: null, refused: null, contradicted: null, checked: null, device: null,
+      kind: "spotify", digest, stamp: null, named: [], account: null, time_ms: null, anchor: null, refused: null, contradicted: null, checked: null, answers: [], device: null,
       listing: { kind: "spotify", hash: "synthetic", files: [{ path: "my_spotify_data.zip", bytes: 4_096 }], products: [], routes: [] }, ...more,
     });
     admit("import/1", looked(admitted));

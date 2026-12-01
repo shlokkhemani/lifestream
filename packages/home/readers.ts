@@ -347,7 +347,7 @@ export function openReaders(
       waitingBy.clear();
       for (const waiting of queue.splice(0)) settle(waiting, (each) => each.reject(reason));
       const canPark = parkableRegistry(registry) && process.env.LIFESTREAM_FAILPOINT === undefined;
-      const parked: Promise<void>[] = [];
+      const parked: Promise<boolean>[] = [];
       const terminating: Thread[] = [];
       for (const thread of [...threads]) {
         const idle = canPark && thread.held === null && thread.cut === null && !thread.ending;

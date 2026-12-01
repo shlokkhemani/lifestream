@@ -1,5 +1,6 @@
 import { MessageChannel, SHARE_ENV, Worker, type MessagePort } from "node:worker_threads";
 import type { HomeFolder } from "@lifestreamprotocol/core";
+import { childTable, endChildren } from "./children.js";
 import type { CopyAnswer, CopyAsked } from "./copies.js";
 import type { FromHelper, HelperInit, LineAsked, SecretAnswer, SecretAsked, ToHelper } from "./helper.js";
 import { detachWorker, takeWorker, workerKey } from "./idle-workers.js";
@@ -65,6 +66,7 @@ interface Helper {
   secrets: MessagePort;
   flag: Int32Array;
   reading: BigInt64Array;
+  children: SharedArrayBuffer;
 }
 
 export class Pool {
@@ -169,7 +171,9 @@ export class Pool {
       { t: "detach" } satisfies ToHelper,
       (reply) => (reply as FromHelper | undefined)?.t === "detached",
       helper.up ? (helper.job === null ? Math.max(stopGraceMs, STOP_GRACE_MS) : stopGraceMs) : BOOT_DETACH_MS,
-    );
+    ).then((parked) => {
+      if (!parked) endChildren(helper.children);
+    });
   }
 
   static #end(helper: Helper, stopGraceMs: number): Promise<void> {
@@ -180,8 +184,9 @@ export class Pool {
     thread.on("error", () => undefined);
     return new Promise<void>((resolve) => {
       let timer: NodeJS.Timeout | undefined;
-      const grace = () => { timer = setTimeout(() => void thread.terminate().then(() => resolve(), () => resolve()), helper.job === null ? 0 : stopGraceMs); };
-      thread.on("exit", () => { clearTimeout(timer); resolve(); });
+      const ended = () => { clearTimeout(timer); endChildren(helper.children); resolve(); };
+      const grace = () => { timer = setTimeout(() => void thread.terminate().then(ended, ended), helper.job === null ? 0 : stopGraceMs); };
+      thread.on("exit", ended);
       if (helper.up) grace();
       else thread.on("message", (message: FromHelper) => { if (message.t === "up") grace(); });
       thread.postMessage({ t: "stop" } satisfies ToHelper);
@@ -194,15 +199,16 @@ export class Pool {
     const line = new MessageChannel();
     const flag = new SharedArrayBuffer(4);
     const reading = new SharedArrayBuffer(16);
+    const children = childTable();
     const { folder, ...data } = this.data;
     const thread = takeWorker(key) ?? new Worker(program.url, {
       workerData: { root: folder.root },
       env: SHARE_ENV,
       ...(program.execArgv === undefined ? {} : { execArgv: program.execArgv }),
     });
-    const init: HelperInit = { ...data, root: folder.root, handed: folder.handOver(), secrets: { port: line.port2, flag }, reading };
+    const init: HelperInit = { ...data, root: folder.root, handed: folder.handOver(), secrets: { port: line.port2, flag }, reading, children };
     thread.postMessage({ t: "attach", data: init } satisfies ToHelper, [line.port2]);
-    const helper: Helper = { thread, key, job: null, up: false, secrets: line.port1, flag: new Int32Array(flag), reading: new BigInt64Array(reading) };
+    const helper: Helper = { thread, key, job: null, up: false, secrets: line.port1, flag: new Int32Array(flag), reading: new BigInt64Array(reading), children };
     line.port1.on("message", (asked: LineAsked) => this.#turn(`line ${asked.op}`, () => {
       if (asked.op === "copy") {
         const job = helper.job;
@@ -239,7 +245,10 @@ export class Pool {
       this.events.error(job, { ...jobError(error), message: `the helper ended: ${error.message}` });
     };
     thread.on("error", (error) => lost(error));
-    thread.on("exit", (code) => lost(new Error(`exit ${code}`)));
+    thread.on("exit", (code) => {
+      endChildren(children);
+      lost(new Error(`exit ${code}`));
+    });
     return helper;
   }
 }

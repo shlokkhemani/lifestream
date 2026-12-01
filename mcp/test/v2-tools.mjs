@@ -15,7 +15,7 @@ import { openReadCache, readKey, runsOf } from '../lib/ask/context.mjs';
 import { openHandles } from '../lib/ask/handles.mjs';
 import { DoorRefusal } from '../lib/errors.mjs';
 import { openWrapper } from '../lib/hiding.mjs';
-import { INSTRUCTIONS, NOTE_IT, SKILL, SKILL_FILE, SKILL_ROUTE, V1_INSTRUCTIONS, V1_SKILL, V2_CATALOG_BUILDING, V2_TOOLS, openCapabilityCache, probeV2Catalog, unfit } from '../lib/tools.mjs';
+import { INSTRUCTIONS, NOTE_IT, SKILL, SKILL_ROUTE, V1_INSTRUCTIONS, V1_SKILL, V2_CATALOG_BUILDING, V2_TOOLS, openCapabilityCache, probeV2Catalog, toolFor, unfit } from '../lib/tools.mjs';
 import { TTL_MS, fetchUrlTool, openUrlCache } from '../lib/tools/fetch_url.mjs';
 import { v2CountRaw, v2ReadRaw, v2ResolveRaw, v2SearchRaw } from '../lib/tools/v2.mjs';
 import { clockIn } from './fake/clock.mjs';
@@ -245,9 +245,9 @@ test('1: /mcp on an unhidden agent pass injects /v2/catalog + access, exposes v2
     assert.equal(outside.content[0].text, 'error OUTSIDE_ACCESS (403): Outside your access');
     assert.ok(!outside.content[0].text.includes(NOTE_IT), '403 OUTSIDE_ACCESS does not append feedback note');
 
-    const wrongMode = /** @type {any} */ (await client.callTool({ name: 'search_people', arguments: { name: 'Alex' } }));
-    assert.equal(wrongMode.isError, true);
-    assert.match(wrongMode.content[0].text, /tools\/list/u);
+    const v1Only = /** @type {any} */ (await client.callTool({ name: 'search_people', arguments: { name: 'Alex' } }));
+    assert.doesNotMatch(v1Only.content[0].text, /tools\/list/u);
+    assert.ok(door.calls.some(call => call.path.startsWith('/v1/people/search')), 'a tool only v1 lists runs v1\'s, on a home serving v2');
 
     const v2Posts = door.calls.filter(call => call.path.startsWith('/v2/') && call.method === 'POST');
     assert.deepEqual(v2Posts[0], { ...v2Posts[0], path: '/v2/resolve', body: { queries: ['Alex'] } });
@@ -262,19 +262,20 @@ test('1: /mcp on an unhidden agent pass injects /v2/catalog + access, exposes v2
   }
 });
 
-test('2: /mcp on 503 INDEX_BUILDING or NOT_NOW stays v2 without caching v1; on 403 OUTSIDE_ACCESS (privacy gate), 404 or a catalog whose home picks v1 falls back cleanly to v1; /mcp/skill respects Bearer mode', async () => {
-  for (const [label, catalogReply, expectedMode] of /** @type {const} */ ([
-    ['INDEX_BUILDING', { status: 503, body: { ok: false, code: 'INDEX_BUILDING', message: 'building' } }, 'v2'],
-    ['NOT_NOW', { status: 503, headers: { 'retry-after': '0' }, body: { ok: false, code: 'NOT_NOW', message: 'busy' } }, 'v2'],
-    ['OUTSIDE_ACCESS_PRIVACY', { status: 403, body: { ok: false, code: 'OUTSIDE_ACCESS', gate: 'privacy', message: 'hidden access', text: 'error OUTSIDE_ACCESS (403): hidden access' } }, 'v1'],
-    ['LEGACY_404', { status: 404, body: { code: 'NO_ROUTE', message: 'no /v2/catalog' } }, 'v1'],
-    ['HOME_PICKS_V1', { status: 200, body: { ok: true, data: { snapshot_day: '2026-11-29', retrieval: 'v1' }, text: V2_CATALOG_TEXT, images: [] } }, 'v1'],
+test('2: /mcp on 503 INDEX_BUILDING or NOT_NOW, on 403 OUTSIDE_ACCESS (privacy gate), 404 or a catalog whose home picks v1 falls back cleanly to v1, and a call of a tool only v2 lists runs v2\'s; /mcp/skill respects Bearer mode', async () => {
+  for (const [label, catalogReply] of /** @type {const} */ ([
+    ['INDEX_BUILDING', { status: 503, body: { ok: false, code: 'INDEX_BUILDING', message: 'building' } }],
+    ['NOT_NOW', { status: 503, headers: { 'retry-after': '0' }, body: { ok: false, code: 'NOT_NOW', message: 'busy' } }],
+    ['OUTSIDE_ACCESS_PRIVACY', { status: 403, body: { ok: false, code: 'OUTSIDE_ACCESS', gate: 'privacy', message: 'hidden access', text: 'error OUTSIDE_ACCESS (403): hidden access' } }],
+    ['LEGACY_404', { status: 404, body: { code: 'NO_ROUTE', message: 'no /v2/catalog' } }],
+    ['HOME_PICKS_V1', { status: 200, body: { ok: true, data: { snapshot_day: '2026-11-29', retrieval: 'v1' }, text: V2_CATALOG_TEXT, images: [] } }],
   ])) {
     const door = await mockDoor({
       'GET /v1/me': ({ pass }) => ({ body: { id: pass, kind: 'agent', resource: null, turn: null } }),
       'GET /v1/access': () => ({ body: { text: ACCESS_TEXT } }),
       'GET /v2/catalog': () => catalogReply,
       'POST /v1/search': () => ({ body: { record: { hits: [{ ref: 'r1', snippet: 'legacy hit' }], total: 1 } } }),
+      'POST /v2/resolve': () => ({ body: { ok: true, data: {}, text: 'resolve | 1 query | 1 match', images: [] } }),
     });
     const handler = createHandler({ door: door.url, log: () => undefined });
     const mcp = await startServer(handler);
@@ -284,23 +285,16 @@ test('2: /mcp on 503 INDEX_BUILDING or NOT_NOW stays v2 without caching v1; on 4
         requestInit: { headers: { authorization: `Bearer pass-${label}` } },
       }));
       const { tools } = await client.listTools();
-      if (expectedMode === 'v2') {
-        assert.deepEqual(tools.map(tool => tool.name), ['resolve', 'search', 'count', 'read', 'feedback', 'access'], label);
-        assert.equal(client.getInstructions(), `${INSTRUCTIONS}\n\n${V2_CATALOG_BUILDING}\n\n${ACCESS_TEXT}`);
-        const skillRes = await fetch(`${mcp.url}${SKILL_ROUTE}`, { headers: { authorization: `Bearer pass-${label}` } });
-        assert.equal(await skillRes.text(), SKILL_FILE, label);
-      } else {
-        assert.deepEqual(tools.map(tool => tool.name), ['search_people', 'search', 'count', 'read', 'feedback', 'access'], label);
-        assert.equal(client.getInstructions(), `${V1_INSTRUCTIONS}\n\n${ACCESS_TEXT}`);
-        const found = /** @type {any} */ (await client.callTool({ name: 'search', arguments: { query: 'legacy' } }));
-        assert.equal(found.isError, undefined, label);
-        assert.equal(JSON.parse(found.content[0].text).record.hits[0].snippet, 'legacy hit');
-        const wrongMode = /** @type {any} */ (await client.callTool({ name: 'resolve', arguments: { queries: ['Alex'] } }));
-        assert.equal(wrongMode.isError, true, label);
-        assert.match(wrongMode.content[0].text, /tools\/list/u);
-        const skillRes = await fetch(`${mcp.url}${SKILL_ROUTE}`, { headers: { authorization: `Bearer pass-${label}` } });
-        assert.equal(await skillRes.text(), V1_SKILL, label);
-      }
+      assert.deepEqual(tools.map(tool => tool.name), ['search_people', 'search', 'count', 'read', 'feedback', 'access'], label);
+      assert.equal(client.getInstructions(), `${V1_INSTRUCTIONS}\n\n${ACCESS_TEXT}`);
+      const found = /** @type {any} */ (await client.callTool({ name: 'search', arguments: { query: 'legacy' } }));
+      assert.equal(found.isError, undefined, label);
+      assert.equal(JSON.parse(found.content[0].text).record.hits[0].snippet, 'legacy hit');
+      const otherVersion = /** @type {any} */ (await client.callTool({ name: 'resolve', arguments: { queries: ['Alex'] } }));
+      assert.equal(otherVersion.isError, undefined, label);
+      assert.match(otherVersion.content[0].text, /^resolve \| 1 query/u, label);
+      const skillRes = await fetch(`${mcp.url}${SKILL_ROUTE}`, { headers: { authorization: `Bearer pass-${label}` } });
+      assert.equal(await skillRes.text(), V1_SKILL, label);
     } finally {
       await client.close();
       await handler.close(5_000);
@@ -327,8 +321,24 @@ test('2: /mcp on 503 INDEX_BUILDING or NOT_NOW stays v2 without caching v1; on 4
       throw new DoorRefusal(503, 'NOT_NOW', 'busy', 0, { ok: false, code: 'NOT_NOW', message: 'busy' });
     },
   });
-  const transient = await probeV2Catalog(busyDoor, { wait: async () => undefined });
-  assert.deepEqual(transient, { mode: 'v2', catalog: V2_CATALOG_BUILDING, building: true, transient: true });
+  const transient = await probeV2Catalog(busyDoor, { version: 'auto', wait: async () => undefined });
+  assert.deepEqual(transient, { mode: 'v1', catalog: null, transient: true });
+  const asked = await probeV2Catalog(busyDoor, { version: 'v2', wait: async () => undefined });
+  assert.deepEqual(asked, { mode: 'v2', catalog: V2_CATALOG_BUILDING, building: true, transient: true });
+
+  const picked = (/** @type {'v1' | 'v2'} */ mode, /** @type {string} */ name, /** @type {Record<string, unknown>} */ args) => {
+    const found = toolFor(mode, name, args);
+    return found === undefined ? undefined : [found.mode, found.tool.name];
+  };
+  assert.deepEqual(picked('v2', 'search_people', { name: 'Alex' }), ['v1', 'search_people'], 'a v1 tool cached past the flip runs v1');
+  assert.deepEqual(picked('v1', 'resolve', { queries: ['Alex'] }), ['v2', 'resolve'], 'a v2 tool cached past a step back runs v2');
+  assert.deepEqual(picked('v2', 'search', { query: 'flight', chat: 'r7' }), ['v1', 'search'], 'arguments only v1 takes run v1');
+  assert.deepEqual(picked('v2', 'count', { of: 'payments' }), ['v1', 'count']);
+  assert.deepEqual(picked('v1', 'read', { ids: ['i12'], view: 'full' }), ['v2', 'read'], 'arguments only v2 takes run v2');
+  assert.deepEqual(picked('v2', 'search', { query: 'flight' }), ['v2', 'search'], 'arguments both take run the served version');
+  assert.deepEqual(picked('v1', 'search', { query: 'flight' }), ['v1', 'search']);
+  assert.deepEqual(picked('v2', 'search', { query: 'flight', chat: 'r7', group_by: 'day' }), ['v2', 'search'], 'arguments neither takes stay with the served version');
+  assert.equal(picked('v2', 'nothing', {}), undefined);
 
   const cache = openCapabilityCache();
   cache.set('pass-1', 'v2');

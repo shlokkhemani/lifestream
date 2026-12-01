@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, InitializeRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { GONE } from './door.mjs';
-import { DoorRefusal, ToolError, argumentError } from './errors.mjs';
+import { DoorRefusal, ToolError } from './errors.mjs';
 import { HidingFailed, openWrapper } from './hiding.mjs';
 import { MARK } from './mark.mjs';
 import { textAnswer } from './shape.mjs';
@@ -233,6 +233,7 @@ export async function probeV2Catalog(door, { version = defaultVersion(), params 
     return { mode: 'v2', catalog: typeof answer?.text === 'string' ? answer.text : '', building: false };
   } catch (error) {
     if (error instanceof DoorRefusal && error.status === 503 && NOT_YET.has(error.code)) {
+      if (version === 'auto') return { mode: 'v1', catalog: null, transient: true };
       return { mode: 'v2', catalog: V2_CATALOG_BUILDING, building: true, transient: true };
     }
     if (error instanceof DoorRefusal && version === 'auto' && (error.status === 403 || error.status === 404)) {
@@ -349,6 +350,34 @@ const V1_LISTED = listedToolsOf(/** @type {import('./hiding.mjs').Tool[]} */ (TO
 const V2_LISTED = listedToolsOf(/** @type {import('./hiding.mjs').Tool[]} */ (V2_TOOLS));
 
 /**
+ * @param {import('./hiding.mjs').Tool} tool
+ * @param {Record<string, unknown>} args
+ */
+function fits(tool, args) {
+  if (unfit(tool, args) !== null) return false;
+  if (!('jsonSchema' in tool) || tool.jsonSchema === undefined) return true;
+  const schema = /** @type {{ additionalProperties?: boolean, properties?: Record<string, unknown> }} */ (tool.jsonSchema);
+  if (schema.additionalProperties !== false) return true;
+  const takes = Object.keys(schema.properties ?? {});
+  return Object.keys(args).every(name => takes.includes(name));
+}
+
+/**
+ * @param {ResolvedMode} mode
+ * @param {string} name
+ * @param {Record<string, unknown>} args
+ * @returns {{ tool: import('./hiding.mjs').Tool, mode: ResolvedMode } | undefined}
+ */
+export function toolFor(mode, name, args) {
+  const other = mode === 'v2' ? 'v1' : 'v2';
+  const listOf = (/** @type {ResolvedMode} */ each) => /** @type {import('./hiding.mjs').Tool[]} */ (each === 'v2' ? V2_TOOLS : TOOLS);
+  const own = listOf(mode).find(each => each.name === name);
+  const theirs = listOf(other).find(each => each.name === name);
+  if (own !== undefined && (theirs === undefined || fits(own, args) || !fits(theirs, args))) return { tool: own, mode };
+  return theirs === undefined ? undefined : { tool: theirs, mode: other };
+}
+
+/**
  * @param {import('@modelcontextprotocol/sdk/server/mcp.js').McpServer} server
  * @param {Omit<Context, 'read'>} context
  * @param {(line: Record<string, unknown>) => void} log
@@ -371,18 +400,10 @@ function registerTools(server, context, log, version, capability) {
     return { tools: mode === 'v2' ? V2_LISTED : V1_LISTED };
   });
   server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const mode = await modeOf();
-    const list = /** @type {import('./hiding.mjs').Tool[]} */ (mode === 'v2' ? V2_TOOLS : TOOLS);
-    const tool = list.find(each => each.name === params.name);
-    if (tool === undefined) {
-      const other = /** @type {import('./hiding.mjs').Tool[]} */ (mode === 'v2' ? TOOLS : V2_TOOLS);
-      const switched = other.some(each => each.name === params.name);
-      const message = switched
-        ? argumentError(`Tool \`${params.name}\` is not available in the current retrieval mode (${mode}): your available tools changed. Call tools/list again and use the listed tools.`).message
-        : `Unknown tool: ${params.name}`;
-      return { ...textAnswer({ text: message }), isError: true };
-    }
     const args = /** @type {Record<string, unknown>} */ (params.arguments ?? {});
+    const picked = toolFor(await modeOf(), params.name, args);
+    if (picked === undefined) return { ...textAnswer({ text: `Unknown tool: ${params.name}` }), isError: true };
+    const { tool, mode } = picked;
     const started = Date.now();
     try {
       const misfit = unfit(tool, args);

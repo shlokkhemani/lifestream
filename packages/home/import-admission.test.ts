@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { declarations, imports as declared } from "@lifestreamprotocol/connect";
 import { openHome, openHomeFolder, type HomeDb, type ReadTables } from "@lifestreamprotocol/core";
 import { readImports } from "./imports-report.js";
-import { admitImport, dropImport, failedLook, heldImports, importIdOf, importImported, isVoid, listingOf, type Looked } from "./imports.js";
+import { admitImport, answerImport, answersOf, dropImport, failedLook, heldImports, importIdOf, importImported, isVoid, listingOf, type Looked } from "./imports.js";
 import { importKind } from "./import.js";
 import { effective } from "./settings.js";
 import { sweepInbox } from "./sweep.js";
@@ -39,7 +39,7 @@ function home() {
 function looked(digest: string, routes: readonly declared.ImportRead[], more: Partial<Looked> = {}): Looked {
   return {
     kind: "spotify", digest, stamp: null, named: [], account: ACCOUNT, time_ms: NOW - 86_400_000, anchor: `first-play-${digest}`, refused: null, contradicted: null,
-    checked: { source: SOURCE, anchor: null }, device: null,
+    checked: { source: SOURCE, anchor: null }, answers: [], device: null,
     listing: { kind: "spotify", hash: "synthetic", files: [{ path: FILE, bytes: 4_096 }], products: [{ id: "spotify", name: "Spotify", reads: true, files: [FILE], unclaimed: 0, activity: null }],
       routes: routes.map((route) => ({ ...route, files: [FILE] })) },
     ...more,
@@ -60,6 +60,20 @@ describe("an import's admission", () => {
     });
     expect(admit(db, "import/2", looked("bb", [HISTORY], { checked: { source: SOURCE, anchor: "first-play-aa" }, contradicted: "This isn't the same account's history" })).sources).toEqual([]);
     db.commit((tx) => expect(heldImports(tx.tables.meta)[importIdOf(tx.tables.meta, "import/2")!]).toMatchObject({ account: null, refused: "This isn't the same account's history" }));
+  });
+
+  it("a file looked at before the person said whose its import is, admitted after: looked at again, the answer kept, and fed once a look reads it", () => {
+    const { db } = home();
+    const unasked = { account: null, checked: null, anchor: null, stamp: "20260814T091500Z" } as const;
+    admit(db, "import/1", looked("aa", [HISTORY], unasked));
+    const asked = db.commit((tx) => importIdOf(tx.tables.meta, "import/1"))!;
+    const stale = looked("bb", [HISTORY], unasked);
+    db.commit((tx) => answerImport(tx, asked, ACCOUNT));
+    expect(admit(db, "import/2", stale)).toEqual({ sources: [], stated_ms: NOW, again: true });
+    expect(db.commit((tx) => [heldImports(tx.tables.meta)[asked]?.answer, importIdOf(tx.tables.meta, "import/2"), listingOf(tx.tables.meta, "import/2")])).toEqual([ACCOUNT, null, null]);
+    const answers = db.commit((tx) => answersOf(tx.tables.meta, "spotify"));
+    expect(admit(db, "import/2", looked("bb", [HISTORY], { ...unasked, account: ACCOUNT, checked: { source: SOURCE, anchor: null }, anchor: "first-play-bb", answers })).sources).toEqual([SOURCE]);
+    expect(db.commit((tx) => heldImports(tx.tables.meta)[importIdOf(tx.tables.meta, "import/2")!])).toMatchObject({ account: ACCOUNT, deliveries: ["import/2"] });
   });
 
   it("a file listed again whose rows claim more of it is read again by the source that read it whole; one claiming nothing new, or naming no account, stays as it was", () => {

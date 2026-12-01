@@ -24,6 +24,7 @@ import { AT_REST_META, restConditions, type AtRest } from "./at-rest.js";
 import { driveOf, LOOSE_META, type LooseFolder } from "./lifecycle.js";
 import { phonePasses, readPrincipals, type Principal } from "./principals.js";
 import { effective } from "./settings.js";
+import { V2_FILLING, v2Filling } from "./v2/page-adapters.js";
 import { switchOf, type Held } from "./catalog.js";
 import { listed, photoUnits, readConnectors, shownNeeds, streamActs, streamFold, type ConnectorsInput, type FoldInput } from "./connectors.js";
 import { readProcessing, worksOn, type ProcessingInput, type WorkState } from "./processing.js";
@@ -211,7 +212,7 @@ export interface StatusReport {
   };
   paused: Pause[];
   inbox: { lanes: { lane: string; weeks: number[] }[]; since: string | null };
-  search: { seq: number; of: number; bytes: number; building: { done: number; of: number } | null; unresolved: number | null } | null;
+  search: { seq: number; of: number; bytes: number; building: { done: number; of: number } | null; unresolved: number | null; v2_filling: boolean } | null;
   screen: { seq: number; of: number; indexed_through: number | null; bytes: number; vectors_bytes: number; building: { done: number; of: number } | null } | null;
   disk: { [K in keyof Forecast]: Forecast[K] | null };
   old_copy: { path: string; bytes: number } | null;
@@ -871,6 +872,7 @@ export function renderStatus(report: StatusReport, day: DaySettings): string {
     if (report.search.unresolved !== null && report.search.unresolved > 0) {
       lines.push(`  ${report.search.unresolved} entr${report.search.unresolved === 1 ? "y does" : "ies do"} not yet say what accounts they rest on: an agent with a limited access is not served them`);
     }
+    if (report.search.v2_filling) lines.push(`  ${V2_FILLING}`);
   }
   if (report.screen !== null) {
     const through = report.screen.indexed_through === null ? "no screen yet" : `words through ${new Date(report.screen.indexed_through).toISOString()}`;
@@ -895,7 +897,17 @@ function searchStatus(folder: HomeFolder, of: number): StatusReport["search"] {
     return null;
   }
   if (state === null || (state.bytes === 0 && state.building === null)) return null;
-  return { seq: state.seq, of, bytes: state.bytes, building: state.building, unresolved: unresolvedIn(folder, RECORD_INDEX.fileOf(folder.root, machine().dir)) };
+  return { seq: state.seq, of, bytes: state.bytes, building: state.building, unresolved: unresolvedIn(folder, RECORD_INDEX.fileOf(folder.root, machine().dir)), v2_filling: v2FillingIn(folder) };
+}
+
+function v2FillingIn(folder: HomeFolder): boolean {
+  let set;
+  try {
+    set = effective(folder).settings.search.retrieval;
+  } catch {
+    return false;
+  }
+  return v2Filling(set, folder, machine().dir);
 }
 
 function unresolvedIn(folder: HomeFolder, file: string): number | null {

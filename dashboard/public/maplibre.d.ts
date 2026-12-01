@@ -49,7 +49,8 @@ export interface LibreMap {
   resetNorth(options?: { duration?: number }): LibreMap;
   setFeatureState(feature: { source: string, id: string | number }, state: Record<string, unknown>): void;
   getLayer(id: string): object | undefined;
-  setPaintProperty(layer: string, name: string, value: unknown): LibreMap;
+  getPaintProperty(layer: string, name: string): unknown;
+  setPaintProperty(layer: string, name: string, value: string | number): LibreMap;
   setLayoutProperty(layer: string, name: string, value: unknown): LibreMap;
   getLayoutProperty(layer: string, name: string): unknown;
   setFilter(layer: string, filter: unknown): LibreMap;

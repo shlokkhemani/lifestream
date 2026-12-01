@@ -42,6 +42,7 @@ export * from "./index-facts.js";
 export const INDEX_V2_FORMAT = "v2-2";
 export const INDEX_V2_STORE: StoreKind = { role: "index", remade: true };
 export const INDEX_V2_VECTOR_DIM = 384;
+const DAYS_FILLED = "filled";
 
 export const BURST_GAP_MS = 5 * 60_000;
 export const BURST_MAX_ITEMS = 10;
@@ -922,6 +923,29 @@ export class IndexV2 implements QueueFile {
       }
     }
     return took;
+  }
+
+  static filled(folder: HomeFolder, file: string): boolean {
+    let index: IndexV2 | undefined;
+    try {
+      index = IndexV2.read(folder, file, 0);
+      return index !== undefined && index.#meta("days") === DAYS_FILLED;
+    } catch (error) {
+      if (busy(error)) return false;
+      throw error;
+    } finally {
+      index?.close();
+    }
+  }
+
+  markDaysFilled(files: Iterable<string>): void {
+    if (this.#meta("days") === DAYS_FILLED) return;
+    const held = this.days();
+    for (const day of files) {
+      const row = held.get(day);
+      if (row === undefined || (row.inputs === "" && row.mtime_us !== ERASED_US)) return;
+    }
+    this.#write(() => this.#setMeta("days", DAYS_FILLED));
   }
 
   static progress(folder: HomeFolder, file: string): { read: number } {
@@ -2604,12 +2628,14 @@ function ingestDaysV2(folder: HomeFolder, index: IndexV2, result: Pick<SearchV2R
   const moved = [...files].filter(([day, mtimeUs]) => indexed.get(day)?.mtime_us !== mtimeUs).sort(([a], [b]) => (a < b ? 1 : -1));
   let read = 0;
   const unread = new Map<string, number>();
+  const skipped = new Set<string>();
   try {
     for (const [day, mtimeUs] of moved) {
       if (read >= most || performance.now() - began >= RUN_MS) return true;
       const head = readDayHead(folder, day);
       if (head === null) {
         if (indexed.get(day)?.inputs !== "") index.day(day, null);
+        skipped.add(day);
         continue;
       }
       if (head.renderer !== RENDERER_VERSION) {
@@ -2617,7 +2643,10 @@ function ingestDaysV2(folder: HomeFolder, index: IndexV2, result: Pick<SearchV2R
         continue;
       }
       const indexedDay = readDay(folder, day, head.inputs, mtimeUs);
-      if (indexedDay === null) continue;
+      if (indexedDay === null) {
+        if (keptOrGone(folder, day, mtimeUs)) skipped.add(day);
+        continue;
+      }
       if (indexed.get(day)?.inputs === head.inputs) {
         index.touchDay(day, indexedDay);
         continue;
@@ -2626,9 +2655,19 @@ function ingestDaysV2(folder: HomeFolder, index: IndexV2, result: Pick<SearchV2R
       read++;
       result.days++;
     }
-    return false;
   } finally {
     if (unread.size > 0) index.unread(unread);
+  }
+  index.markDaysFilled([...files.keys()].filter((day) => !skipped.has(day)));
+  return false;
+}
+
+function keptOrGone(folder: HomeFolder, day: string, mtimeUs: number): boolean {
+  try {
+    const modifiedMs = dayFile(folder, day, "json").stat()?.modified_ms;
+    return modifiedMs === undefined || Math.round(modifiedMs * 1000) === mtimeUs;
+  } catch {
+    return false;
   }
 }
 
@@ -2729,6 +2768,22 @@ export function searchV2Queue(folder: HomeFolder, file: string): MarkQueue {
     file,
     open: (mode) => (mode === "mark" ? IndexV2.marking(folder, file) : IndexV2.read(folder, file)),
   };
+}
+
+const filledFiles = new Map<string, string>();
+
+export function indexV2Filled(folder: HomeFolder, file: string): boolean {
+  let made: string;
+  try {
+    const stat = statSync(file);
+    made = `${stat.ino}:${stat.birthtimeMs}`;
+  } catch {
+    return false;
+  }
+  if (filledFiles.get(file) === made) return true;
+  if (!IndexV2.filled(folder, file)) return false;
+  filledFiles.set(file, made);
+  return true;
 }
 
 export function recordV2Building(folder: HomeFolder, file: string, of: number): { done: number; of: number } | null {

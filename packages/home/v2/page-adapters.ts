@@ -26,9 +26,10 @@ import { firstMsOf, MachineSittings, type Sittings } from "../screen-sittings.js
 import { machineSources, screenRoles } from "../screen-source.js";
 import type { VectorScanner } from "../screen-vectors.js";
 import { FAMILIES, paramsOf, type Citation, type Family as ContractFamily } from "../search-contract.js";
+import { searchFileOf } from "../search-index.js";
 import { EXPIRED } from "../cursor-text.js";
 import { meaningModel, whenNamed } from "../search-route.js";
-import type { Settings } from "../settings.js";
+import type { Retrieval, Settings } from "../settings.js";
 import { readsSource } from "../sources-read.js";
 import { Work } from "../work.js";
 import {
@@ -43,7 +44,7 @@ import {
 } from "./count.js";
 import { openFullV2Gate, type V2Gate } from "./gate.js";
 import { decodeGroupRowRef, encodeGroupRowRef } from "./handles.js";
-import { buildingV2FileOf, recordV2Building, recordV2Hold, searchV2FileOf, type IndexV2Read, type UnitItemSlice } from "./index-db.js";
+import { buildingV2FileOf, indexV2Filled, recordV2Building, recordV2Hold, searchV2FileOf, type IndexV2Read, type UnitItemSlice } from "./index-db.js";
 import { openV2Lookup, type V2Lookup } from "./lookup.js";
 import { formatMetricCell, hasEntityDirTable, hhmmOf, loadPresenceFromPlaces } from "./reader.js";
 import { executeResolve, type ResolveEnv } from "./resolve.js";
@@ -175,18 +176,31 @@ interface ScreenBucket {
 
 const sessionStores = new AsyncLocalStorage<OpenedV2Stores>();
 
-export function hasV2RecordIndex(root: string, machine: string, v1SearchFile: string): boolean {
-  const v2Index = searchV2FileOf(root, machine);
-  return existsSync(v2Index) || existsSync(buildingV2FileOf(v2Index)) || !existsSync(v1SearchFile);
+export const V2_FILLING = "the v2 index is still reading the days and the screen: Chat and agents search with v1 until it has read them all, then with v2 on their own";
+
+export function servedRetrieval(set: Retrieval, folder: HomeFolder, machine: string): Retrieval {
+  return set === "v2" && indexV2Filled(folder, searchV2FileOf(folder.root, machine)) && screenV2Ready(folder.root, machine) ? "v2" : "v1";
 }
 
-export function hasV2ScreenIndex(root: string, machine: string, v1SearchFile: string): boolean {
+function screenV2Ready(root: string, machine: string): boolean {
   const v2Screen = screenV2FileOf(root, machine);
-  return existsSync(v2Screen) || existsSync(screenV2BuildingFile(v2Screen)) || !existsSync(screenFileOf(v1SearchFile));
+  return !existsSync(screenFileOf(searchFileOf(root, machine))) || (existsSync(v2Screen) && !existsSync(screenV2BuildingFile(v2Screen)));
 }
 
-export function hasV2Indexes(root: string, machine: string, v1SearchFile: string): boolean {
-  return hasV2RecordIndex(root, machine, v1SearchFile) || hasV2ScreenIndex(root, machine, v1SearchFile);
+export function v2Filling(set: Retrieval, folder: HomeFolder, machine: string): boolean {
+  return set === "v2" && servedRetrieval(set, folder, machine) === "v1";
+}
+
+export function recordOnV2(set: Retrieval, folder: HomeFolder, machine: string): boolean {
+  return servedRetrieval(set, folder, machine) === "v2" || !existsSync(searchFileOf(folder.root, machine));
+}
+
+export function screenOnV2(set: Retrieval, folder: HomeFolder, machine: string): boolean {
+  return servedRetrieval(set, folder, machine) === "v2" || !existsSync(screenFileOf(searchFileOf(folder.root, machine)));
+}
+
+export function citationOnV2(set: Retrieval, folder: HomeFolder, machine: string, ref: string): boolean {
+  return decodeGroupRowRef(ref) !== null || recordOnV2(set, folder, machine);
 }
 
 export function v2Building(folder: HomeFolder, machine: string, of: number): { done: number; of: number } | null {

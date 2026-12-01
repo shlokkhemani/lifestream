@@ -153,13 +153,19 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** @param {number} t */
 const easeOut = t => 1 - (1 - t) ** 3;
 
-/** @param {LibreMap} map */
-const hushable = map => {
-  if (map.getLayer('life-name')) {
-    const shown = ['case', ['boolean', ['feature-state', 'over'], false], 0, 1];
-    map.setPaintProperty('life-name', 'text-opacity', shown);
+/**
+ * @param {LibreMap} map
+ * @param {string} layer
+ * @param {Record<string, string | number>} paint
+ */
+function repaint(map, layer, paint) {
+  for (const [property, value] of Object.entries(paint)) {
+    if (Array.isArray(map.getPaintProperty(layer, property))) {
+      throw new Error(`The map style draws ${layer}'s ${property} from an expression, which a constant may not replace.`);
+    }
+    map.setPaintProperty(layer, property, value);
   }
-};
+}
 
 /**
  * @param {LibreMap} map
@@ -191,8 +197,7 @@ function plated(map, frame) {
     map.setLayoutProperty(layer, 'icon-padding', 3);
     map.setLayoutProperty(layer, 'text-size', 12);
     map.setLayoutProperty(layer, 'text-font', ['Noto Sans Bold']);
-    map.setPaintProperty(layer, 'text-halo-width', 0);
-    map.setPaintProperty(layer, 'text-color', text);
+    repaint(map, layer, { 'text-halo-width': 0, 'text-color': text });
   }
   if (map.getLayer('life-name')) {
     map.setLayoutProperty('life-name', 'text-size', 12);
@@ -200,10 +205,8 @@ function plated(map, frame) {
     map.setLayoutProperty('life-name', 'text-radial-offset', ['/', ['+', ['get', 'r'], 9], 12]);
     map.setLayoutProperty('life-name', 'text-variable-anchor', ['bottom', 'top', 'right', 'left',
       'bottom-right', 'bottom-left', 'top-right', 'top-left']);
-    map.setPaintProperty('life-name', 'text-color', text);
-    map.setPaintProperty('life-name', 'text-halo-color', style.getPropertyValue('--map-land').trim());
-    map.setPaintProperty('life-name', 'text-halo-width', 2);
-    map.setPaintProperty('life-name', 'text-halo-blur', 0);
+    repaint(map, 'life-name', { 'text-color': text, 'text-halo-color': style.getPropertyValue('--map-land').trim(),
+      'text-halo-width': 2, 'text-halo-blur': 0 });
   }
 }
 
@@ -559,9 +562,7 @@ export function installMaps(root, { open, edited, lit, pointed }) {
     if (!map || !entry.view.still || !map.getLayer('life-disc')) return;
     map.getSource('marks')?.setClusterOptions({ cluster: false });
     const life = getComputedStyle(entry.frame).getPropertyValue('--life').trim();
-    map.setPaintProperty('life-disc', 'circle-opacity', STILL_FILL);
-    map.setPaintProperty('life-disc', 'circle-stroke-width', STILL_RING_PX);
-    map.setPaintProperty('life-disc', 'circle-stroke-color', life);
+    repaint(map, 'life-disc', { 'circle-opacity': STILL_FILL, 'circle-stroke-width': STILL_RING_PX, 'circle-stroke-color': life });
     if (!map.getLayer('life-disc-dot')) {
       map.addLayer({ id: 'life-disc-dot', type: 'circle', source: 'marks',
         paint: { 'circle-radius': STILL_DOT_PX, 'circle-color': life, 'circle-pitch-alignment': 'map' } }, 'life-cluster');
@@ -819,7 +820,6 @@ export function installMaps(root, { open, edited, lit, pointed }) {
     map.on('load', () => {
       entry.loaded = true;
       baseOf(entry);
-      hushable(map);
       plated(map, entry.frame);
       stilled(entry);
       write(entry);
@@ -912,7 +912,6 @@ export function installMaps(root, { open, edited, lit, pointed }) {
           if (entry.map !== map) return;
           entry.loaded = true;
           baseOf(entry);
-          hushable(map);
           plated(map, entry.frame);
           stilled(entry);
           write(entry);
