@@ -6,7 +6,6 @@ public final class SyntheticLibrary: PhotoSource, @unchecked Sendable {
         case sized(Int64, Data)
         case inCloud(Data)
         case missing
-        case failing
         case offline
         case stalled
     }
@@ -87,6 +86,18 @@ public final class SyntheticLibrary: PhotoSource, @unchecked Sendable {
         }
     }
 
+    public func replace(_ old: String, with snapshot: PhotoSnapshot) {
+        lock.withLock {
+            let seen = visible(old)
+            photos[old] = nil
+            added += 1
+            photos[snapshot.localIdentifier] = Photo(snapshot: snapshot, files: snapshot.resources.map {
+                .here(Data("\(snapshot.localIdentifier)/\($0.originalFilename)".utf8))
+            }, added: added)
+            record(upserted: (seen ? [old] : []) + [snapshot.localIdentifier], deleted: [])
+        }
+    }
+
     public func allow(_ access: PhotoAccess, selecting selection: Set<String> = []) {
         lock.withLock {
             if allowed == .limited, access == .limited {
@@ -151,7 +162,7 @@ public final class SyntheticLibrary: PhotoSource, @unchecked Sendable {
             var changes: [PhotoChange] = []
             var named = 0
             for change in history where change.position > from.position {
-                let upserted = change.upserted.filter(visible)
+                let upserted = change.upserted.filter { allowed == .full || visible($0) }
                 let deleted = change.deleted
                 guard !upserted.isEmpty || !deleted.isEmpty else { continue }
                 changes.append(PhotoChange(upserted: upserted, deleted: deleted,
@@ -197,7 +208,7 @@ public final class SyntheticLibrary: PhotoSource, @unchecked Sendable {
             switch file {
             case .here(let bytes), .inCloud(let bytes): snapshot.resources[index].size = sizing ? Int64(bytes.count) : nil
             case .sized(let size, _): snapshot.resources[index].size = sizing ? size : nil
-            case .missing, .failing, .offline, .stalled: snapshot.resources[index].size = nil
+            case .missing, .offline, .stalled: snapshot.resources[index].size = nil
             }
         }
         return snapshot
@@ -212,7 +223,6 @@ public final class SyntheticLibrary: PhotoSource, @unchecked Sendable {
         }
         switch file {
         case nil, .missing: return .refused(.notFound)
-        case .failing: return .refused(.downloadFailed)
         case .offline: return .later
         case .inCloud where !network, .stalled where !network: return .later
         case .stalled:

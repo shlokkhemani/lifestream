@@ -213,6 +213,22 @@ class PhotoSpoolTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: spool.blobs.path), [])
     }
 
+    func testStatedLiveIsEveryPhotoWithAnAssetNoGoneEnds() async throws {
+        let spool = domain.photos
+        let none = try await spool.statedLive()
+        XCTAssertEqual(none, [], "an empty spool states no photo")
+        _ = try await spool.append(Self.fixture)
+        let live = try await spool.statedLive()
+        XCTAssertEqual(live, ["A10/L0/001", "B2/L0/001"], "a photo whose one asset is gone was answered live")
+        let edited = Self.asset("B2/L0/001", hash: String(repeating: "ef", count: 32))
+        _ = try await spool.append([edited, Self.gone(Self.asset("B2/L0/001"))])
+        let editedLive = try await spool.statedLive()
+        XCTAssertEqual(editedLive, ["A10/L0/001", "B2/L0/001"], "an edit's asset that no gone ends left its photo out")
+        _ = try await spool.append([Self.gone(edited)])
+        let after = try await spool.statedLive()
+        XCTAssertEqual(after, ["A10/L0/001"])
+    }
+
     func testThePassStateIsReplacedAndAnAbsentOneIsNone() throws {
         let spool = domain.photos
         XCTAssertNil(spool.readState())

@@ -99,6 +99,13 @@ export function mountConnectors(container, context, host, reports, dialogs) {
     if (report && part('count').textContent !== page.announce) part('count').textContent = page.announce;
   }
 
+  /** @param {string} seg */
+  function showSeg(seg) {
+    context.set({ seg });
+    draw();
+    if (seg === IMPORTS_SEG) showAt(IMPORTS_SEG);
+  }
+
   /** @param {string} at */
   function showAt(at) {
     const label = part('body').querySelector(`[data-cn-area="${CSS.escape(at)}"]`);
@@ -118,7 +125,7 @@ export function mountConnectors(container, context, host, reports, dialogs) {
    */
   function run(key, label) {
     const doing = /** @type {import('../ui/connectors/words.js').Do} */ (JSON.parse(key));
-    if ('at' in doing && doing.at === IMPORTS_SEG) return context.set({ seg: IMPORTS_SEG });
+    if ('at' in doing && doing.at === IMPORTS_SEG) return showSeg(IMPORTS_SEG);
     if ('at' in doing) return showAt(doing.at);
     if ('fold' in doing && doing.fold === 'adding') {
       adding = !adding;
@@ -154,7 +161,7 @@ export function mountConnectors(container, context, host, reports, dialogs) {
       return;
     }
     const seg = /** @type {HTMLElement | null} */ (target.closest('[data-cn-seg]'));
-    if (seg) return context.set({ seg: seg.dataset.cnSeg ?? '' });
+    if (seg) return showSeg(seg.dataset.cnSeg ?? '');
     const opener = /** @type {HTMLElement | null} */ (target.closest('[data-cn-open]'));
     const doer = /** @type {HTMLElement | null} */ (target.closest('[data-cn-do]'));
     const flow = /** @type {HTMLElement | null} */ (target.closest('[data-cn-flow]'))?.dataset.cnFlow;

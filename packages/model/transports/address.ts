@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { SendFailed, type Input, type ListedModel, type Transport } from "../transport.js";
+import type { UseId } from "../uses.js";
 import { complete, getList, keyHeaders, record } from "./completions.js";
 
 export const ADDRESS_SECRET = "address";
+
+const SUGGESTED: readonly UseId[] = ["pictures", "text", "chat"];
 
 export interface AddressSettings {
   url: string;
@@ -72,7 +75,7 @@ function namesOf(root: Record<string, unknown>, input: readonly Input[]): Listed
 }
 
 function rowOf(id: string, input: readonly Input[]): ListedModel {
-  return { model: id, name: id, input, output: "text", tools: true, timed: false, context_tokens: null, thinking: [], ready: true };
+  return { model: id, name: id, input, output: "text", tools: true, timed: false, context_tokens: null, thinking: [], ready: true, suggested: SUGGESTED };
 }
 
 function declaredFirst(model: string | undefined, listed: readonly ListedModel[]): readonly ListedModel[] {

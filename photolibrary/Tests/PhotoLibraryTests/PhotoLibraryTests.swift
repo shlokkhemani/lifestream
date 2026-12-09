@@ -296,7 +296,7 @@ final class PhotoLibraryTests: XCTestCase {
         let edits = PhotoResource(typeRaw: 7, uti: "com.apple.photos.adjustmentdata", originalFilename: "Adjustments.plist")
         let synthetic = SyntheticLibrary()
         synthetic.put(Self.photo("MIXED", taken: Self.day, resources: [Self.still, Self.motion, raw, render, edits]),
-                      files: [.here(Data("still".utf8)), .inCloud(Data("motion".utf8)), .missing, .failing, .offline])
+                      files: [.here(Data("still".utf8)), .inCloud(Data("motion".utf8)), .missing, .offline, .offline])
         let library = PhotoLibrary(synthetic)
         let directory = try temporaryDirectory()
 
@@ -305,14 +305,14 @@ final class PhotoLibraryTests: XCTestCase {
         XCTAssertEqual(local.files.count, 5)
         XCTAssertEqual(local.snapshot.resources.map(\.size), [5, 6, nil, nil, nil], "the size of each file the library holds, here or in iCloud")
         XCTAssertEqual(try Data(contentsOf: try fileURL(local.files[0])), Data("still".utf8))
-        XCTAssertEqual(Array(local.files.dropFirst()), [.later, .refused(.notFound), .refused(.downloadFailed), .later],
-                       "iCloud without the network and a network error come later, never refused")
+        XCTAssertEqual(Array(local.files.dropFirst()), [.later, .refused(.notFound), .later, .later],
+                       "iCloud without the network and a file the library cannot give come later; only a lost file is refused")
         XCTAssertEqual(synthetic.downloads, 0)
 
         let named = try await library.files(of: "MIXED", only: ["pairedVideo", "fullSizePhoto"], network: true, costly: false, into: directory)
         XCTAssertEqual(try XCTUnwrap(named).files.dropFirst(2).first, .unasked, "a file not named is never read")
         XCTAssertEqual(try XCTUnwrap(named).files.first, .unasked)
-        XCTAssertEqual(try XCTUnwrap(named).files[3], .refused(.downloadFailed))
+        XCTAssertEqual(try XCTUnwrap(named).files[3], .later, "with the network too: the library never refuses a file it cannot give")
         XCTAssertEqual(synthetic.downloads, 1, "the one named file only iCloud held")
 
         let fetchedAgain = try await library.files(of: "MIXED", network: true, costly: false, into: directory)

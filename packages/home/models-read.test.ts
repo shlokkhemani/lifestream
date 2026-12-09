@@ -119,6 +119,16 @@ describe("the short menu and More", () => {
     });
   });
 
+  it("an Other server's model is listed under Local in Text and Chat, unpicked; in Photos only when the server takes images (GitHub issue #27)", () => {
+    const served: ModelRoute = { ...ROUTE, id: "address:synthetic-local", transport: "address", model: "synthetic-local", name: "synthetic-local", input: ["text"], tools: true,
+      chat: "door", suggested: ["pictures", "text", "chat"], leaves: null, where: null, cost: "free" };
+    const local = (read: ReturnType<typeof modelsRead>, use: UseId) => read.uses[use].menu.local?.rows.map((row) => row.value) ?? [];
+    const read = modelsRead({ routes: [served, HAIKU], runners: [], connections: {} }, AT);
+    expect([local(read, "text"), local(read, "chat"), local(read, "pictures")]).toEqual([[served.id], [served.id], []]);
+    const seeing = modelsRead({ routes: [{ ...served, input: ["text", "image"] }], runners: [], connections: {} }, AT);
+    expect(local(seeing, "pictures")).toEqual([served.id]);
+  });
+
   it("leaves out a model whose account is out, whose Mac is too small or whose runner is not running; one the Mac fits but has not downloaded is listed", () => {
     const absent = { id: "qwen3.5-4b", state: "absent", memory_gb: 8 } as StoredRunner["files"][number];
     const big = onRunner("qwen3.5-27b", "Qwen 3.5 27B", { state: "unavailable", line: "Needs a Mac with 32 GB", suggested: ["text"] });

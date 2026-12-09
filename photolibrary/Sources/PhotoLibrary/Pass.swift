@@ -69,6 +69,7 @@ public actor PhotoPass {
         public var refused = 0
         public var gone = 0
         public var unlisted: Int?
+        public var unlistedHeld: Int?
         public var paged = false
         public var waited = false
         public var heldBack = false
@@ -85,6 +86,9 @@ public actor PhotoPass {
 
     public static let owedAsked = 200
     public static let largeBytes: Int64 = 50_000_000
+    public static let refusedAfter = 5
+    public static let triesApart: TimeInterval = 3_600
+    public static let mostUnlisted = 0.5
 
     private let library: PhotoLibrary
     private let store: any PhotoPassStore
@@ -178,9 +182,7 @@ public actor PhotoPass {
                                    kept: &kept, open: open, until: deadline, state: &state, report: &report)
                 report.gone += try await writeGone(page.gone)
             }
-            if let listed = page.listed, let stated = (try? await store.statedLive()) ?? nil {
-                report.unlisted = stated.subtracting(listed).count
-            }
+            if let listed = page.listed { try await goneUnlisted(listed, report: &report) }
             if page.begins {
                 if !listed { try await list(&state, listed: &listed) }
                 state.counting { $0.begin() }
@@ -298,8 +300,8 @@ public actor PhotoPass {
         var bytes: Int64 = 0
         for photo in owed {
             guard open() else { return bytes }
-            switch try await take(photo, network: false, costly: costly, room: room - bytes, until: deadline,
-                                  report: &report) {
+            switch try await take(photo, network: false, costly: costly, room: room - bytes, open: open, until: deadline,
+                                  state: &state, report: &report) {
             case .gone:
                 state.owed.remove(photo.asset)
             case .noRoom:
@@ -315,6 +317,17 @@ public actor PhotoPass {
         return bytes
     }
 
+    private func goneUnlisted(_ listed: [String], report: inout Report) async throws {
+        guard let stated = try await store.statedLive() else { return }
+        let lacked = stated.subtracting(listed)
+        guard Double(lacked.count) <= Double(stated.count) * Self.mostUnlisted else {
+            report.unlistedHeld = lacked.count
+            return
+        }
+        report.unlisted = lacked.count
+        report.gone += try await writeGone(lacked.sorted())
+    }
+
     private func writeGone(_ ids: [String]) async throws -> Int {
         var entries: [PhotoEntry] = []
         for id in ids {
@@ -328,11 +341,12 @@ public actor PhotoPass {
     private func fetch(_ wanted: [PhotosWanted.Photo], network: Bool, bytes most: Int64, room: Int64, open: () -> Bool,
                        until deadline: Date, state: inout PhotoPassState, report: inout Report) async throws {
         if network { state.later = [] } else { state.later.formIntersection(wanted.map(\.asset)) }
+        state.keepTries(of: Set(wanted.map(\.asset)))
         var bytes: Int64 = 0
         for photo in wanted where network || !state.later.contains(photo.asset) {
             guard open(), bytes < most else { return }
-            switch try await take(photo, network: network, costly: false, room: room - bytes, until: deadline,
-                                  report: &report) {
+            switch try await take(photo, network: network, costly: false, room: room - bytes, open: open, until: deadline,
+                                  state: &state, report: &report) {
             case .gone:
                 continue
             case .noRoom:
@@ -353,11 +367,16 @@ public actor PhotoPass {
         case missed(PhotoFiles)
     }
 
-    private func take(_ photo: PhotosWanted.Photo, network: Bool, costly: Bool, room: Int64, until deadline: Date,
-                      report: inout Report) async throws -> Taken {
+    private func take(_ photo: PhotosWanted.Photo, network: Bool, costly: Bool, room: Int64, open: () -> Bool,
+                      until deadline: Date, state: inout PhotoPassState, report: inout Report) async throws -> Taken {
         let id = photo.asset
-        guard let files = try await files(of: id, only: Set(photo.files), network: network, costly: costly, room: room,
+        guard var files = try await files(of: id, only: Set(photo.files), network: network, costly: costly, room: room,
                                           until: deadline) else {
+            state.untried(id)
+            if library.access == .full {
+                report.gone += try await writeGone([id])
+                return .gone
+            }
             guard let stated = try await store.written(prefix: "photos:\(id):").last(where: { $0.kind == .asset }) else { return .gone }
             try await store.append([try PhotoEntry.refusal(ofAsset: stated.payload, .notFound, now: now())])
             report.refused += 1
@@ -367,6 +386,7 @@ public actor PhotoPass {
             for case .file(let url) in files.files { try? FileManager.default.removeItem(at: url) }
             return .noRoom
         }
+        if network, files.missed, open(), state.tried(id, at: now()) >= Self.refusedAfter { files = files.refusingLater }
         let asset = files.snapshot.asset(now: now())
         let stated = try await store.written(prefix: asset.replayKey).contains { $0.replayKey == asset.replayKey }
         var entries = stated ? [] : [asset]
@@ -374,7 +394,9 @@ public actor PhotoPass {
         if let more { entries.append(more.entry) }
         report.snapshots += entries.count(where: { $0.kind == .asset })
         try await store.append(entries)
-        return more.map { .landed($0.bytes) } ?? .missed(files)
+        guard let more else { return .missed(files) }
+        state.untried(id)
+        return .landed(more.bytes)
     }
 
     private func availability(_ files: PhotoFiles, report: inout Report) async throws
@@ -492,6 +514,7 @@ public struct PhotoPassState: Codable, Sendable, Equatable {
     private var owedIds: Set<String>?
     private var readFromTime: String?
     private var count: PhotoCount?
+    private var tries: [String: Tried]?
 
     public var owed: Set<String> {
         get { owedIds ?? [] }
@@ -521,16 +544,44 @@ public struct PhotoPassState: Codable, Sendable, Equatable {
         case failing
         case readFromTime = "read_from"
         case count = "months"
+        case tries
     }
 
     var unsized: Bool { count?.unsized ?? true }
 
     func listingDue(now: Date) -> Bool { count?.listingDue(now: now) ?? true }
 
+    mutating func tried(_ id: String, at now: Date) -> Int {
+        var tried = tries?[id] ?? Tried(count: 0, at: nil)
+        if tried.due(now: now) { tried = Tried(count: tried.count + 1, at: Wire.time(now)) }
+        tries = (tries ?? [:]).merging([id: tried]) { $1 }
+        return tried.count
+    }
+
+    mutating func untried(_ id: String) {
+        tries?[id] = nil
+        if tries?.isEmpty == true { tries = nil }
+    }
+
+    mutating func keepTries(of ids: Set<String>) {
+        tries = tries?.filter { ids.contains($0.key) }
+        if tries?.isEmpty == true { tries = nil }
+    }
+
     mutating func counting(_ change: (inout PhotoCount) -> Void) {
         var count = self.count ?? PhotoCount()
         change(&count)
         self.count = count
+    }
+}
+
+struct Tried: Codable, Sendable, Equatable {
+    var count: Int
+    var at: String?
+
+    func due(now: Date) -> Bool {
+        guard let last = at.flatMap(Wire.date) else { return true }
+        return now < last || now.timeIntervalSince(last) >= PhotoPass.triesApart
     }
 }
 
@@ -656,6 +707,12 @@ private struct Bound: Decodable {
 
 private extension PhotoFiles {
     var waiting: Bool { files.contains(.waits) || zip(snapshot.resources, files).contains { $1 == .later && $0.size == 0 } }
+
+    var missed: Bool { files.contains(.later) && !waiting }
+
+    var refusingLater: PhotoFiles {
+        PhotoFiles(snapshot: snapshot, files: files.map { $0 == .later ? .refused(.downloadFailed) : $0 })
+    }
 }
 
 private extension PhotoResource {

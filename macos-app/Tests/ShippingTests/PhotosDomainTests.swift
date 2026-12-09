@@ -147,6 +147,29 @@ final class PhotosDomainTests: XCTestCase {
         XCTAssertEqual(home.asked, Array(repeating: Self.source, count: 3))
     }
 
+    func testADeletionThePrunedHistoryLostIsStatedGoneFromTheSpoolByTheNextWholeRead() async throws {
+        let rig = try await rig()
+        for (index, id) in ["A/L0/001", "B/L0/001", "C/L0/001"].enumerated() {
+            rig.library.put(Self.photo(id, minutes: -Double(index)))
+        }
+        for _ in 0..<3 {
+            rig.clock.move(by: 300)
+            _ = await rig.shipper.run(.timer)
+        }
+        let stated = try await rig.domain.photos.statedLive()
+        XCTAssertEqual(stated, ["A/L0/001", "B/L0/001", "C/L0/001"])
+        rig.library.prune()
+        rig.library.delete("C/L0/001")
+        for _ in 0..<3 {
+            rig.clock.move(by: 300)
+            _ = await rig.shipper.run(.timer)
+        }
+        let gone = try await rig.domain.photos.written(prefix: "photos:C/L0/001:").filter { $0.kind == .gone }
+        XCTAssertEqual(gone.count, 1, "the deletion the history lost was never stated gone")
+        let live = try await rig.domain.photos.statedLive()
+        XCTAssertEqual(live, ["A/L0/001", "B/L0/001"])
+    }
+
     func testThePassStatesNoPhotoBeforeItsConnectorsStartFromTheHomesAnswer() async throws {
         let rig = try await rig()
         let (home, library) = (rig.home, rig.library)

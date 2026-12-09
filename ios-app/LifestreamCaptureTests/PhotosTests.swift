@@ -83,15 +83,14 @@ final class PhotosTests: XCTestCase {
         let library = photos.synthetic
         library.put(Self.photo("HERE/L0/001", minutes: 5))
         library.put(Self.photo("CLOUD/L0/001", minutes: 4), files: [.inCloud(Data("cloud".utf8))])
-        library.put(Self.photo("FAILS/L0/001", minutes: 3), files: [.failing])
         library.put(Self.photo("GONE/L0/001", minutes: 2))
         library.put(Self.photo("OFFLINE/L0/001", minutes: 1), files: [.offline])
         _ = try await photos.wake(.foreground)
-        assertEqual(try await photos.entries().count, 5)
+        assertEqual(try await photos.entries().count, 4)
 
         library.delete("GONE/L0/001")
-        let all = ["HERE/L0/001", "CLOUD/L0/001", "FAILS/L0/001", "GONE/L0/001", "OFFLINE/L0/001"]
-        photos.rig.home.wanted = PhotoRig.wanting(all, left: (5, 0))
+        let all = ["HERE/L0/001", "CLOUD/L0/001", "GONE/L0/001", "OFFLINE/L0/001"]
+        photos.rig.home.wanted = PhotoRig.wanting(all, left: (4, 0))
 
         let asked = photos.rig.home.wantedAsked
         photos.device = Self.costly
@@ -107,16 +106,15 @@ final class PhotosTests: XCTestCase {
         let report = try await photos.wake()
         XCTAssertEqual(photos.rig.home.wantedAsked, asked + 1)
         XCTAssertEqual(report?.files, 1)
-        XCTAssertEqual(report?.refused, 2)
+        XCTAssertEqual(report?.refused, 0, "a photo the library no longer holds is gone, never refused")
         XCTAssertEqual(library.downloads, 0, "no iCloud on Wi-Fi alone")
         var more = try await photos.availabilities()
-        XCTAssertEqual(more.keys.sorted(), ["FAILS/L0/001", "GONE/L0/001", "HERE/L0/001"],
+        XCTAssertEqual(more.keys.sorted(), ["HERE/L0/001"],
                        "a file to come later (iCloud, the network) waits whole for another pass")
         XCTAssertNotNil(more["HERE/L0/001"]?["blob"]?.object?["hash"])
-        XCTAssertEqual(more["FAILS/L0/001"]?["not_local_reason"], .string("download_failed"))
-        XCTAssertEqual(more["GONE/L0/001"]?["not_local_reason"], .string("not_found"))
-        assertEqual(try await photos.entries(kind: "asset").count, 5, "every file is more of a photo the home holds")
-        assertEqual(await photos.pass.state().left, .init(wanted: 5, unavailable: 0, bytes: 5_000))
+        assertEqual(try await photos.entries(kind: "gone").count, 1, "the deleted photo is stated gone")
+        assertEqual(try await photos.entries(kind: "asset").count, 4, "every file is more of a photo the home holds")
+        assertEqual(await photos.pass.state().left, .init(wanted: 4, unavailable: 0, bytes: 4_000))
 
         photos.rig.home.wanted = PhotoRig.wanting(["CLOUD/L0/001", "OFFLINE/L0/001"], left: (2, 2))
         photos.device.charging = true
@@ -124,7 +122,7 @@ final class PhotosTests: XCTestCase {
         XCTAssertEqual(library.downloads, 1)
         more = try await photos.availabilities()
         XCTAssertNotNil(more["CLOUD/L0/001"]?["blob"]?.object?["hash"])
-        XCTAssertNil(more["OFFLINE/L0/001"], "a network error is never a refusal")
+        XCTAssertNil(more["OFFLINE/L0/001"], "one try that fails is no refusal")
         assertEqual(await photos.pass.state().left, .init(wanted: 2, unavailable: 2, bytes: 2_000))
     }
 
