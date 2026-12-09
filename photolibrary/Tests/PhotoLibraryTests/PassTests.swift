@@ -61,7 +61,7 @@ final class PassTests: XCTestCase {
         let healed = await run(updated)
         XCTAssertNil(healed?.error)
         XCTAssertEqual(healed?.gone, 2, "the deletion of its snapshot and its file, stated once it reads")
-        XCTAssertEqual(healed?.refused, 1)
+        XCTAssertEqual(healed?.refused, 0, "a wanted photo the library no longer holds is gone, never refused")
         assertNil(await updated.state().failing, "a pass that ends whole ends the wait")
     }
 
@@ -441,7 +441,7 @@ extension PassTests {
     }
 
 
-    func testAWholeReadUnderFullCountsTheStatedPhotosItDoesNotList() async throws {
+    func testAWholeReadUnderFullStatesGoneTheStatedPhotosItDoesNotList() async throws {
         let home = Self.home(asked: Asks(), wanting: Self.wanting([]))
         func pruned(_ store: any PhotoPassStore, access: PhotoAccess) async -> (first: PhotoPass.Report?, then: PhotoPass.Report?) {
             let synthetic = SyntheticLibrary()
@@ -458,10 +458,11 @@ extension PassTests {
         XCTAssertEqual(full.first?.unlisted, 0, "a first read lists every photo it states")
         XCTAssertEqual(full.then?.paged, true)
         XCTAssertEqual(full.then?.unlisted, 1)
-        XCTAssertEqual(full.then?.gone, 0, "nothing is stated gone from it")
+        XCTAssertEqual(full.then?.gone, 1, "the deletion the pruned history lost, stated gone from the listing")
         let limited = await pruned(MemoryStore(), access: .limited)
         XCTAssertEqual(limited.then?.paged, true)
         XCTAssertNil(limited.then?.unlisted)
+        XCTAssertEqual(limited.then?.gone, 0, "a Limited listing states nothing gone")
         let unindexed = await pruned(UnindexedStore(), access: .full)
         XCTAssertEqual(unindexed.then?.paged, true)
         XCTAssertNil(unindexed.first?.unlisted)

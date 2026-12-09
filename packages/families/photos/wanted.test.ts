@@ -17,14 +17,33 @@ function photo(at_ms: number | null, sources: readonly string[] = [PHONE], size:
 describe("photo files under the start: each way it could fail", () => {
   it("a photo dated before the start is still wanted, an undated one is dropped, or one dated on the start's midnight is left out", () => {
     const units = [photo(START - DAY), photo(START - 1), photo(START), photo(START + DAY, [PHONE, MAC], null), photo(null)];
-    expect(coming(units, START)).toEqual({ wanted: 3, unavailable: 0, bytes: 2_000, unsized: 1, libraries: { [PHONE]: 3, [MAC]: 1 } });
-    expect(coming(units, null)).toEqual({ wanted: 5, unavailable: 0, bytes: 4_000, unsized: 1, libraries: { [PHONE]: 5, [MAC]: 1 } });
+    expect(coming(units, START)).toEqual({ wanted: 3, unavailable: 0, bytes: 2_000, unsized: 1, libraries: { [PHONE]: 3 } });
+    expect(coming(units, null)).toEqual({ wanted: 5, unavailable: 0, bytes: 4_000, unsized: 1, libraries: { [PHONE]: 5 } });
   });
 
   it("a start moved later still counts the files below it as coming, so a library never says done", () => {
     const units = [photo(START - 30 * DAY), photo(START - DAY)];
     expect(coming(units, START).libraries[PHONE]).toBeUndefined();
     expect(coming(units, START - 2 * DAY).libraries[PHONE]).toBe(1);
+  });
+});
+
+describe("the files a library has left: each way it could fail (GitHub issue #37)", () => {
+  const copies = (asset: string, refused: readonly boolean[]): WantedContent => ({
+    at_ms: START,
+    missing: [{ type: "photo", name: null, size: 1_000 }],
+    routes: [MAC, PHONE].slice(0, refused.length).map((source, at) => ({ source, asset, files: ["photo"], refused: refused[at]! })),
+  });
+
+  it("a photo both libraries hold counts once, on the first; summed over the libraries it is the photos wanted, never twice", () => {
+    const counted = coming([copies("asset-both", [false, false]), copies("asset-mac", [false])], null);
+    expect(counted.libraries).toEqual({ [MAC]: 2 });
+    expect(Object.values(counted.libraries).reduce((sum, each) => sum + each, 0)).toBe(counted.wanted);
+  });
+
+  it("a library whose copy is refused never counts the photo: the library still able to give it does, and one no library can give is unavailable", () => {
+    const counted = coming([copies("asset-phone", [true, false]), copies("asset-lost", [true, true])], null);
+    expect(counted).toMatchObject({ wanted: 1, unavailable: 1, libraries: { [PHONE]: 1 } });
   });
 });
 

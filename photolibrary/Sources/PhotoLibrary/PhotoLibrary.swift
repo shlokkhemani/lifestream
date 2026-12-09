@@ -45,7 +45,10 @@ public struct PhotoLibrary: Sendable {
                 }
                 mark.token = last.token
                 let snapshots = try await source.snapshots(of: upserted)
-                return ReadPage(snapshots: snapshots, gone: access == .full ? deleted : [], whole: false, mark: mark)
+                let held = Set(snapshots.map(\.localIdentifier))
+                var named = Set<String>()
+                let gone = (deleted + upserted).filter { !held.contains($0) && named.insert($0).inserted }
+                return ReadPage(snapshots: snapshots, gone: access == .full ? gone : [], whole: false, mark: mark)
             }
         } else {
             mark.token = nil

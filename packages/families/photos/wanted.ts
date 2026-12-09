@@ -84,7 +84,8 @@ export function coming(units: Iterable<WantedContent>, start_ms: number | null):
       continue;
     }
     counted.wanted++;
-    for (const source of new Set(photo.routes.map((route) => route.source))) counted.libraries[source] = (counted.libraries[source] ?? 0) + 1;
+    const giver = photo.routes.find((route) => !route.refused)!.source;
+    counted.libraries[giver] = (counted.libraries[giver] ?? 0) + 1;
     for (const file of photo.missing) {
       if (file.size === null) counted.unsized++;
       else counted.bytes += file.size;

@@ -207,6 +207,25 @@ public struct PhotoSpool: PhotoPassStore {
         return ("sha256:" + measured.sha256, UInt64(measured.bytes))
     }
 
+    public func statedLive() async throws -> Set<String>? {
+        let values = files.values()
+        var gone = Set<String>()
+        try reading("SELECT replay_key FROM entries WHERE kind = \(SQLiteDelta.literal(PhotoEntry.Kind.gone.rawValue))") { cells in
+            guard let name = cells[0] else { throw PhotosDomainError.entry }
+            gone.insert(name)
+        }
+        var live = Set<String>()
+        try reading("SELECT \(files.keyed ? "key" : "replay_key") FROM entries "
+                    + "WHERE kind = \(SQLiteDelta.literal(PhotoEntry.Kind.asset.rawValue))") { cells in
+            guard let kept = cells[0] else { throw PhotosDomainError.entry }
+            let key = try values.decrypt(kept)
+            guard !gone.contains(files.name(key + ":gone")) else { return }
+            guard let id = Self.identifier(in: key) else { throw PhotosDomainError.entry }
+            live.insert(id)
+        }
+        return live
+    }
+
     public func readState() -> Data? { (try? files.read(stateFile, maximumBytes: ShippingState.mostKept)) ?? nil }
 
     public func writeState(_ bytes: Data) throws { try ShippingState.replace(stateFile, with: bytes, files: files) }
@@ -279,6 +298,12 @@ public struct PhotoSpool: PhotoPassStore {
             if colons == 2 { return String(key[...index]) }
         }
         return key
+    }
+
+    static func identifier(in key: String) -> String? {
+        let asset = assetPart(of: key)
+        guard asset.hasPrefix("photos:"), asset.hasSuffix(":"), asset.count > "photos::".count else { return nil }
+        return String(asset.dropFirst("photos:".count).dropLast())
     }
 
     private func reading(_ sql: String, _ row: ([String?]) throws -> Void) throws {
