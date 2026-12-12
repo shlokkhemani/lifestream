@@ -97,4 +97,23 @@ describe("a truncate and the readers of the log", () => {
     expect(log()).toBe(0);
     report.overlapping = { waited };
   });
+
+  it("re-enqueueing or raising urgency of a job with no change writes no WAL frames", () => {
+    const { db } = home("jobs-noop.db");
+    db.commit((tx) => tx.tables.jobs.enqueue({ kind: "send", key: "messages", connector: "whatsapp", lane: 0, not_before_ms: 1_000, now_ms: 1_000 }));
+    const queuedFrames = db.checkpoint("noop").log;
+    expect(db.commit((tx) => tx.tables.jobs.enqueue({ kind: "send", key: "messages", connector: "whatsapp", lane: 0, not_before_ms: 2_000, now_ms: 2_000 }))).toBe("already");
+    expect(db.checkpoint("noop").log).toBe(queuedFrames);
+
+    const taken = db.commit((tx) => tx.tables.jobs.take(2_000));
+    expect(taken?.state).toBe("running");
+    const runningFrames = db.checkpoint("noop").log;
+    db.commit((tx) => tx.tables.jobs.urgent(taken!.id, 0));
+    expect(db.checkpoint("noop").log).toBe(runningFrames);
+    expect(db.commit((tx) => tx.tables.jobs.enqueue({ kind: "send", key: "messages", connector: "whatsapp", lane: 0, not_before_ms: 2_000, now_ms: 2_000 }))).toBe("requeued");
+    const requeuedFrames = db.checkpoint("noop").log;
+    expect(requeuedFrames).toBeGreaterThan(runningFrames);
+    expect(db.commit((tx) => tx.tables.jobs.enqueue({ kind: "send", key: "messages", connector: "whatsapp", lane: 0, not_before_ms: 3_000, now_ms: 3_000 }))).toBe("requeued");
+    expect(db.checkpoint("noop").log).toBe(requeuedFrames);
+  });
 });

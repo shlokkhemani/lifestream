@@ -130,7 +130,7 @@ export function readConnectors(db: Database.Database, input: ConnectorsInput): S
   const marking = input.unit !== undefined && kindOf.get(input.unit) !== "phone" ? input.unit : macs.length === 1 ? macs[0]! : null;
   const asking = input.unit === undefined ? macs.length === 1 ? macs[0]! : null : kindOf.get(input.unit) === "mac" ? input.unit : null;
   return db.transaction((): StreamsReport => {
-    const folded = foldStreams(db, input, everyPass);
+    const folded = foldStreams(db, input, everyPass, true);
     const weeks = weeksOf(db, folded.connectors.flatMap(({ connector, live }) => (connector.counted_by === "web" ? [] : live.flatMap((copy) => copy.kinds.map((kind) => [copy.row.id, kind] as const)))), day, now_ms);
     const stored = new Set(homeSecrets(join(root, "config", "secrets")).list().map((item) => item.name));
     const tables = readTables(db);
@@ -311,7 +311,7 @@ const UNSTATED: Statement = {
   pass: "", grants: null, found: null, imports: null, settings: null, sending: {}, room: null, network: null, recorder: null, stores: null, heard_ms: 0, waiting_since_ms: null,
 };
 
-function foldStreams(db: Database.Database, input: FoldInput, everyPass: readonly Principal[]):
+function foldStreams(db: Database.Database, input: FoldInput, everyPass: readonly Principal[], withArrived = false):
   { connectors: ConnectorFolded[]; hidden: ReadonlySet<string>; devices: Omit<DeviceRow, "streams">[]; needs: Raised[]; outdated: Raised[]; nameOf: (unit: string) => string; held: ReadonlyMap<string, Device>; contact_ms: number | null } {
   const { now_ms, settings, registry } = input;
   const day = settings.day;
@@ -383,9 +383,10 @@ function foldStreams(db: Database.Database, input: FoldInput, everyPass: readonl
         disk: gate.disk && road !== "label" && history?.owed === true,
         pastWaits: gate.pastWaits && (road === "poll" || road === "chrome") && history?.paged?.owed === true,
       };
+      const retired = device?.retired === true;
       return {
-        row, road, unit, retired: device?.retired === true, facts, folded: foldCopy(facts, now_ms), span, history, contact_ms,
-        arrived_ms: read.arrived(row.id, spans.map((each) => each.kind)),
+        row, road, unit, retired, facts, folded: foldCopy(facts, now_ms), span, history, contact_ms,
+        arrived_ms: withArrived && facts.on && !retired ? read.arrived(row.id, spans.map((each) => each.kind)) : null,
         held: heldOf(spans), held_once: spans.length > 0, kinds: spans.map((each) => each.kind), said: sided("ok", ""),
       };
     });
@@ -1097,13 +1098,9 @@ function reader(db: Database.Database, now_ms: number, connectors: readonly Conn
   };
   const perSource = <T>(value: string): Map<string, T> => new Map((db.prepare(`SELECT s.id, (${value}) AS value FROM sources s`).all() as { id: string; value: T }[])
     .map((row) => [row.id, row.value]));
-  const arrivedBy = new Map<string, Map<string, number>>();
-  for (const row of db.prepare(`SELECT p.source, p.kind, (SELECT coalesce(r.ended_ms, r.started_ms) FROM runs r WHERE r.id = (SELECT n.run FROM (SELECT st.run, st.version, st.origin
-      FROM statements st INDEXED BY statements_source WHERE st.source = p.source AND st.kind = p.kind ORDER BY st.seq DESC LIMIT ${CAP}) n
-      WHERE n.version <> 'gone' AND n.origin = 'source' LIMIT 1)) AS arrived_ms FROM spans p`).all() as
-    { source: string; kind: string; arrived_ms: number | null }[]) {
-    if (row.arrived_ms !== null) arrivedBy.set(row.source, (arrivedBy.get(row.source) ?? new Map()).set(row.kind, row.arrived_ms));
-  }
+  const arrivedAt = db.prepare(`SELECT coalesce(r.ended_ms, r.started_ms) FROM runs r WHERE r.id = (SELECT n.run FROM (SELECT st.run, st.version, st.origin
+      FROM statements st INDEXED BY statements_source WHERE st.source = ? AND st.kind = ? ORDER BY st.seq DESC LIMIT ${CAP}) n
+      WHERE n.version <> 'gone' AND n.origin = 'source' LIMIT 1)`).pluck();
   const kept = perSource<string | null>(`SELECT value FROM meta WHERE key = '${keptKey("")}' || s.id`);
   const keptBy = (source: string): Kept => keptOf({ get: () => kept.get(source) ?? undefined }, source);
   const owedStated = perSource<string | null>(
@@ -1116,8 +1113,11 @@ function reader(db: Database.Database, now_ms: number, connectors: readonly Conn
   const importJob = db.prepare("SELECT state, not_before_ms, ended_ms FROM jobs WHERE kind = 'import' AND key = ?");
   const runStarted = db.prepare("SELECT started_ms FROM runs WHERE id = ?").pluck();
   const backfills = new Map((db.prepare(`SELECT source, acquirer, left, start_ms, recent, last,
-      (SELECT state IN ${SETTLED} FROM deliveries WHERE id = b.last) AS landed FROM backfills b`).all() as (Backfill & { source: string })[]).map((row) => [row.source, row]));
-  const sealedOf = perSource<number>(`SELECT count(*) FROM (SELECT 1 FROM deliveries INDEXED BY deliveries_source WHERE source = s.id AND state = 'sealed' LIMIT ${CAP + 1})`);
+      CASE WHEN b.last IS NULL THEN NULL ELSE (SELECT state IN ${SETTLED} FROM deliveries WHERE id = b.last AND source = b.source) END AS landed FROM backfills b`).all() as (Backfill & { source: string })[]).map((row) => [row.source, row]));
+  const sealedRows = db.prepare(`SELECT source FROM deliveries INDEXED BY deliveries_state WHERE state = 'sealed' LIMIT ${CAP + 1}`).pluck().all() as string[];
+  const sealedOf = sealedRows.length <= CAP
+    ? sealedRows.reduce((counts, source) => counts.set(source, (counts.get(source) ?? 0) + 1), new Map<string, number>())
+    : perSource<number>(`SELECT count(*) FROM (SELECT 1 FROM deliveries INDEXED BY deliveries_source WHERE source = s.id AND state = 'sealed' LIMIT ${CAP + 1})`);
   const fedBy = db.prepare("SELECT id FROM sources s WHERE EXISTS (SELECT 1 FROM deliveries d INDEXED BY deliveries_lane WHERE d.source = s.id AND d.id > ? AND d.id < ?) ORDER BY id").pluck();
   return {
     rows,
@@ -1175,10 +1175,9 @@ function reader(db: Database.Database, now_ms: number, connectors: readonly Conn
         facts: { device, code: failure.code }, id: `sending:${source}`, act: null, detail: failure.message }];
     },
     arrived(source: string, kinds: readonly string[]): number | null {
-      const of = arrivedBy.get(source);
       return kinds.reduce<number | null>((best, kind) => {
-        const at = of?.get(kind);
-        return at !== undefined && (best === null || at > best) ? at : best;
+        const at = arrivedAt.get(source, kind) as number | null | undefined;
+        return typeof at === "number" && (best === null || at > best) ? at : best;
       }, null);
     },
     left: (source: string): Left | null => keptBy(source).left,

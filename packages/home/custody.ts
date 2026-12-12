@@ -184,13 +184,15 @@ export function openCustody(options: CustodyOptions): Custody {
       const owner = on.filter((source) => ownerSource(source, settings().unit) !== null);
       const held = on.filter((source) => !owner.includes(source)).map((source) => ({ source, received: received(pass.id, source) }));
       const applying = pass.sources.filter((source) => isSource(source) && ownerSource(source, settings().unit) === null);
-      const mayWait = pass.kind === "mac" && !passes.some((each) => each.unit === pass.unit && sealedAt(each.id) !== null);
+      const homeMac = pass.kind === "mac" && pass.unit === settings().unit;
+      const mayWait = homeMac
+        && !passes.some((each) => each.unit === pass.unit && sealedAt(each.id) !== null);
       const statements = stated();
       const asked: AnswerAsk = {
         pass: pass.id, unit: pass.unit, sources: held.map(({ source }) => source), reach, applying, device: pass.kind !== null,
         found: mayWait ? skipKey(pass.unit, "found") : null, now_ms: now, stated: statements, refused: refused(),
       };
-      return { device, now, passes, owner, held, applying, statements, asked };
+      return { device, homeMac, now, passes, owner, held, applying, statements, asked };
     });
     let read: AnswerRead;
     try {
@@ -200,7 +202,7 @@ export function openCustody(options: CustodyOptions): Custody {
       notReadable(error);
     }
     return sync(() => {
-      const { device, now, passes, owner, held, applying, statements } = before;
+      const { device, homeMac, now, passes, owner, held, applying, statements } = before;
       const formats = [...(device === null ? [MANIFEST_FORMAT] : DEVICES[device].formats)];
       const own = statements[pass.unit];
       const declared = declaredNow();
@@ -216,10 +218,10 @@ export function openCustody(options: CustodyOptions): Custody {
       };
       const applied = device === null ? {} : deviceSettings(serving().connectors, settings(), device, applying, now);
       return {
-        home: { id: readHome(folder).id, version: RELEASE, generation: GENERATION, floors: { ...floors } }, clock: serving().clock.id, pass: pass.id, unit: pass.unit, sources, owner, needs: read.needs, calls: [], settings: applied,
+        home: { id: readHome(folder).id, version: RELEASE, generation: GENERATION, floors: { ...floors } }, clock: serving().clock.id, pass: pass.id, unit: pass.unit, sources, owner, needs: pass.kind === "mac" && !homeMac ? [] : read.needs, calls: [], settings: applied,
         ...(pass.account === null ? {} : { account: pass.account }),
         ...(replaced_ms === null ? {} : { replaced: new Date(replaced_ms).toISOString() }),
-        ...(pass.kind === "phone" ? { addresses: where() } : {}),
+        ...(pass.kind === "phone" || (pass.kind === "mac" && reach !== "loopback") ? { addresses: where() } : {}),
         ...(device === null ? {} : { mobile_data: mobileDataOf(settings(), pass.unit) }),
         ...adds as JsonObject,
         turn: { run: RUN, n: ++answered },
@@ -319,7 +321,15 @@ export function openCustody(options: CustodyOptions): Custody {
     return points;
   };
 
-  const needsFor = (): Promise<Need[]> => readers.read<Need[]>({ needs: { now_ms: clock(), stated: stated(), refused: refused() } });
+  let readingNeeds: Promise<Need[]> | null = null;
+  const needsFor = (): Promise<Need[]> => {
+    if (readingNeeds !== null) return readingNeeds;
+    const next = readers.read<Need[]>({ needs: { now_ms: clock(), stated: stated(), refused: refused() } }).finally(() => {
+      if (readingNeeds === next) readingNeeds = null;
+    });
+    readingNeeds = next;
+    return next;
+  };
 
   const replaced = (pass: Principal): boolean =>
     replacedAt(pass, readPrincipals(principals).principals, sealedAt, pass.retired_at === undefined ? null : Date.parse(pass.retired_at)) !== null;
@@ -410,7 +420,7 @@ export const CUSTODY_STORE: StoreKind = { role: "custody", remade: true };
 function openSeals(folder: HomeFolder, path: string): Database.Database {
   const open = (): Database.Database => {
     const db = folder.store(CUSTODY_STORE, path, { sync: "NORMAL" });
-    if (db.pragma("integrity_check(1)", { simple: true }) !== "ok") {
+    if (db.pragma("quick_check(1)", { simple: true }) !== "ok") {
       db.close();
       throw new Error(`${path} fails its integrity check`);
     }

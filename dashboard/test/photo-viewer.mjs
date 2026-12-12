@@ -324,7 +324,7 @@ describe('photo-viewer: one photo full size, with what the home knows of it', ()
     assert.equal(await count('.ck-viewer__title'), 0);
     await chrome.press('i');
     await chrome.until(`document.querySelector('.ck-viewer__info .ck-lack')`);
-    assert.equal(await words('.ck-viewer__info .ck-lack'), 'This photo’s details aren’t on this Mac yet.');
+    assert.equal(await words('.ck-viewer__info .ck-lack'), 'This photo’s details show here once Lifestream answers.');
     await shot('failed', `document.querySelector('${SHOWN}.is-loaded')`);
     await chrome.press('i');
     front.failPhoto(H[7], false);

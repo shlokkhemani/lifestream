@@ -223,9 +223,14 @@ describe("pairing from the network", () => {
     const later = await overLan(at.lan, "POST", "/v1/exchange", phone, "{}");
     expect(later.body.addresses, "a later exchange answers the same list").toEqual(where);
 
-    const mac = await overLan(at.lan, "POST", "/v1/pair", { ...DEVICE.mac, "content-type": "application/json" },
-      JSON.stringify({ code: (await code(at.sock)).code, pass: newPass(), kind: "mac", model: "MacBook Pro", serial4: "0001" }));
-    expect({ status: mac.status, addresses: "addresses" in (mac.body.answer as object) }, "a Mac is answered no addresses: it keeps where it paired").toEqual({ status: 200, addresses: false });
+    const macPass = newPass();
+    const macPaired = await overLan(at.lan, "POST", "/v1/pair", { ...DEVICE.mac, "content-type": "application/json" },
+      JSON.stringify({ code: (await code(at.sock)).code, pass: macPass, kind: "mac", model: "MacBook Pro", serial4: "bb06" }));
+    const macAsks = { ...DEVICE.mac, authorization: `Bearer ${macPass}`, "content-type": "application/json" };
+    const macLater = await overLan(at.lan, "POST", "/v1/exchange", macAsks, "{}");
+    const macHere = await (await fetch(`${at.door.url}/v1/exchange`, { method: "POST", headers: macAsks, body: "{}" })).json() as Record<string, unknown>;
+    const mac = { status: macPaired.status, paired: (macPaired.body.answer as { addresses?: string[] }).addresses, exchange: macLater.body.addresses, loopback: "addresses" in macHere };
+    expect(mac, "a Mac at the listener is answered the list as a phone is, at pairing and after; at loopback it is answered none").toEqual({ status: 200, paired: where, exchange: where, loopback: false });
 
     interfaces(at.env.LIFESTREAM_MACHINE_DIR!, []);
     const gone = await overLan(at.lan, "POST", "/v1/exchange", phone, "{}");
@@ -239,7 +244,7 @@ describe("pairing from the network", () => {
     now -= SHOWN_MS + 1_000;
     const closed = await overLan(at.lan, "POST", "/v1/pair", { ...DEVICE.phone, "content-type": "application/json" }, pairBody(closing.code, newPass()));
     expect({ status: closed.status, code: closed.body.code }).toEqual({ status: 403, code: "PAIR_CODE" });
-    report.pairing = { link: shown.link.replace(/code=\d+/u, "code=<code>"), paired: answer.addresses, exchange: later.body.addresses, mac_addresses: false,
+    report.pairing = { link: shown.link.replace(/code=\d+/u, "code=<code>"), paired: answer.addresses, exchange: later.body.addresses, mac,
       tailnet_gone: gone.body.addresses, closed: closed.body.code };
   });
 

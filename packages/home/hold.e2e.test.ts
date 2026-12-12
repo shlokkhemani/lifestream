@@ -171,6 +171,11 @@ describe("the look tests what was opened; the hold says what happened", () => {
       stopped: unfinished("Check it again"),
     });
     expect(JSON.stringify(Object.values(words))).not.toMatch(/\d:\d\d|lifestream verify|SQLite|SQLITE|next start|apple-notes|home\.db|ledger/u);
+    const active: Hold = { since_ms: at_ms, cause: met, check: { running_since_ms: at_ms, pid: 1 << 30, started: "Thu Jan  1 00:00:00 1970", step: "step 1 of 2" } };
+    expect(holdWords(active, false, at_ms + 30_000)).toEqual(checking);
+    expect(holdWords(active, false, at_ms + 18 * 60_000)).toEqual({ message: CHECKING, detail: "Running for 18m · step 1 of 2 · starts again when it ends", acts: [] });
+    expect(holdWords({ ...active, check: { running_since_ms: at_ms, pid: 1 << 30, started: "Thu Jan  1 00:00:00 1970" } }, false, at_ms + 65 * 60_000)).toEqual({ message: CHECKING, detail: "Running for 1h 5m · starts again when it ends", acts: [] });
+    expect(JSON.stringify(holdWords(active, false, at_ms + 18 * 60_000))).not.toMatch(/\d:\d\d|lifestream verify|SQLite|SQLITE|next start|apple-notes|home\.db|ledger/u);
     expect(holdLine(found, folder)).toBe(`${DAMAGED}: ${putBack} (home.db; ${(found.check as { found: string[] }).found.join("; ")})`);
     expect(holdLine({ since_ms: at_ms, cause: met, check: null }, folder)).toBe(`${CHECKING}: ${checking.detail} (home.db; checking 3 MB)`);
 
@@ -224,6 +229,26 @@ describe("a drive that leaves is not damage", () => {
     await until("the home ticks again", () => again.stats().ticks.count > 0);
     expect(readHold(machine(), id)).toBeNull();
     artifact(root, "drive-left-and-back", { why });
+  });
+
+  it("an I/O error followed by CORRUPT during shutdown holds nothing", async () => {
+    const root = makeRoot("lifestream-ioerr-then-corrupt-", { sources: { [NOTES]: "fake-rows" } });
+    onTestFinished(() => removeRoot(root));
+    const { id } = readHomeJson(root);
+    const running = await startHere(root, { tickMs: TICK_MS, log: () => undefined });
+    const exec = Database.prototype.exec;
+    let calls = 0;
+    Database.prototype.exec = function (this: Database.Database, sql: string) {
+      if (sql !== "BEGIN IMMEDIATE" || !this.name.endsWith("home.db")) return exec.call(this, sql);
+      calls += 1;
+      if (calls === 1) throw new Database.SqliteError("disk I/O error", "SQLITE_IOERR_WRITE");
+      if (calls === 2) throw new Database.SqliteError("database disk image is malformed", "SQLITE_CORRUPT");
+      return exec.call(this, sql);
+    } as typeof exec;
+    onTestFinished(() => { Database.prototype.exec = exec; });
+    const why = await running.stopped;
+    expect(why).toMatch(/^storage: SQLITE_IOERR_WRITE/u);
+    expect(readHold(machine(), id)).toBeNull();
   });
 
   it("the hold is on the disk before home.lock frees; the waiting start checks it as its child, finds the file whole, and starts with no person", async () => {

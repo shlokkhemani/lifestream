@@ -255,12 +255,16 @@ enum HomeAgents {
         }
     }
 
-    static func renewed(_ states: [HomeJob: State]) -> [HomeJob] {
-        HomeJob.allCases.filter { states[$0] == .stale || states[$0] == .notRegistered }
+    static func jobs(homeHere: Bool) -> [HomeJob] {
+        homeHere ? HomeJob.allCases : [.resourceWatch]
     }
 
-    static func foreignRefusal(_ states: [HomeJob: State], user: Int = Int(getuid())) -> String? {
-        let labels = HomeJob.allCases.filter { states[$0] == .foreign }.map(\.label)
+    static func renewed(_ states: [HomeJob: State], jobs: [HomeJob] = HomeJob.allCases) -> [HomeJob] {
+        jobs.filter { states[$0] == .stale || states[$0] == .notRegistered }
+    }
+
+    static func foreignRefusal(_ states: [HomeJob: State], jobs: [HomeJob] = HomeJob.allCases, user: Int = Int(getuid())) -> String? {
+        let labels = jobs.filter { states[$0] == .foreign }.map(\.label)
         guard !labels.isEmpty else { return nil }
         return "Lifestream's jobs run only from this app, and another definition runs \(labels.joined(separator: ", ")). "
             + "Remove each (launchctl bootout gui/\(user)/<label>, then delete ~/Library/LaunchAgents/<label>.plist), then try again."
@@ -313,13 +317,13 @@ enum HomeAgents {
         HomeJob.allCases.contains { SMAppService.agent(plistName: $0.plistName).status == .requiresApproval }
     }
 
-    static func reconcile(bundle: URL = Bundle.main.bundleURL) async throws -> [HomeJob: State] {
+    static func reconcile(bundle: URL = Bundle.main.bundleURL, jobs: [HomeJob] = HomeJob.allCases) async throws -> [HomeJob: State] {
         if let refusal = placeRefusal(bundle) { throw AgentError(job: nil, words: refusal) }
         let before = states()
-        if let refusal = foreignRefusal(before) { throw AgentError(job: nil, words: refusal) }
-        let jobs = renewed(before)
+        if let refusal = foreignRefusal(before, jobs: jobs) { throw AgentError(job: nil, words: refusal) }
+        let toRenew = renewed(before, jobs: jobs)
         try await withThrowingTaskGroup(of: Void.self) { group in
-            for job in jobs { group.addTask { try await renew(job) } }
+            for job in toRenew { group.addTask { try await renew(job) } }
             try await group.waitForAll()
         }
         return states()

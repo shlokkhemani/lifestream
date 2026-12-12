@@ -35,7 +35,7 @@ struct HostSheetView: View {
         case .account(let connector, let route): AccountSheet(host: host, connector: connector, route: route)
         case .device(let connector, let route): DeviceSheet(host: host, connector: connector, route: route)
         case .client(let connector, let route, let client): ClientSheet(host: host, connector: connector, route: route, client: client)
-        case .store(let asking, let name): StoreConsentSheet(host: host, asking: asking, name: name)
+        case .store(let asking, let name): StoreConsentSheet(asking: asking, name: name) { host.answerStore($0, to: asking) }
         }
     }
 }

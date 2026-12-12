@@ -22,9 +22,9 @@ export const LACKS = {
 };
 
 export const NOT_HERE = {
-  models: 'Your models aren’t on this Mac yet.',
-  privacy: 'Your privacy settings aren’t on this Mac yet.',
-  screen: 'Search by meaning isn’t on this Mac yet.',
+  models: 'Your models show here once Lifestream answers.',
+  privacy: 'Your privacy settings show here once Lifestream answers.',
+  screen: 'Search by meaning shows here once Lifestream answers.',
 };
 
 export const SCREEN_EVERY = 10_000;

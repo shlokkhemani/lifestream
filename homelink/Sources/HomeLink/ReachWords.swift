@@ -53,7 +53,7 @@ public enum ReachWords {
     }
 
     public static func strip(_ snapshot: HomeLink.ReachSnapshot, device: HomeLink.Kind, clock: HomeClock,
-                             now: Date = Date()) -> Strip? {
+                             now: Date = Date(), homeHere: Bool = false) -> Strip? {
         let meta = snapshot.lastReached.map { since($0, clock: clock, now: now) }
         let named = name(device)
         var reach = snapshot.reach
@@ -77,6 +77,9 @@ public enum ReachWords {
                          act: held.acts.first.map { Act(do: $0.do.rawValue, label: $0.label) })
         case .starting(let said, _):
             return Strip(tone: .waiting, title: said.title, line: said.line, meta: nil, act: nil)
+        case .needsUpdate(.home) where device == .mac && (homeHere || snapshot.routes?.here == true):
+            return Strip(tone: .caution, title: "Lifestream didn't finish updating",
+                         line: "The app updated, but your home is still on an older version", meta: nil, act: nil)
         case .needsUpdate(.home):
             return Strip(tone: .caution, title: "Lifestream needs an update", line: "Update it on your Mac", meta: nil, act: nil)
         case .needsUpdate(.device):
@@ -243,8 +246,8 @@ public enum ReachWords {
         }
     }
 
-    public static func menuLine(_ snapshot: HomeLink.ReachSnapshot, clock: HomeClock, now: Date = Date()) -> String? {
-        guard let strip = strip(snapshot, device: .mac, clock: clock, now: now) else { return nil }
+    public static func menuLine(_ snapshot: HomeLink.ReachSnapshot, clock: HomeClock, now: Date = Date(), homeHere: Bool = false) -> String? {
+        guard let strip = strip(snapshot, device: .mac, clock: clock, now: now, homeHere: homeHere) else { return nil }
         guard case .unreachable = snapshot.reach else { return strip.title }
         return [strip.title == title ? strip.line : strip.title, strip.meta].compactMap { $0 }.joined(separator: " · ")
     }

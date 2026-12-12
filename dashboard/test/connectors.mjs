@@ -402,6 +402,10 @@ test('N9: the frame before the report, and a home that cannot answer', () => {
   const down = pageOf(null, null, NONE);
   assert.deepEqual(down.side.map(row => [row.id, row.line]), [[SETTINGS_HOME, null], [SETTINGS_CHROME, null]]);
   assert.deepEqual(pageOf(null, HOST_STATE, NONE).side.map(row => row.id), [SETTINGS_HOME, SETTINGS_CHROME]);
+  const updating = pageOf(null, { ...HOST_STATE, reach: { state: 'update', revision: 7, tone: 'caution',
+    title: 'Lifestream didn\'t finish updating', line: 'The app updated, but your home is still on an older version',
+    meta: null, acts: [], last: null, checking: false, path: [] } }, NONE);
+  assert.deepEqual([updating.side[0].state, updating.side[0].line], ['needs-you', 'Lifestream didn\'t finish updating']);
   assert.deepEqual([down.read, down.sections, down.entry], [false, [], null]);
   assert.deepEqual([open(null, HOST_STATE, SETTINGS_CHROME).name, open(null, HOST_STATE, SETTINGS_CHROME).reading], ['Chrome extension', true]);
   assert.equal(open(null, HOST_STATE, 'gmail'), null);

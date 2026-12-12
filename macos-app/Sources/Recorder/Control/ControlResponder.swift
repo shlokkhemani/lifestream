@@ -5,11 +5,11 @@ import Foundation
     private let recorder: Recorder
     private let kept: KeptPause
     private let ship: (@MainActor () async -> String)?
-    private let pair: (@MainActor (_ name: String, _ code: String) async -> ControlResponse)?
+    private let pair: (@MainActor (ControlPair) async -> ControlResponse)?
     public private(set) var shuttingDown = false
 
     public init(recorder: Recorder, kept: KeptPause = KeptPause(), ship: (@MainActor () async -> String)? = nil,
-                pair: (@MainActor (_ name: String, _ code: String) async -> ControlResponse)? = nil) {
+                pair: (@MainActor (ControlPair) async -> ControlResponse)? = nil) {
         self.recorder = recorder
         self.kept = kept
         self.ship = ship
@@ -34,10 +34,10 @@ import Foundation
         var shipping: String?
         if action == .modes { return modes(request) }
         if action == .pair {
-            guard let pair, let name = request.name, let code = request.code else {
+            guard let pair, let pairRequest = request.pairRequest else {
                 return ControlResponse(ok: false, state: "error", message: "This app does not pair over its control socket")
             }
-            return await pair(name, code)
+            return await pair(pairRequest)
         }
         do {
             switch action {

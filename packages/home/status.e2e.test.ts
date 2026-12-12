@@ -23,9 +23,8 @@ afterEach(() => {
 const RARE = ["deliveries_lost", "deliveries_unread", "extracts_aside_since", "dirty_units_set_aside", "dirty_days_set_aside", "enrichments_given_up"];
 const WALKS: { of: RegExp; why: string }[] = [
   { of: /^SELECT coalesce\(max\(seq\), 0\) AS seq FROM statements$/u, why: "max(seq): one entry, the newest" },
-  { of: /^SELECT min\(day\) FROM inbox_days$/u, why: "min(day), the key's second column: every row of `inbox_days`, as the next" },
   { of: /^SELECT kind FROM runs WHERE kind > \? ORDER BY kind LIMIT 1$/u, why: "the next kind after one: one entry of `runs_started`, once a kind" },
-  { of: /^SELECT lane, day, bytes FROM inbox_days WHERE day >= \? ORDER BY lane, day$/u, why: "a row per lane a day: 1,108 rows on the live home, 8 ms (12 Nov)" },
+  { of: /^SELECT lane, day, bytes FROM inbox_days ORDER BY lane, day$/u, why: "a row per lane a day, read once for both the four weeks and min(day)" },
   { of: /^SELECT family, item, prompt, route, model FROM item_routes ORDER BY family, item$/u, why: "a row per item the person chose a model for by hand: none on the live home (12 Nov)" },
   { of: /FROM attempts a JOIN requests r ON r\.key = a\.key WHERE a\.started >= \? AND r\.family IS NOT NULL GROUP BY r\.family$/u, why: "today's calls (`spend`)" },
   { of: /FROM attempts a INDEXED BY attempts_finished JOIN requests r ON r\.key = a\.key WHERE a\.finished >= \? AND a\.state = 'replied' GROUP BY a\.transport, r\.model$/u, why: "the last ten minutes' replies (`rates`' pace)" },

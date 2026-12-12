@@ -62,8 +62,7 @@ enum Need: Equatable, Identifiable {
 
     var acts: [(button: Button, label: String)] {
         switch self {
-        case .updateFailed(.refused): return []
-        case .updateFailed(.blocked): return [(.tryAgain, "Try again")]
+        case .updateFailed: return [(.tryAgain, "Try again")]
         case .updateReady: return [(.do, "Restart to Update")]
         case .filesRefused, .allow: return [(.do, "Allow")]
         case .pairAgain: return []
@@ -96,7 +95,7 @@ enum Need: Equatable, Identifiable {
 
     var line: String {
         switch self {
-        case .updateFailed: return "Lifestream didn't update"
+        case .updateFailed: return "Lifestream didn't finish updating"
         case .updateReady(let generation): return "Lifestream \(generation) is ready"
         case .filesRefused: return "Lifestream can't open what this Mac records"
         case .pairAgain: return "Pair this Mac again"
@@ -109,10 +108,10 @@ enum Need: Equatable, Identifiable {
 
     var detail: String? {
         switch self {
-        case .updateFailed(.refused): return Self.runsMeanwhile
+        case .updateFailed(.refused): return "\(Self.runsMeanwhile). Try again, or restart Lifestream."
         case .updateFailed(.blocked(let words)): return "\(Self.runsMeanwhile) · \(words)"
         case .filesRefused: return "Click Allow."
-        case .pairAgain: return "Make a pairing code in Lifestream, then type in Terminal: lifestream home --name <Lifestream's address> --code <the code>"
+        case .pairAgain: return "Open Pair again and paste a pairing link or enter a pairing code from your other Mac."
         case .allow: return "When macOS asks, choose Always Allow"
         case .unlock: return "Unlock them with your recovery key"
         case .homeLocked: return "Unlock it."
@@ -125,7 +124,7 @@ enum Need: Equatable, Identifiable {
 
 extension Need {
     static let macFilesKeys: Set<String> = [Need.filesRefused.key, Need.pairAgain.key]
-    static let runsMeanwhile = "It runs the release it has meanwhile"
+    static let runsMeanwhile = "Still running the previous version"
 }
 
 enum UpdateFailure: Equatable {
@@ -135,6 +134,13 @@ enum UpdateFailure: Equatable {
     var words: String {
         switch self {
         case .refused(let words), .blocked(let words): return words
+        }
+    }
+
+    var retryWords: String {
+        switch self {
+        case .blocked(let words): return words
+        case .refused: return "Lifestream still couldn't update. Try again, or restart Lifestream."
         }
     }
 }

@@ -14,7 +14,9 @@ enum AgentCommands {
         var failure: String?
         do {
             switch options.agentsOn {
-            case true?: _ = try await HomeAgents.reconcile()
+            case true?:
+                let jobs = await Task.detached { HomeAgents.jobs(homeHere: SetupWorld.pointed() != nil) }.value
+                _ = try await HomeAgents.reconcile(jobs: jobs)
             case false?: try await HomeAgents.remove()
             case nil: break
             }
@@ -35,12 +37,13 @@ enum AgentCommands {
         return .succeeded
     }
 
-    private struct SetupLine: Encodable {
+    struct SetupLine: Encodable {
         let opens: String?
         let release: Bool
         let folder: String?
         let agents: [String: String]
         let paired: Bool
+        let remote: Bool
         let app: HomeAgents.AppLogin
 
         init(_ world: SetupWorld, app: HomeAgents.AppLogin) {
@@ -49,11 +52,12 @@ enum AgentCommands {
             folder = world.folder?.path
             agents = Dictionary(uniqueKeysWithValues: world.agents.map { ($0.key.rawValue, $0.value.rawValue) })
             paired = world.paired
+            remote = world.remote
             self.app = app
         }
 
         enum CodingKeys: String, CodingKey {
-            case opens, release, folder, agents, paired, app
+            case opens, release, folder, agents, paired, remote, app
         }
 
         func encode(to encoder: Encoder) throws {
@@ -63,6 +67,7 @@ enum AgentCommands {
             try fields.encode(folder, forKey: .folder)
             try fields.encode(agents, forKey: .agents)
             try fields.encode(paired, forKey: .paired)
+            try fields.encode(remote, forKey: .remote)
             try fields.encode(app, forKey: .app)
         }
     }

@@ -56,6 +56,7 @@ enum Command: String, CaseIterable {
           --dashboard-port PORT        Dashboard on 127.0.0.1, default 4317
           --name NAME                  The home's name, for the home command to pair with
           --code CODE                  The eight-digit code the home shows, for the home command
+          --link URL                   The pairing link the home shows, for the home command
           --app PATH                   The app bundle resource-watch reads, default the one it runs from
           --powerlog PATH              The power log's BatteryLife folder resource-watch copies from
           --job home|door|dashboard|mcp|runner  The job launch runs

@@ -440,6 +440,7 @@ import UserNotifications
 
     func paired() async {
         await shipper.homeChanged()
+        watched()
         await refresh()
         await arm()
         if !stopped { await peer?.nudge() }

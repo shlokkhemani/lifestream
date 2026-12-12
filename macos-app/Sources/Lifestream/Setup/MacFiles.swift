@@ -155,10 +155,24 @@ struct MacFiles: Sendable {
             throw Refusal.form("\(error)")
         }
         guard let data else { return nil }
+        guard let id = Self.parseKeyID(data) else {
+            throw Refusal.form("it does not say a keyed form and a key's id")
+        }
+        return id
+    }
+
+    static func form(in machine: URL = MachineDirectory.url) -> String? {
+        guard let data = try? DeviceFiles(.plain).read(machine.appendingPathComponent(fileName), maximumBytes: 1024) else {
+            return nil
+        }
+        return parseKeyID(data)
+    }
+
+    private static func parseKeyID(_ data: Data) -> String? {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object.count == 2,
               object["form"] as? String == "keyed", let id = object["key"] as? String,
               id.range(of: #"^[0-9a-f]{8}$"#, options: .regularExpression) != nil else {
-            throw Refusal.form("it does not say a keyed form and a key's id")
+            return nil
         }
         return id
     }

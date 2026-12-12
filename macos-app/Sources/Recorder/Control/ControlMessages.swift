@@ -1,6 +1,11 @@
 import Evidence
 import Foundation
 
+public enum ControlPair: Sendable, Equatable {
+    case link(String)
+    case address(name: String, code: String)
+}
+
 public struct ControlRequest: Codable, Sendable {
     public var action: String
     public var durationSeconds: Double?
@@ -9,9 +14,10 @@ public struct ControlRequest: Codable, Sendable {
     public var site: String?
     public var name: String?
     public var code: String?
+    public var link: String?
 
     public init(action: String, durationSeconds: Double? = nil, mode: String? = nil, bundleID: String? = nil,
-                site: String? = nil, name: String? = nil, code: String? = nil) {
+                site: String? = nil, name: String? = nil, code: String? = nil, link: String? = nil) {
         self.action = action
         self.durationSeconds = durationSeconds
         self.mode = mode
@@ -19,6 +25,14 @@ public struct ControlRequest: Codable, Sendable {
         self.site = site
         self.name = name
         self.code = code
+        self.link = link
+    }
+
+    public var pairRequest: ControlPair? {
+        guard action == ControlAction.pair.rawValue else { return nil }
+        if let link, name == nil, code == nil { return .link(link) }
+        if link == nil, let name, let code { return .address(name: name, code: code) }
+        return nil
     }
 
     func validatedAction() throws -> ControlAction {
@@ -31,8 +45,8 @@ public struct ControlRequest: Codable, Sendable {
         if mode != nil || bundleID != nil || site != nil {
             guard action == .modes, modeChange != nil else { throw RecorderControlError.invalidRequest }
         }
-        let pairing = name != nil || code != nil
-        guard pairing == (action == .pair), !pairing || (name != nil && code != nil) else { throw RecorderControlError.invalidRequest }
+        let pairing = name != nil || code != nil || link != nil
+        guard pairing == (action == .pair), !pairing || pairRequest != nil else { throw RecorderControlError.invalidRequest }
         return action
     }
 

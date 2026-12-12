@@ -26,6 +26,9 @@ import Shipping
     let carry: AudioCarry
     let diagnostics: AppDiagnostics
     let link: HomeLink
+    var onPaired: @MainActor () async -> Void = {}
+    var mayPair: @MainActor () -> String? = { nil }
+    private var pairingInFlight = false
 
     init(options: Options, process: MacProcess, files: DeviceFiles, link: HomeLink) {
         self.link = link
@@ -46,10 +49,10 @@ import Shipping
             Task { @MainActor in shipping?.noteChanged(product: product) }
         }
         ScreenSettings.join(settings, recorder, knock: { Task { await shipping.knock() } })
-        control = ControlResponder(recorder: recorder, ship: { await shipping.shipNow().outcome }, pair: { name, code in
-            let response = await HomeCommands.pair(name: name, code: code, link: link)
-            if response.ok { await shipping.paired() }
-            return response
+        var runPair: (@MainActor (ControlPair) async -> ControlResponse)?
+        control = ControlResponder(recorder: recorder, ship: { await shipping.shipNow().outcome }, pair: { request in
+            guard let runPair else { return ControlResponse(ok: false, state: "unavailable") }
+            return await runPair(request)
         })
         let imports = Imports(world: .live(link: link, files: files, scratch: process.scratch, ship: { shipping.shipSoon() }, homeFree: homeFree,
                                            disk: limits.disk))
@@ -58,5 +61,26 @@ import Shipping
         carry = AudioCarry(directory: options.directory, files: files)
         diagnostics = AppDiagnostics(directory: options.directory, plain: process.plain)
         diagnostics.start()
+        runPair = { [weak self] request in
+            guard let self else { return ControlResponse(ok: false, state: "unavailable") }
+            return await self.pair(request)
+        }
+    }
+
+    func pair(_ request: ControlPair) async -> ControlResponse {
+        if let blocked = mayPair() {
+            return ControlResponse(ok: false, state: "busy", message: blocked)
+        }
+        guard !pairingInFlight else {
+            return ControlResponse(ok: false, state: "busy", message: "Lifestream is already pairing this Mac.")
+        }
+        pairingInFlight = true
+        defer { pairingInFlight = false }
+        let response = await HomeCommands.pair(request, link: link)
+        if response.ok {
+            await shipping.paired()
+            await onPaired()
+        }
+        return response
     }
 }

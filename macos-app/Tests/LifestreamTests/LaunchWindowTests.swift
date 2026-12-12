@@ -45,6 +45,27 @@ final class LaunchWindowTests: XCTestCase {
         XCTAssertEqual(shown(.byPerson, done, open: true, needs: false, resume: "view=connectors"), .front, "a reopen moved an open window")
         XCTAssertEqual(shown(.byPerson, due, open: true, needs: false), .setup, "an open window hid a due first run")
         XCTAssertNil(shown(.atLogin, done, open: true, needs: true))
+
+        let remote = SetupWorld(placed: true, release: false, outdated: false, folder: nil,
+                                agents: Dictionary(uniqueKeysWithValues: HomeJob.allCases.map { ($0, .notRegistered) }),
+                                paired: true, holdsPass: true)
+        XCTAssertTrue(remote.remote)
+        XCTAssertNil(shown(.atLogin, remote, needs: false), "a remote Mac opened Welcome at login")
+        XCTAssertNil(shown(.afterUpdate, remote, needs: false), "a remote Mac opened Welcome after an update")
+        XCTAssertNotNil(shown(.byPerson, remote, needs: false))
+        XCTAssertNotEqual(shown(.byPerson, remote, needs: false), .setup)
+    }
+
+    @MainActor func testHelpTourAndFeedbackAreDisabledInRemoteMode() {
+        var isRemote = false
+        let tour = MainMenu.Tour(shown: { nil }, remote: { isRemote }, open: { _ in })
+        let feedback = MainMenu.Feedback(seen: { false }, remote: { isRemote }, open: { _, _ in })
+        let item = NSMenuItem()
+        XCTAssertTrue(feedback.validateMenuItem(item))
+        isRemote = true
+        XCTAssertFalse(tour.offered)
+        XCTAssertFalse(tour.validateMenuItem(item))
+        XCTAssertFalse(feedback.validateMenuItem(item))
     }
 
     func testAMissingGrantIsCountedInOneMenuLineAndIsARowNeverAnOpen() {
@@ -112,6 +133,15 @@ final class LaunchWindowTests: XCTestCase {
         for key in ["LSUIElement", "LSBackgroundOnly"] {
             XCTAssertNil(info[key], "the app is made a menu bar app: \(key)")
         }
+        let ats = try XCTUnwrap(info["NSAppTransportSecurity"] as? [String: Any])
+        XCTAssertNil(ats["NSAllowsArbitraryLoads"], "broad ATS escape was added instead of a scoped CIDR exception")
+        XCTAssertEqual(ats["NSAllowsLocalNetworking"] as? Bool, true)
+        let domains = try XCTUnwrap(ats["NSExceptionDomains"] as? [String: Any])
+        let tailnet = try XCTUnwrap(domains["100.64.0.0/10"] as? [String: Any])
+        XCTAssertEqual(tailnet["NSExceptionAllowsInsecureHTTPLoads"] as? Bool, true)
+        let localNetwork = try XCTUnwrap(info["NSLocalNetworkUsageDescription"] as? String)
+        XCTAssertFalse(localNetwork.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        XCTAssertFalse(localNetwork.lowercased().contains("home"), "NSLocalNetworkUsageDescription mentions internal word home")
         let files = (FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension == "swift" }
         for file in files {
@@ -122,7 +152,7 @@ final class LaunchWindowTests: XCTestCase {
         }
         let menu = try String(contentsOf: sources.appendingPathComponent("MenuBar/MenuBarApp.swift"), encoding: .utf8)
         XCTAssertTrue(menu.contains("func applicationShouldHandleReopen("), "the Dock icon does not open the window again")
-        for name in ["MainWindowController.swift", "RecoveryKeyWindow.swift"] {
+        for name in ["MainWindowController.swift", "RecoveryKeyWindow.swift", "RemoteMacWindow.swift", "RemotePairSheet.swift"] {
             let text = try String(contentsOf: try XCTUnwrap(files.first { $0.lastPathComponent == name }), encoding: .utf8)
             XCTAssertTrue(text.contains("AppActivation.front("), name)
             for own in ["makeKeyAndOrderFront", "showWindow(", "NSApp.activate"] {

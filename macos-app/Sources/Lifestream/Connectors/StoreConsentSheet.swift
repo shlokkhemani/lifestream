@@ -9,9 +9,9 @@ import SwiftUI
 }
 
 struct StoreConsentSheet: View {
-    let host: MacHost
     let asking: StoreAsking
     let name: String
+    let answer: (StoreConsent.Answer) -> String?
     @State private var refusal: String?
 
     var body: some View {
@@ -41,12 +41,12 @@ struct StoreConsentSheet: View {
             }
             if let refusal { InPlaceLine(refusal) }
         } acts: {
-            Button("Don't Allow") { answer(.refused) }.buttonStyle(.cockpit(.plain)).keyboardShortcut(.cancelAction)
-            Button("Allow") { answer(.allowed) }.buttonStyle(.cockpit(.primary))
+            Button("Don't Allow") { decide(.refused) }.buttonStyle(.cockpit(.plain)).keyboardShortcut(.cancelAction)
+            Button("Allow") { decide(.allowed) }.buttonStyle(.cockpit(.primary))
         }
     }
 
-    private func answer(_ answer: StoreConsent.Answer) {
-        refusal = host.answerStore(answer, to: asking)
+    private func decide(_ choice: StoreConsent.Answer) {
+        refusal = answer(choice)
     }
 }

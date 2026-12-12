@@ -18,6 +18,7 @@ export interface Running {
   running_since_ms: number;
   pid: number;
   started: string;
+  step?: string;
 }
 
 export type Unfinished = "drive" | "stopped";
@@ -114,9 +115,16 @@ function takeAsk(at: Machine, home: string): void {
   rmSync(askPath(at, home), { force: true });
 }
 
-export function holdWords(value: Hold, asking = false): HoldWords {
+export function holdWords(value: Hold, asking = false, now?: number): HoldWords {
   if (asking || value.check === null || "running_since_ms" in value.check) {
-    return { message: "Lifestream is checking its database", detail: "It starts again when the check ends, up to an hour", acts: [] };
+    const running = value.check !== null && "running_since_ms" in value.check ? value.check : null;
+    const elapsed = running !== null && now !== undefined ? elapsedWords(now - running.running_since_ms) : null;
+    const detail = elapsed === null
+      ? "It starts again when the check ends, up to an hour"
+      : running?.step
+        ? `Running for ${elapsed} · ${running.step} · starts again when it ends`
+        : `Running for ${elapsed} · starts again when it ends`;
+    return { message: "Lifestream is checking its database", detail, acts: [] };
   }
   if ("unfinished" in value.check) {
     return {
@@ -129,8 +137,8 @@ export function holdWords(value: Hold, asking = false): HoldWords {
   return { message: "Lifestream's database is damaged", detail: "Put back a copy from a backup", acts: [CHECK_AGAIN] };
 }
 
-export function holdLine(value: Hold, folder: string): string {
-  const { message, detail } = holdWords(value);
+export function holdLine(value: Hold, folder: string, now?: number): string {
+  const { message, detail } = holdWords(value, false, now);
   const checking = value.check === null || "running_since_ms" in value.check;
   const facts = [
     "missing" in value.cause ? `${value.cause.missing} is not in its folder` : value.cause.met,
@@ -138,6 +146,15 @@ export function holdLine(value: Hold, folder: string): string {
     ...value.check !== null && "found" in value.check ? value.check.found : [],
   ];
   return `${message}: ${detail} (${facts.join("; ")})`;
+}
+
+function elapsedWords(ms: number): string | null {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return null;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${minutes}m`;
+  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }
 
 function homeBytes(folder: string): number {
@@ -171,7 +188,8 @@ function isCause(value: unknown): value is HoldCause {
 function isCheck(value: unknown): value is HoldCheck {
   if (value === null) return true;
   if (!isObject(value)) return false;
-  if (typeof value.running_since_ms === "number" && typeof value.pid === "number" && typeof value.started === "string") return true;
+  if (typeof value.running_since_ms === "number" && typeof value.pid === "number" && typeof value.started === "string"
+    && (value.step === undefined || typeof value.step === "string")) return true;
   if ((value.unfinished === "drive" || value.unfinished === "stopped") && typeof value.at_ms === "number") return true;
   return Array.isArray(value.found) && value.found.every((line) => typeof line === "string") && typeof value.at_ms === "number";
 }

@@ -34,6 +34,7 @@ struct Options {
     var dashboardPort = 4317
     var homeName: String?
     var pairingCode: String?
+    var pairingLink: String?
     var inputLog = true
     var appBundle = Bundle.main.bundleURL
     var powerLog = ResourceWatch.systemPowerLog
@@ -130,6 +131,8 @@ struct Options {
             homeName = value
         case "--code":
             pairingCode = value
+        case "--link":
+            pairingLink = value
         case "--app":
             appBundle = URL(fileURLWithPath: value, isDirectory: true)
         case "--powerlog":

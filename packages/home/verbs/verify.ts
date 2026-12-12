@@ -64,10 +64,14 @@ export async function verify(root: string, at: Machine, args: readonly string[],
       throw error;
     }
     const before = readHold(at, id);
-    if (before !== null) hold(at, id, { ...before, check: running() });
+    const active = before !== null ? running() : null;
+    if (before !== null && active !== null) hold(at, id, { ...before, check: active });
+    const progress = (step: string) => {
+      if (before !== null && active !== null) hold(at, id, { ...before, check: { ...active, step } });
+    };
     let found: Finding[];
     try {
-      found = check(folder, opened, out);
+      found = check(folder, opened, out, progress);
     } catch (error) {
       if (before !== null) hold(at, id, { ...before, check: { unfinished: opened.look() ? "stopped" : "drive", at_ms: Date.now() } });
       throw error;
@@ -105,7 +109,7 @@ function askedOfHome(at: Machine, id: string, out: (line: string) => void): Aske
   return { asked: admitted };
 }
 
-function check(folder: HomeFolder, opened: HomeRoot, out: (line: string) => void): Finding[] {
+function check(folder: HomeFolder, opened: HomeRoot, out: (line: string) => void, progress: (step: string) => void): Finding[] {
   const { root } = folder;
   const found: Finding[] = [];
   const say = (file: HomeDatabase, line: string, missing = false) => {
@@ -114,11 +118,16 @@ function check(folder: HomeFolder, opened: HomeRoot, out: (line: string) => void
   };
   const missing = missingFiles(root);
   for (const name of missing) say(name, missingLine(name), true);
-  for (const file of Object.values(rootFiles(root))) {
+  const files = Object.values(rootFiles(root));
+  const present = files.filter((file) => existsSync(file.path));
+  let done = 0;
+  for (const file of files) {
     if (!existsSync(file.path)) {
       if (missing.length === 0) out(`${file.name}: none yet`);
       continue;
     }
+    done += 1;
+    if (present.length > 1) progress(`step ${done} of ${present.length}`);
     const bytes = statSync(file.path).size;
     out(`${file.name}: checking its ${gb(bytes)}`);
     const began = Date.now();

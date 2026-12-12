@@ -447,6 +447,26 @@ describe("the case a killed test process hung in", () => {
     expect(unended(cut)).toEqual(["LifestreamCaptureTests/LifeReaderTests/testHung"]);
   });
 
+  it("closes a case whose class name an app's log line cut in two", () => {
+    const cut = [
+      "Test Case '-[LifestreamCaptureTests.LocationRecorderTests testAStall]' started.",
+      "Test Case '-[LifestreamCaptureTests.Lo2026-12-09 10:49:31.061370+0530 Lifestream[63726:148028172] [logging] a line of the app's",
+      "cationRecorderTests testAStall]' passed (0.007 seconds).",
+      "Test Case '-[LifestreamCaptureTests.LocationRecorderTests testHung]' started.",
+    ].join("\n");
+    expect(unended(cut)).toEqual(["LifestreamCaptureTests/LocationRecorderTests/testHung"]);
+  });
+
+  it("leaves open a case whose class only ends as the ended one's whole name does", () => {
+    const beside = [
+      "Test Case '-[HomeLinkTests.MacWireTests testSent]' started.",
+      "Test Case '-[HomeLinkTests.WireTests testSent]' started.",
+      "HomeLi2026-12-09 10:49:31.061370+0530 a line of the app's",
+      "nkTests.WireTests testSent]' passed (0.007 seconds).",
+    ].join("\n");
+    expect(unended(beside)).toEqual(["HomeLinkTests/MacWireTests/testSent"]);
+  });
+
   it("closes a case whose own name an app's log line cut in two", () => {
     const cut = [
       "Test Case '-[LifestreamCaptureTests.PersistenceFailureTests testStartingAgain]' started.",

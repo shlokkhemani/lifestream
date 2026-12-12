@@ -429,7 +429,7 @@ function packageOf(command: readonly string[]): string {
 }
 
 const CASE = /Test Case '-\[(\w+)\.(\w+) (\w+)\]' (started|passed|failed|skipped)/u;
-const ENDED = /(\w+) (\w+)\]' (?:passed|failed|skipped)/u;
+const ENDED = /(\.?)(\w+) (\w+)\]' (?:passed|failed|skipped)/u;
 const ENDED_TAIL = /^(\w{4,})\]' (?:passed|failed|skipped)/u;
 
 export function unended(log: string): string[] {
@@ -443,7 +443,7 @@ export function unended(log: string): string[] {
       continue;
     }
     const cut = ENDED.exec(line);
-    const tail = cut === null ? ENDED_TAIL.exec(line)?.[1] : `/${cut[1]}/${cut[2]}`;
+    const tail = cut === null ? ENDED_TAIL.exec(line)?.[1] : `${cut[1] === "" ? "" : "/"}${cut[2]}/${cut[3]}`;
     if (tail === undefined) continue;
     for (const id of open) if (id.endsWith(tail)) open.delete(id);
   }

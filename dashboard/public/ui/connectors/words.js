@@ -20,7 +20,7 @@ export const FILE_PLACE = /** @type {Place} */ (PLACES.find(place => place.key =
 export const PAGE = { title: 'Connectors', search: 'Search connectors', where: 'Where', everywhere: 'Everywhere',
   start: 'Start with these', imports: 'Imports', connect: 'Connect', none: 'No connectors match.', one: 'connector',
   connected: 'Connected', notConnected: 'Not connected', noneConnected: 'Nothing connected yet.',
-  failed: 'Couldn’t load connectors.', elsewhere: 'Connectors show here once Lifestream has started.' };
+  failed: 'Couldn’t load connectors.', elsewhere: 'Connectors show here once Lifestream answers.' };
 
 
 /** @param {ConnectorReport} connector */

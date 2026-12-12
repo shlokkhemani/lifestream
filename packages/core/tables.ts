@@ -205,7 +205,9 @@ export interface ReadTables {
   };
   cursors: { get(name: string): CursorRow | undefined };
   statements: {
+    top(): number;
     after(source: string, kind: string, seq: number): boolean;
+    pairsAfter(seq: number): { source: string; kind: string }[];
     statedAt(seq: number): number | undefined;
   };
   jobs: {
@@ -885,7 +887,9 @@ export function tables(sql: Sql): Tables {
       list: (prefix) => sql.all<CursorRow>(`SELECT ${COLUMNS.cursors} FROM cursors WHERE substr(name, 1, ?) = ? ORDER BY name`, prefix.length, prefix),
     },
     statements: {
+      top: () => sql.get<{ seq: number }>("SELECT coalesce(max(seq), 0) AS seq FROM statements")!.seq,
       after: (source, kind, seq) => sql.get("SELECT 1 AS stated FROM statements INDEXED BY statements_source WHERE source = ? AND kind = ? AND seq > ? LIMIT 1", source, kind, seq) !== undefined,
+      pairsAfter: (seq) => sql.all<{ source: string; kind: string }>("SELECT DISTINCT source, kind FROM statements WHERE seq > ?", seq),
       statedAt: (seq) => sql.get<{ stated_ms: number }>("SELECT stated_ms FROM statements WHERE seq <= ? ORDER BY seq DESC LIMIT 1", seq)?.stated_ms,
     },
     dirty: {
@@ -990,7 +994,9 @@ export function tables(sql: Sql): Tables {
       },
       enqueue: ({ kind, key, connector = null, lane, not_before_ms, now_ms }) => {
         write();
-        const existing = sql.get<{ state: JobState }>("SELECT state FROM jobs WHERE kind = ? AND key = ?", kind, key);
+        const existing = sql.get<{ state: JobState; lane: number; not_before_ms: number; requeue: number; connector: string | null }>(
+          "SELECT state, lane, not_before_ms, requeue, connector FROM jobs WHERE kind = ? AND key = ?", kind, key,
+        );
         if (existing === undefined) {
           sql.run(
             "INSERT INTO jobs (kind, key, connector, lane, state, not_before_ms, created_ms) VALUES (?, ?, ?, ?, 'queued', ?, ?)",
@@ -998,19 +1004,28 @@ export function tables(sql: Sql): Tables {
           );
           return "queued";
         }
+        const nextLane = Math.min(existing.lane, lane);
+        const nextConnector = connector ?? existing.connector;
         if (existing.state === "running") {
-          sql.run("UPDATE jobs SET requeue = 1, lane = min(lane, ?), connector = coalesce(?, connector) WHERE kind = ? AND key = ?", lane, connector, kind, key);
+          if (existing.requeue !== 1 || nextLane !== existing.lane || nextConnector !== existing.connector) {
+            sql.run("UPDATE jobs SET requeue = 1, lane = ?, connector = ? WHERE kind = ? AND key = ?", nextLane, nextConnector, kind, key);
+          }
           return "requeued";
         }
         if (existing.state === "dead") {
-          sql.run("UPDATE jobs SET lane = min(lane, ?), connector = coalesce(?, connector) WHERE kind = ? AND key = ?", lane, connector, kind, key);
+          if (nextLane !== existing.lane || nextConnector !== existing.connector) {
+            sql.run("UPDATE jobs SET lane = ?, connector = ? WHERE kind = ? AND key = ?", nextLane, nextConnector, kind, key);
+          }
           return "dead";
         }
         if (existing.state === "queued") {
-          sql.run(
-            "UPDATE jobs SET lane = min(lane, ?), not_before_ms = min(not_before_ms, ?), connector = coalesce(?, connector) WHERE kind = ? AND key = ?",
-            lane, not_before_ms, connector, kind, key,
-          );
+          const nextAt = Math.min(existing.not_before_ms, not_before_ms);
+          if (nextLane !== existing.lane || nextAt !== existing.not_before_ms || nextConnector !== existing.connector) {
+            sql.run(
+              "UPDATE jobs SET lane = ?, not_before_ms = ?, connector = ? WHERE kind = ? AND key = ?",
+              nextLane, nextAt, nextConnector, kind, key,
+            );
+          }
           return "already";
         }
         sql.run(
@@ -1052,7 +1067,7 @@ export function tables(sql: Sql): Tables {
       },
       urgent: (id, lane) => {
         write();
-        sql.run("UPDATE jobs SET lane = min(lane, ?) WHERE id = ? AND state = 'running'", lane, id);
+        sql.run("UPDATE jobs SET lane = ? WHERE id = ? AND state = 'running' AND lane > ?", lane, id, lane);
       },
       fail: (id, error, now) => {
         write();
@@ -1135,7 +1150,7 @@ export function tables(sql: Sql): Tables {
         "SELECT why, COUNT(*) AS count FROM asks_unhideable INDEXED BY asks_unhideable_work WHERE work_id = ? GROUP BY why ORDER BY why", work_id),
       left: (work_id, starts) => {
         const all = leftOf(sql, work_id, starts);
-        if (all === null) return null;
+        if (all === null || all.length === 0) return all;
         const off = sql.all<{ prompt: string; at_key: number }>(
           `SELECT a.prompt, a.at_key FROM asks_unhideable u INDEXED BY asks_unhideable_work JOIN asks a ON a.family = u.family AND a.item = u.item AND a.prompt = u.prompt
            WHERE u.work_id = ? AND a.state = 'pending'`, work_id,

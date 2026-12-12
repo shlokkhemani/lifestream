@@ -33,6 +33,61 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(world(except: [.resourceWatch: .notRegistered]).opensAt, .welcome)
     }
 
+    func testRemoteModeRequiresPlacedFolderlessMacWithPassOrKeyedFiles() {
+        let none = Dictionary(uniqueKeysWithValues: HomeJob.allCases.map { ($0, HomeAgents.State.notRegistered) })
+        let pairedRemote = SetupWorld(placed: true, release: false, outdated: false, folder: nil, agents: none,
+                                      paired: true, holdsPass: true, keyedMacFiles: false)
+        XCTAssertTrue(pairedRemote.remote)
+        XCTAssertNil(pairedRemote.opensAt)
+        XCTAssertTrue(pairedRemote.setUp)
+
+        let keyedKeychainLost = SetupWorld(placed: true, release: false, outdated: false, folder: nil, agents: none,
+                                           paired: false, holdsPass: false, keyedMacFiles: true)
+        XCTAssertTrue(keyedKeychainLost.remote, "a keyed remote Mac whose Keychain item was lost fell back to local Welcome")
+        XCTAssertNil(keyedKeychainLost.opensAt)
+        XCTAssertFalse(keyedKeychainLost.setUp)
+
+        let unopenedLinkPlain = SetupWorld(placed: true, release: false, outdated: false, folder: nil, agents: none,
+                                           paired: true, holdsPass: false, keyedMacFiles: false)
+        XCTAssertFalse(unopenedLinkPlain.remote, "a folderless Mac with nil link and no mac-files.json became remote")
+        XCTAssertFalse(unopenedLinkPlain.setUp, "a Mac with no loaded pass must not open RecordingGate")
+        XCTAssertEqual(unopenedLinkPlain.opensAt, .welcome)
+
+        let unplaced = SetupWorld(placed: false, release: false, outdated: false, folder: nil, agents: none,
+                                  paired: true, holdsPass: true, keyedMacFiles: true)
+        XCTAssertFalse(unplaced.remote)
+        XCTAssertEqual(unplaced.opensAt, .move)
+
+        let localHome = world(folder: true, paired: true)
+        XCTAssertFalse(localHome.remote)
+        XCTAssertNil(LaunchWindow.shown(.atLogin, world: pairedRemote, open: false, needs: false, onboarding: false, resume: nil))
+        XCTAssertNil(LaunchWindow.shown(.afterUpdate, world: pairedRemote, open: false, needs: false, onboarding: false, resume: nil))
+
+        let encoded = try? JSONEncoder().encode(AgentCommands.SetupLine(pairedRemote, app: .enabled))
+        let json = encoded.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        XCTAssertEqual(json?["remote"] as? Bool, true)
+        XCTAssertTrue(json?["opens"] is NSNull)
+    }
+
+    func testHomeAgentsScopeToResourceWatchOnRemoteMac() {
+        XCTAssertEqual(HomeAgents.jobs(homeHere: true), HomeJob.allCases)
+        XCTAssertEqual(HomeAgents.jobs(homeHere: false), [.resourceWatch])
+
+        let states: [HomeJob: HomeAgents.State] = [
+            .home: .foreign, .door: .notRegistered, .dashboard: .stale, .mcp: .notRegistered,
+            .runner: .stale, .resourceWatch: .notRegistered,
+        ]
+        XCTAssertEqual(HomeAgents.renewed(states, jobs: [.resourceWatch]), [.resourceWatch])
+        XCTAssertNil(HomeAgents.foreignRefusal(states, jobs: [.resourceWatch], user: 501),
+                     "a foreign home daemon blocked resource-watch reconcile on a remote Mac")
+
+        var foreignWatcher = states
+        foreignWatcher[.resourceWatch] = .foreign
+        let refusal = HomeAgents.foreignRefusal(foreignWatcher, jobs: [.resourceWatch], user: 501)
+        XCTAssertTrue(refusal?.contains("org.lifestreamprotocol.resource-watch") == true)
+        XCTAssertFalse(refusal?.contains("org.lifestreamprotocol.home") == true)
+    }
+
     func testNothingRecordsUntilTheAppIsPlacedAndHoldsAPass() {
         XCTAssertTrue(world().setUp)
         XCTAssertFalse(world(placed: false).setUp)

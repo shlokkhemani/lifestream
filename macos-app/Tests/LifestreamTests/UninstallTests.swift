@@ -65,12 +65,14 @@ final class UninstallTests: XCTestCase {
         let recorded = Recorded(drop: [".DS_Store"])
         let outcome = await run(recorded, erase: true)
         XCTAssertEqual(recorded.made, [
-            "quiet", "agents", "apply --erase",
+            "quiet", "agents",
+            "remove /Users/person-a/Library/Application Support/Lifestream Screen",
+            "remove /Users/person-a/Library/Application Support/lifestream/ship",
+            "remove /Users/person-a/Library/Logs/lifestream",
+            "remove /Users/person-a/Library/Application Support/Lifestream/scratch/mac",
+            "apply --erase",
             "keychain org.lifestreamprotocol.vault / machine", "keychain org.lifestreamprotocol.passwords / key",
             "keychain org.lifestreamprotocol.homelink / pass",
-            "remove /Users/person-a/Library/Application Support/Lifestream Screen", "remove /Users/person-a/Library/Logs/lifestream",
-            "remove /Users/person-a/Library/Application Support/lifestream/ship",
-            "remove /Users/person-a/Library/Application Support/Lifestream/scratch/mac",
             "remove /Users/person-a/Library/Application Support/Lifestream/mac-files.json",
             "keychain org.lifestreamprotocol.mac / files",
             "remove /Users/person-a/Lifestream Drop",
@@ -87,9 +89,68 @@ final class UninstallTests: XCTestCase {
 
         let apply = Recorded(fail: ["apply --erase"])
         let stoppedAtApply = await run(apply, erase: true)
-        XCTAssertEqual(apply.made, ["quiet", "agents", "apply --erase"])
+        XCTAssertEqual(apply.made, [
+            "quiet", "agents",
+            "remove /Users/person-a/Library/Application Support/Lifestream Screen",
+            "remove /Users/person-a/Library/Application Support/lifestream/ship",
+            "remove /Users/person-a/Library/Logs/lifestream",
+            "remove /Users/person-a/Library/Application Support/Lifestream/scratch/mac",
+            "apply --erase",
+        ])
         XCTAssertEqual(stoppedAtApply?.stopped, "apply --erase refused")
         XCTAssertNil(stoppedAtApply?.applied)
+    }
+
+    func testAFailureRemovingKeyedDataDirectoryAbortsBeforeDeletingMacFilesOrKeychainKeys() async {
+        for failing in ["remove /Users/person-a/Library/Application Support/Lifestream Screen",
+                        "remove /Users/person-a/Library/Application Support/lifestream/ship"] {
+            let recorded = Recorded(fail: [failing])
+            let outcome = await run(recorded, erase: true)
+            XCTAssertNotNil(outcome?.stopped, "failure on \(failing) did not stop uninstall")
+            XCTAssertFalse(recorded.made.contains("apply --erase"), "apply ran after keyed directory removal failed")
+            XCTAssertFalse(recorded.made.contains("remove /Users/person-a/Library/Application Support/Lifestream/mac-files.json"),
+                           "mac-files.json was deleted after keyed directory removal failed")
+            XCTAssertFalse(recorded.made.contains("keychain org.lifestreamprotocol.mac / files"),
+                           "Keychain .macFiles was deleted after keyed directory removal failed")
+        }
+    }
+
+    func testRemoteUninstallSkipsNodeApplyRemovesMachineDirectoryAndUsesRemoteCopy() async throws {
+        let localUnknown = await Uninstall.plan(hasPointer: { true }, release: nil)
+        XCTAssertNil(localUnknown, "an unreadable or malformed pointer file must not fail open into remote uninstall")
+
+        let planned = await Uninstall.plan(hasPointer: { false }, release: nil)
+        let plan = try XCTUnwrap(planned)
+        XCTAssertTrue(plan.remote)
+        XCTAssertNil(plan.folder)
+        XCTAssertEqual(UninstallWords.question(plan), UninstallWords.remoteQuestion)
+        XCTAssertTrue(UninstallWords.remoteQuestion.contains("has not sent yet is lost"))
+        XCTAssertTrue(UninstallWords.remoteQuestion.contains("lifestream principals revoke <id>"))
+
+        let recorded = Recorded(drop: [".DS_Store"])
+        let ran = await run(recorded, erase: false, plan: plan)
+        let outcome = try XCTUnwrap(ran)
+        XCTAssertTrue(outcome.remote)
+        XCTAssertNil(outcome.stopped)
+        XCTAssertNil(outcome.applied)
+        XCTAssertEqual(recorded.made, [
+            "quiet", "agents",
+            "remove /Users/person-a/Library/Application Support/Lifestream Screen",
+            "remove /Users/person-a/Library/Application Support/lifestream/ship",
+            "remove /Users/person-a/Library/Logs/lifestream",
+            "remove /Users/person-a/Library/Application Support/Lifestream/scratch/mac",
+            "remove /Users/person-a/Library/Application Support/Lifestream/mac-files.json",
+            "remove /Users/person-a/Library/Application Support/Lifestream",
+            "keychain org.lifestreamprotocol.mac / files",
+            "keychain org.lifestreamprotocol.homelink / pass",
+            "remove /Users/person-a/Lifestream Drop",
+        ])
+        XCTAssertFalse(recorded.made.contains { $0.hasPrefix("apply") })
+
+        let done = UninstallWords.done(outcome)
+        XCTAssertFalse(done.contains("Show How"))
+        XCTAssertFalse(done.contains("Chrome extension"))
+        XCTAssertTrue(done.contains("lifestream principals revoke"))
     }
 
     func testAFailureAfterTheReleasesHalfIsSaidAndTheRestStillRun() async throws {
@@ -99,7 +160,7 @@ final class UninstallTests: XCTestCase {
         XCTAssertEqual(recorded.made.count, 12, "every step after the release's half ran: \(recorded.made)")
         XCTAssertNil(outcome.stopped)
         XCTAssertEqual(outcome.failures.count, 2)
-        XCTAssertTrue(outcome.failures[0].hasPrefix("The Keychain item org.lifestreamprotocol.vault / machine"))
+        XCTAssertTrue(outcome.failures.contains { $0.hasPrefix("The Keychain item org.lifestreamprotocol.vault / machine") })
     }
 
     func testAClaudeCodeSignOutTheReleaseCouldNotMakeIsSaidAndTheRestStillRun() async throws {

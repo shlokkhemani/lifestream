@@ -92,8 +92,8 @@ a payload whose span ends before it starts, or states none, refuses its line.
   each named thread, `other` for dispatch's unnamed workers, `ended` for threads that ended in
   it) and `counts` (the window's work counters, each left out at 0: `photo_passes`,
   `photo_passes_walk` with no bookmark, `photo_assets_snapshotted`; `photo_whole_reads_full` (whole reads begun under
-  Full access) and `photo_stated_unlisted` (the photos the phone stated live that such a read's list lacks: a measure,
-  nothing is stated `gone` from it); `location_checks_<woke_by>`
+  Full access) and `photo_stated_unlisted` (the photos the phone stated live that such a read's list lacks, each then
+  stated `gone`; both are left out when the list lacks more than half of them, and nothing is stated `gone` then); `location_checks_<woke_by>`
   (the still-checks by what started them: `adaptive_timer`, `motion`, `geofence_exit`, `recording_quiet`, the
   last a check begun at recording's deadline, when no fix came for the settle time), `location_recording_restarts`
   (the recording manager stopped and started at that deadline with nowhere to check against, or after its check went

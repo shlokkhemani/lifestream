@@ -955,7 +955,7 @@ export function placesSection(container, context) {
   };
   /** @param {string} markup */
   const readingAs = markup => placesFailed && placesFailed.kind !== 'lack'
-    ? markup.replace(waitLine(), readingAgain(placesFailed, 'Your places aren’t on this Mac yet.')) : markup;
+    ? markup.replace(waitLine(), readingAgain(placesFailed, 'Your places show here once Lifestream answers.')) : markup;
   /** @param {unknown} error */
   const wordsOf = error => wordsOr(error, 'This couldn’t be read.');
 

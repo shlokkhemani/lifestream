@@ -14,16 +14,20 @@ import AppKit
     @MainActor final class Tour: NSObject, NSMenuItemValidation {
         static let page = "view=ask&tour=1"
         private let shown: () -> WebContent?
+        private let remote: () -> Bool
         private let open: (String) -> Void
         private let defaults: UserDefaults
 
-        init(shown: @escaping () -> WebContent?, defaults: UserDefaults = .standard, open: @escaping (String) -> Void) {
+        init(shown: @escaping () -> WebContent?, remote: @escaping () -> Bool = { false },
+             defaults: UserDefaults = .standard, open: @escaping (String) -> Void) {
             self.shown = shown
+            self.remote = remote
             self.defaults = defaults
             self.open = open
         }
 
         var offered: Bool {
+            if remote() { return false }
             guard let web = shown() else { return !WebContent.leftInOnboarding(defaults) }
             return web.view != AppSection.onboardingView
         }
@@ -36,17 +40,23 @@ import AppKit
         }
     }
 
-    @MainActor final class Feedback: NSObject {
+    @MainActor final class Feedback: NSObject, NSMenuItemValidation {
         static let page = "dialog=\(AppSection.feedback)"
         private let seen: () -> Bool
+        private let remote: () -> Bool
         private let open: (_ page: String, _ pictured: Bool) -> Void
 
-        init(seen: @escaping () -> Bool, open: @escaping (_ page: String, _ pictured: Bool) -> Void) {
+        init(seen: @escaping () -> Bool, remote: @escaping () -> Bool = { false },
+             open: @escaping (_ page: String, _ pictured: Bool) -> Void) {
             self.seen = seen
+            self.remote = remote
             self.open = open
         }
 
+        func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { !remote() }
+
         @objc func send(_ sender: Any?) {
+            guard !remote() else { return }
             open(Self.page, seen())
         }
     }

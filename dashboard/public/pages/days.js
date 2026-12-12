@@ -30,7 +30,7 @@ const LIST_PAGE = '1024';
 
 const SIDE_PANE = 1056;
 
-const NOT_HERE = 'This day isn’t on this Mac yet.';
+const NOT_HERE = 'This day shows here once Lifestream answers.';
 const UNREAD = 'This day couldn’t be read.';
 
 const FRAME = '<div class="ck-page dy">'

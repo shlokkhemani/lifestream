@@ -80,10 +80,10 @@ const NOT_CHECKED = 'Lifestream didn’t answer.';
 const LEVELS = /** @type {const} */ (['all', 'names', 'none']);
 
 const THREAD_UNREAD = 'This conversation couldn’t be read.';
-const THREAD_NOT_HERE = 'This conversation isn’t on this Mac yet.';
+const THREAD_NOT_HERE = 'This conversation shows here once Lifestream answers.';
 const ERASED = 'This conversation was erased.';
 const LIST_UNREAD = 'Your conversations couldn’t be read.';
-const LIST_NOT_HERE = 'Your conversations aren’t on this Mac yet.';
+const LIST_NOT_HERE = 'Your conversations show here once Lifestream answers.';
 const MIC_REFUSED_MAC = 'Chat can’t use the microphone: allow Lifestream in System Settings › Privacy & Security › Microphone.';
 const MIC_REFUSED = 'Chat can’t use the microphone: allow it for this page in your browser.';
 const FLAT = Array.from({ length: 40 }, () => 0.2);

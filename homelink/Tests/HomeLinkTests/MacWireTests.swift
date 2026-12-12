@@ -109,9 +109,11 @@ final class MacWireTests: XCTestCase {
 
     private func watch(_ transport: ScriptedTransport) -> Seen {
         let seen = Seen()
+        let before = Set(Self.madeFiles())
         transport.onPerform = { request in
             guard request.method == "PUT" else { return }
-            let onDisk: Data? = request.headers["Content-Encoding"] == nil ? nil : Self.madeFiles().first.flatMap { try? Data(contentsOf: $0) }
+            let onDisk: Data? = request.headers["Content-Encoding"] == nil ? nil
+                : Self.madeFiles().first(where: { !before.contains($0) }).flatMap { try? Data(contentsOf: $0) }
             seen.keep((try? Self.bytes(of: request.body)) ?? Data(), onDisk: onDisk)
         }
         return seen

@@ -677,6 +677,7 @@ class HomeProcess implements Main {
   #built: Promise<void> = Promise.resolve();
   #halted: string | null = null;
   #damage: Damage | null = null;
+  #ioFailed = false;
   readonly #turns: Turns;
   #writeLog!: WriteLog;
   #copier!: Copier;
@@ -753,7 +754,7 @@ class HomeProcess implements Main {
   }
 
   get damage(): Damage | null {
-    return this.#damage;
+    return this.#ioFailed ? null : this.#damage;
   }
 
   log(line: Record<string, Json>): void {
@@ -1074,7 +1075,7 @@ class HomeProcess implements Main {
     await reachIdle(this.machine);
     await this.close();
     await reachIdle(this.machine);
-    await holdOn(this.machine, this.homeRoot, this.#damage, this.now, this.options.lookMs);
+    await holdOn(this.machine, this.homeRoot, this.damage, this.now, this.options.lookMs);
     this.homeRoot.close();
     homeLeft(this.root);
     this.#closing("home.lock", () => this.lock.release());
@@ -1179,8 +1180,9 @@ class HomeProcess implements Main {
           continue;
         }
         if (Date.now() - ticked >= tick) {
+          const kept = this.#turns.run("tick", (part) => this.#tick(part));
           ticked = Date.now();
-          if (!this.#turns.run("tick", (part) => this.#tick(part))) continue;
+          if (!kept) continue;
         }
         const more = this.#turns.run("take and begin", () => this.#startJobs());
         if (this.#queue.length > 0 || more) {
@@ -1375,7 +1377,9 @@ class HomeProcess implements Main {
       if (this.#halted === null) this.#halt(awayWords(this.root));
       return true;
     }
-    this.#damage ??= damageIn(error, this.now());
+    const hit = damageIn(error, this.now());
+    if (hit === null) this.#ioFailed = true;
+    else this.#damage ??= hit;
     if (this.#halted !== null) return true;
     this.log({ storage: "failed", database: error.database, error: errorText(error) });
     this.#halt(`storage: ${errorText(error)}`);

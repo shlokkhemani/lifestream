@@ -40,7 +40,7 @@ import AppKit
         alert.messageText = outcome.stopped == nil ? "Lifestream is uninstalled" : "Lifestream wasn't uninstalled"
         alert.informativeText = UninstallWords.done(outcome)
         alert.addButton(withTitle: "Done")
-        guard outcome.stopped == nil else {
+        guard outcome.stopped == nil, !outcome.remote else {
             alert.runModal()
             return false
         }
@@ -98,8 +98,11 @@ enum UninstallWords {
     static let unsavedKey = "Your recovery key isn't saved. Lifestream asks you to save it when you set it up again."
     static let leaving = "Save your recovery key before Lifestream leaves this Mac."
     static let leavingDetail = "Uninstall goes on once it's saved."
+    static let remoteRevoke = "To revoke its access on your other Mac, run lifestream principals to find its id, then lifestream principals revoke <id>."
+    static let remoteQuestion = "This Mac stops recording and syncing. What this Mac captured and has not sent yet is lost. " + remoteRevoke
 
     static func question(_ plan: Uninstall.Plan?) -> String {
+        if plan?.remote == true { return remoteQuestion }
         let access = plan.flatMap { $0.closesAccess ? loseAccess : $0.folder == nil ? nil : keepAccess }
         var words = ["Lifestream stops and leaves this Mac: the app, its background jobs, its access to Lifestream, and its captures, logs and caches.",
                      access, "What this Mac captured and has not sent yet is lost."].compactMap { $0 }.joined(separator: " ")
@@ -125,6 +128,9 @@ enum UninstallWords {
 
     static func done(_ outcome: Uninstall.Outcome) -> String {
         if let stopped = outcome.stopped {
+            if outcome.remote {
+                return "\(stopped)\n\nChoose Uninstall Lifestream… to try again."
+            }
             return "\(stopped)\n\nWhat Lifestream kept was not changed. Choose Uninstall Lifestream… to try again."
         }
         var lines: [String] = []
@@ -146,7 +152,11 @@ enum UninstallWords {
         if !outcome.failures.isEmpty {
             lines.append("These could not be removed:\n" + outcome.failures.map { "– \($0)" }.joined(separator: "\n"))
         }
-        lines.append("Remove the Chrome extension and the iPhone app too: Show How opens the steps.")
+        if outcome.remote {
+            lines.append((lines.isEmpty ? "Lifestream is removed from this Mac. " : "") + remoteRevoke)
+        } else {
+            lines.append("Remove the Chrome extension and the iPhone app too: Show How opens the steps.")
+        }
         return lines.joined(separator: "\n\n")
     }
 }

@@ -55,6 +55,11 @@ final class ReachWordsTests: XCTestCase {
                                          meta: nil, act: ReachWords.Act(do: "pair", label: "Pair again")))
         XCTAssertEqual(ReachWords.strip(snapshot(.needsUpdate(.home)), device: .mac, clock: clock, now: now)?.line,
                        "Update it on your Mac")
+        XCTAssertEqual(ReachWords.strip(snapshot(.needsUpdate(.home)), device: .mac, clock: clock, now: now, homeHere: true),
+                       ReachWords.Strip(tone: .caution, title: "Lifestream didn't finish updating",
+                                         line: "The app updated, but your home is still on an older version", meta: nil, act: nil))
+        XCTAssertEqual(ReachWords.menuLine(snapshot(.needsUpdate(.home)), clock: clock, now: now, homeHere: true),
+                       "Lifestream didn't finish updating")
 
         for quiet in [HomeLink.Reach.answering, .waiting(since: now)] {
             XCTAssertNil(ReachWords.strip(snapshot(quiet), device: .phone, clock: clock, now: now))

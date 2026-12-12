@@ -59,21 +59,30 @@ export function fillLeft(sql: Sql): boolean {
 export function leftOf(sql: Sql, work_id: string, starts: readonly number[]): { prompt: string; total: number; from: number[] }[] | null {
   if (leftMark(sql) !== null) return null;
   const distinct = [...new Set(starts)];
-  const start = "CAST(? AS INTEGER)";
-  const whole = `${dayOf(start)} + (${start} % ${DAY_MS} <> 0)`;
+  const parts = distinct.map((each) => {
+    const day = Math.floor(each / DAY_MS);
+    const partial = each % DAY_MS !== 0;
+    return { each, day, partial, whole: partial ? day + 1 : day };
+  });
+  const columns = parts.flatMap((part, index) => [
+    `sum(CASE WHEN day >= ? THEN pending ELSE 0 END) AS s${index}`,
+    ...part.partial ? [`sum(CASE WHEN day = ? THEN pending ELSE 0 END) AS b${index}`] : [],
+  ]);
+  const params = parts.flatMap((part) => (part.partial ? [part.whole, part.day] : [part.whole]));
   const rows = sql.all<{ prompt: string; total: number } & Record<string, number>>(
-    `SELECT prompt, sum(pending) AS total${distinct.map((_, index) => `, sum(CASE WHEN day >= ${whole} THEN pending ELSE 0 END) AS s${index}`).join("")}
+    `SELECT prompt, sum(pending) AS total${columns.length === 0 ? "" : `, ${columns.join(", ")}`}
      FROM asks_left WHERE work_id = ? GROUP BY prompt HAVING total > 0 ORDER BY prompt`,
-    ...distinct.flatMap((each) => [each, each, each, each]), work_id,
+    ...params, work_id,
   );
-  const counts = new Map(rows.map((row) => [row.prompt, distinct.map((_, index) => row[`s${index}`]!)]));
-  distinct.forEach((each, index) => {
-    if (each % DAY_MS === 0) return;
+  if (rows.length === 0) return [];
+  const counts = new Map(rows.map((row) => [row.prompt, parts.map((_, index) => row[`s${index}`]!)]));
+  parts.forEach((part, index) => {
+    if (!part.partial || rows.every((row) => row[`b${index}`] === 0)) return;
     const day = sql.all<{ prompt: string; n: number }>(
       `SELECT prompt, count(*) AS n FROM asks INDEXED BY asks_pick
-       WHERE work_id = ? AND state = 'pending' AND started IN (0, 1) AND at_key >= ${start} AND at_key < (${dayOf(start)} + 1) * ${DAY_MS}
+       WHERE work_id = ? AND state = 'pending' AND started IN (0, 1) AND at_key >= ? AND at_key < ?
        GROUP BY prompt`,
-      work_id, each, each, each, each,
+      work_id, part.each, (part.day + 1) * DAY_MS,
     );
     for (const { prompt, n } of day) counts.get(prompt)![index]! += n;
   });

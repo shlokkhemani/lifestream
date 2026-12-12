@@ -30,6 +30,7 @@ export interface ProcessingInput extends RoutingAt {
   families: readonly Pick<Family, "name" | "works" | "inputs">[];
   histories: ReadonlyMap<string, Pick<History, "state" | "back_to_ms">>;
   typed?: string;
+  ranges?: boolean;
   privacy: PrivacySettings;
 }
 
@@ -71,7 +72,7 @@ export interface StreamProcessing {
   typed: string | null;
 }
 
-export type ProcessingTables = Pick<ReadTables, "meta" | "sources" | "itemRoutes" | "asks" | "dirty" | "cursors" | "statements">;
+export type ProcessingTables = Pick<ReadTables, "meta" | "sources" | "itemRoutes" | "asks" | "dirty" | "cursors" | "statements" | "jobs">;
 
 interface Counted {
   id: string;
@@ -90,15 +91,16 @@ interface Growing {
 }
 
 export function readProcessing(tables: ProcessingTables, rates: Rates | null, input: ProcessingInput): Map<string, StreamProcessing> {
-  const declaring = input.connectors.filter((connector) => Object.keys(connector.processing ?? {}).length > 0);
+  const ranges = input.ranges !== false;
+  const held = heldBy(input.connectors, tables.sources.list());
+  const declaring = input.connectors.filter((connector) => Object.keys(connector.processing ?? {}).length > 0 && (ranges || held.has(connector.id)));
   const read = new Map<string, StreamProcessing>();
   if (declaring.length === 0) return read;
   const routing = readRouting(tables, input);
   const today = civilDay(input.now_ms, input.day);
-  const days: (string | null)[] = [today, addDays(today, -MONTH_DAYS), addDays(today, -YEAR_DAYS), null, ...input.typed === undefined ? [] : [input.typed]];
+  const days: (string | null)[] = ranges ? [today, addDays(today, -MONTH_DAYS), addDays(today, -YEAR_DAYS), null, ...input.typed === undefined ? [] : [input.typed]] : [];
   const startOf = (day: string | null) => (day === null ? null : dayBounds(day, input.day).start_ms);
   const routes = Object.values(routing.routes);
-  const held = heldBy(input.connectors, tables.sources.list());
   const growingOf = growing(tables, input, held);
   const settings = { privacy: input.privacy, connectors: input.blocks };
   const waits = JSON.parse(tables.meta.get(HIDING_META) ?? "{}") as HidingWaits;
@@ -107,6 +109,10 @@ export function readProcessing(tables: ProcessingTables, rates: Rates | null, in
   const counted = new Map(declaring.map((connector) => [connector.id, Object.entries(connector.processing!).map(([name, work]): Counted => {
     const id = workId(connector.id, name);
     const at = routing.works[id]!;
+    const route = at.value === "off" || at.route === null ? null : routing.routes[at.route] ?? null;
+    if (route === null) {
+      return { id, name, work, route: null, left: new Map(), power: 0, from: new Map(), growing: { through: null, arriving: null } };
+    }
     const starts = [at.start_ms, Math.max(at.start_ms ?? Number.MIN_SAFE_INTEGER, at.power_ms ?? Number.MIN_SAFE_INTEGER), ...days.map(startOf)];
     const kept = tables.asks.left(id, starts.map((start) => start ?? Number.MIN_SAFE_INTEGER));
     const rows = kept ?? [];
@@ -114,7 +120,7 @@ export function readProcessing(tables: ProcessingTables, rates: Rates | null, in
     const left = count(1);
     const growing = growingOf(connector.id, name);
     return {
-      id, name, work, route: at.value === "off" || at.route === null ? null : routing.routes[at.route] ?? null,
+      id, name, work, route,
       left, power: sum(count(0)) - sum(left), from: new Map(days.map((day, index) => [day, count(index + 2)])),
       growing: kept === null ? { ...growing, through: Number.MAX_SAFE_INTEGER } : growing,
     };
@@ -135,10 +141,10 @@ export function readProcessing(tables: ProcessingTables, rates: Rates | null, in
     members.set(RANGE_MEMBER, {
       label: "Read back to", about: null,
       words: start_ms === null ? STEP_WORDS.all : dateWords(civilDay(start_ms, input.day)),
-      steps: [
+      steps: ranges ? [
         { day: today, words: STEP_WORDS.today }, { day: addDays(today, -MONTH_DAYS), words: STEP_WORDS.month }, { day: addDays(today, -YEAR_DAYS), words: STEP_WORDS.year },
         { day: null, words: STEP_WORDS.all },
-      ].map(({ day, words }) => ({ value: day ?? "all", words, note: note(day) })),
+      ].map(({ day, words }) => ({ value: day ?? "all", words, note: note(day) })) : [],
     });
     read.set(connector.id, {
       set_up: held.has(connector.id),
@@ -247,16 +253,48 @@ function counts({ through, arriving }: Growing, start_ms: number | null): boolea
   return (through !== null && through >= start) || (arriving !== null && start < arriving);
 }
 
+const GROWING_TAIL = 4096;
+
 function growing(tables: ProcessingTables, input: Pick<ProcessingInput, "families" | "histories">, held: ReadonlyMap<string, readonly SourceRow[]>):
   (connector: string, work: string) => Growing {
   const extracting = new Map<string, boolean>();
   const planning = new Map<string, number | null>();
+  const done = new Map<string, boolean>();
+  const tails = new Map<number, ReadonlySet<string>>();
+  let top: number | undefined;
+  const extracted = (family: string): boolean => {
+    let is = done.get(family);
+    if (is === undefined) {
+      is = tables.jobs.get("extract", family)?.state === "done";
+      done.set(family, is);
+    }
+    return is;
+  };
+  const maxSeq = (): number => (top ??= tables.statements.top());
+  const tailOf = (seq: number): ReadonlySet<string> | null => {
+    const gap = maxSeq() - seq;
+    if (gap <= 0) return new Set();
+    if (gap > GROWING_TAIL) return null;
+    let seen = tails.get(seq);
+    if (seen === undefined) {
+      seen = new Set(tables.statements.pairsAfter(seq).map(({ source, kind }) => `${source}\0${kind}`));
+      tails.set(seq, seen);
+    }
+    return seen;
+  };
   const owes = (family: ProcessingInput["families"][number], source: SourceRow): boolean => {
     const key = `${family.name}\0${source.id}`;
     if (!extracting.has(key)) {
-      const seq = tables.cursors.get(extractCursor(family.name))?.seq ?? 0;
-      const kinds = new Set(family.inputs.filter((each) => selects(each.sources, source)).flatMap((each) => each.kinds));
-      extracting.set(key, [...kinds].some((kind) => tables.statements.after(source.id, kind, seq)));
+      if (extracted(family.name)) {
+        extracting.set(key, false);
+      } else {
+        const seq = tables.cursors.get(extractCursor(family.name))?.seq ?? 0;
+        const kinds = new Set(family.inputs.filter((each) => selects(each.sources, source)).flatMap((each) => each.kinds));
+        const tail = tailOf(seq);
+        extracting.set(key, tail !== null
+          ? [...kinds].some((kind) => tail.has(`${source.id}\0${kind}`))
+          : [...kinds].some((kind) => tables.statements.after(source.id, kind, seq)));
+      }
     }
     return extracting.get(key)!;
   };

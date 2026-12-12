@@ -13,7 +13,9 @@ import { faceModels } from "./registry-home.js";
 import { switchOf, type Switch } from "./catalog.js";
 import { connectDigest, readerFor, loadRegistry } from "./registry.js";
 import { hand, loadGeneration, SDK_SPECIFIER, waitsOnFolder } from "./folders.js";
-import { HOME_FILE, startingSettings } from "./lifecycle.js";
+import { HOME_FILE, readHome, startingSettings } from "./lifecycle.js";
+import { readHold } from "./hold.js";
+import { stale } from "./hold-check.js";
 import { effectiveOf, settingsPath } from "./settings.js";
 import { checkFile, rootFiles, type RootFile } from "./home-file.js";
 import { machine } from "./machine.js";
@@ -212,6 +214,7 @@ export function install(host: ReleaseHost, release: string): Switched {
   const manifest = readManifest(release) ?? fail(`${release} is not a release: it holds no ${MANIFEST}`);
   if (manifest.platform !== platform()) fail(`release ${manifest.commit} runs on ${manifest.platform ?? "a machine with its own node"}, not on this ${platform()}`);
   return locked(host.dir, () => {
+    guardNotVerifying(host);
     admit(host.root, manifest, "install");
     const placed = join(host.dir, "releases", manifest.commit);
     if (readManifest(placed) === null) {
@@ -242,6 +245,20 @@ export function rollback(host: ReleaseHost, to?: string): Switched {
 
 function stamped(root: string, schema: Schema): number | null {
   return storeStamp(root)?.versions[schema.file] ?? null;
+}
+
+function guardNotVerifying(host: ReleaseHost): void {
+  if (host.root === null || !existsSync(join(host.root, HOME_FILE))) return;
+  let id: string;
+  try {
+    id = readHome(host.root).id;
+  } catch {
+    return;
+  }
+  const held = readHold(machine({ env: { LIFESTREAM_MACHINE_DIR: host.dir } }), id);
+  if (held !== null && held.check !== null && "running_since_ms" in held.check && !stale(held)) {
+    fail("Lifestream is checking its database: the update installs once the check ends");
+  }
 }
 
 function admit(root: string | null, release: ReleaseManifest, by: "install" | "rollback"): void {

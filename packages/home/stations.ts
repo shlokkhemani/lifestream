@@ -432,13 +432,19 @@ export function openStations(options: StationsOptions): Stations {
     return lastNeeds;
   }
 
+  let pollingNeeds = false;
   const needing = setInterval(async () => {
-    if (!peers.peers().some((state) => peers.waiting(state))) return;
-    const home = await needs();
-    for (const state of peers.peers()) {
-      if (!peers.waiting(state)) continue;
-      if (state.shown === JSON.stringify(home)) continue;
-      peers.wake(state);
+    if (pollingNeeds || !peers.peers().some((state) => peers.waiting(state))) return;
+    pollingNeeds = true;
+    try {
+      const home = await needs();
+      for (const state of peers.peers()) {
+        if (!peers.waiting(state)) continue;
+        if (state.shown === JSON.stringify(home)) continue;
+        peers.wake(state);
+      }
+    } finally {
+      pollingNeeds = false;
     }
   }, options.needs_ms ?? NEEDS_MS);
   needing.unref();
