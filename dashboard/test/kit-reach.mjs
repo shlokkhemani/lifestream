@@ -436,8 +436,8 @@ test('K5: the fixture holds every state, act reply, the probe and the recovery; 
   assert.match(waitLine(), />Waiting for Lifestream\.</u);
   assert.match(waitLine('The search index is busy.'), />The search index is busy\.</u);
   assert.match(loading('Reading', { words: DOOR_WORDS.ASK_DOWN }), /Chat isn(?:'|&#39;)t answering on your Mac/u);
-  assert.match(pageLack('Your connectors aren’t on this Mac yet.', { reach: true }), /ck-lack ck-lack--reach/u);
-  assert.doesNotMatch(pageLack('Your connectors aren’t on this Mac yet.'), /Try again/u);
+  assert.match(pageLack('Connectors show here once Lifestream answers.', { reach: true }), /ck-lack ck-lack--reach/u);
+  assert.doesNotMatch(pageLack('Connectors show here once Lifestream answers.'), /Try again/u);
   assert.match(pageLack('Your connectors couldn’t be read.', { retry: {} }), />Try again</u);
 });
 
@@ -473,10 +473,11 @@ test('K6: a reading root through the fixture\'s recovery: the wait line, then th
     const labels = [...document.querySelectorAll('.gallery__label')];
     const shown = text => { const label = labels.find(each => each.textContent === text); const holder = label?.parentElement;
       return holder ? { wait: holder.querySelector('.ck-sk-wait') ? getComputedStyle(holder.querySelector('.ck-sk-wait')).display : null,
+        lines: holder.querySelector('.ck-sk-lines') ? getComputedStyle(holder.querySelector('.ck-sk-lines')).display : null,
         lack: getComputedStyle(holder.querySelector('.ck-lack')).display } : null; };
     return { waits: shown('Reach waits: “Waiting for Lifestream.”'), lacks: shown('Reach lacks: the line hidden, the lack in its place') };
   })()`);
-  assert.deepEqual(gallery, { waits: { wait: 'block', lack: 'none' }, lacks: { wait: 'none', lack: 'flex' } });
+  assert.deepEqual(gallery, { waits: { wait: 'block', lines: 'flex', lack: 'none' }, lacks: { wait: 'none', lines: 'none', lack: 'flex' } });
   await chrome.evaluate(`(async () => {
     const { pageReach } = await import('/lib/reach.js');
     const kit = await import('/ui/kit/index.js');
@@ -484,7 +485,7 @@ test('K6: a reading root through the fixture\'s recovery: the wait line, then th
     root.id = 'reach-root';
     document.body.prepend(root);
     kit.reading(root, true);
-    root.insertAdjacentHTML('beforeend', kit.lines(3) + kit.waitLine() + kit.pageLack('Your connectors aren’t on this Mac yet.', { reach: true }));
+    root.insertAdjacentHTML('beforeend', kit.lines(3) + kit.waitLine() + kit.pageLack('Connectors show here once Lifestream answers.', { reach: true }));
     let listener = null;
     const test = window.reachTest = { reads: 0, asked: 0, drawn: [] };
     const host = { follow: heard => { listener = heard; return () => {}; }, act: () => { test.asked += 1; return new Promise(() => {}); } };
@@ -532,7 +533,7 @@ test('K7: a read waiting out the home\'s time shows its lack, never a bare skele
     const page = pageReach(host, root);
     const drawn = page.failed(Object.assign(new Error('Your people are being prepared.'), { status: 503, code: 'NOT_NOW', retryAfter: 5, wait: 'busy' }),
       page.begin(), () => {});
-    root.insertAdjacentHTML('beforeend', kit.lines(3) + kit.readingAgain(drawn, 'Your people aren\u2019t on this Mac yet.'));
+    root.insertAdjacentHTML('beforeend', kit.lines(3) + kit.readingAgain(drawn, 'Your people show here once Lifestream answers.'));
     const shown = () => ({ wait: getComputedStyle(root.querySelector('.ck-sk-wait')).display,
       lack: getComputedStyle(root.querySelector('.ck-lack--reach')).display });
     const before = shown();

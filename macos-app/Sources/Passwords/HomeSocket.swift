@@ -22,6 +22,10 @@ public struct HomeSocket: Sendable, Equatable {
         a.path == b.path && a.folder == b.folder && a.patience == b.patience
     }
 
+    public static func hasPointer(pointer: URL = HomeSocket.pointer) -> Bool {
+        FileManager.default.fileExists(atPath: pointer.path)
+    }
+
     public static func folder(pointer: URL = HomeSocket.pointer) -> URL? {
         guard let text = try? String(contentsOf: pointer, encoding: .utf8) else { return nil }
         let named = text.trimmingCharacters(in: .whitespacesAndNewlines)

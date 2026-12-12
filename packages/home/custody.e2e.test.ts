@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { spawnSync } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { request as httpRequest } from "node:http";
+import { request as tlsRequest } from "node:https";
 import { createServer, type Socket } from "node:net";
 import { homeSources } from "./devices.js";
 import { serveDoor, type Door } from "./door.js";
@@ -80,6 +81,17 @@ async function pairFrom(peer: string, url: string, body: Record<string, unknown>
     unsubscribe("net.server.socket", seen);
   }
 }
+function overLan(port: number, path: string, headers: Record<string, string>, body: Record<string, unknown>): Promise<Answer> {
+  return new Promise<Answer>((resolve, reject) => {
+    const sent = tlsRequest({ host: "127.0.0.1", port, method: "POST", path, headers: { ...headers, "content-type": "application/json" }, rejectUnauthorized: false, agent: false }, (response) => {
+      let answer = "";
+      response.on("data", (chunk: Buffer) => (answer += chunk.toString("utf8")));
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(answer) as Record<string, unknown>, retry: null }));
+    });
+    sent.on("error", reject);
+    sent.end(JSON.stringify(body));
+  });
+}
 const code = async (sock: HomeSocket, replace?: string) =>
   (await askHome(sock, "pair", replace === undefined ? [] : ["--replace", replace])) as { code: string; unit: string | null; link: string | null; match: string };
 
@@ -127,7 +139,7 @@ describe("pairing", () => {
     const first = await pair(door.url, body);
     expect(await check(minted.code)).toEqual({ code: minted.code, state: "used", unit: MAC_UNIT });
     expect(first).toMatchObject({ status: 200, body: { unit: MAC_UNIT, answer: { unit: MAC_UNIT, calls: [] } } });
-    expect("addresses" in first.body, "a Mac keeps where it paired (loopback): it is answered no addresses").toBe(false);
+    expect("addresses" in (first.body.answer as Record<string, unknown>), "a Mac at loopback keeps where it paired: it is answered no addresses").toBe(false);
     const clockId = (first.body.answer as { clock: string }).clock;
     expect(clockId).toBe(homeClock(effective(root).settings.day).id);
     const { token: reader } = mintPrincipal(openHomeFolder(root), { unit: "reader", kind: null, scopes: ["read"], sources: [], now_ms: 0 });
@@ -473,6 +485,56 @@ describe("pairing", () => {
     expect([(await exchange(door.url, later, DEVICE.phone)).body.account, (await exchange(door.url, pass, DEVICE.phone)).body.account]).toEqual(["person-b@example.com", "person-a@example.com"]);
     expect(readPrincipals(openHomeFolder(root)).principals.find((row) => row.unit === bareUnit)?.account).toBe("person-b@example.com");
     report.phone_pairing = { paired: paired.body, suggested, named, refusals: Object.fromEntries(Object.entries(refusals).map(([name, answer]) => [name, answer.body])), sources, stated: stated.body, again: again.body };
+  });
+
+  it("answers a Mac that is not the home's own its sources at once and none of the home's needs, while the home's own Mac is answered them and no source until its person moves past Found", async () => {
+    const { door, sock } = await running("lifestream-pairing-other-mac-");
+    const mac = async (serial4: string) => {
+      const pass = newPass();
+      const paired = await pair(door.url, { code: (await code(sock)).code, pass, kind: "mac", model: "MacBook Pro", serial4 });
+      expect(paired.status).toBe(200);
+      return { pass, unit: paired.body.unit as string, paired: Object.keys((paired.body.answer as Record<string, unknown>).sources as object) };
+    };
+    const own = await mac("0001");
+    const other = await mac("bb05");
+    const phone = newPass();
+    const phoneUnit = (await pair(door.url, { code: (await code(sock)).code, pass: phone, kind: "phone", model: "iPhone 17 Pro", account: "person-a@example.com", new: true }, DEVICE.phone)).body.unit as string;
+    expect((await exchange(door.url, phone, DEVICE.phone, { grants: { location: "limited" } })).status).toBe(200);
+    const need = `grant:location:${phoneUnit}`;
+    const answered = async (pass: string) => {
+      const { body } = await exchange(door.url, pass, DEVICE.mac);
+      return { sources: Object.keys(body.sources as object), needs: (body.needs as { id: string }[]).map((each) => each.id) };
+    };
+    await until("the home's own Mac is answered the phone's Location need", async () => (await answered(own.pass)).needs.includes(need));
+    const waiting = { own: await answered(own.pass), other: await answered(other.pass) };
+    await askHome(sock, "setup", ["skip", own.unit, "found"]);
+    const passed = { own: await answered(own.pass), other: await answered(other.pass) };
+    const asOther = passed.own.sources.map((source) => source.replace(own.unit, other.unit));
+    expect([own.unit, own.paired, waiting.own.sources]).toEqual([MAC_UNIT, [], []]);
+    expect(passed.own.sources).toContain(`screen:local:${MAC_UNIT}`);
+    expect([other.paired, waiting.other.sources, passed.other.sources], "the other Mac's sources, never held for a Found it has no window for").toEqual([asOther, asOther, asOther]);
+    expect([waiting.own.needs.includes(need), passed.own.needs.includes(need), waiting.other.needs, passed.other.needs], "the home's needs go to its own Mac alone").toEqual([true, true, [], []]);
+    report.other_mac = { waiting, passed };
+  });
+
+  it("tells a Mac at the Wi-Fi listener where its home is, in the pairing answer and every answer after, and a Mac at loopback nothing", async () => {
+    const { door, sock } = await running("lifestream-pairing-mac-addresses-");
+    const where = [`https://127.0.0.1:${door.lan!}`];
+    const mac = (serial4: string) => ({ pass: newPass(), kind: "mac", model: "MacBook Pro", serial4 });
+    const [here, away] = [mac("0001"), mac("bb06")];
+    const hereAnswers = [
+      (await pair(door.url, { ...here, code: (await code(sock)).code })).body.answer,
+      (await exchange(door.url, here.pass, DEVICE.mac)).body,
+    ] as Record<string, unknown>[];
+    const awayAnswers = [
+      (await overLan(door.lan!, "/v1/pair", DEVICE.mac, { ...away, code: (await code(sock)).code })).body.answer,
+      (await overLan(door.lan!, "/v1/exchange", { ...DEVICE.mac, authorization: `Bearer ${away.pass}` }, {})).body,
+      (await exchange(door.url, away.pass, DEVICE.mac)).body,
+    ] as Record<string, unknown>[];
+    expect(hereAnswers.map((answer) => "addresses" in answer), "the home's own Mac, paired and answered at loopback").toEqual([false, false]);
+    expect(awayAnswers.map((answer) => ["addresses" in answer, answer.addresses]), "another Mac: paired at the listener, answered there, then answered at loopback")
+      .toEqual([[true, where], [true, where], [false, undefined]]);
+    report.mac_addresses = { loopback: hereAnswers.map((answer) => "addresses" in answer), listener: awayAnswers.map((answer) => answer.addresses ?? null) };
   });
 });
 

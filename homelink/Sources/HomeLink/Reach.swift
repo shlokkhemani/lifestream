@@ -495,8 +495,17 @@ extension HomeLink {
             reachBox.reach = .held(held)
             if reachBox.mark?.ready == true { reachBox.mark = nil }
         case .needsUpdate(let update):
-            reachBox.reach = .needsUpdate(update)
-            if reachBox.mark?.ready == true { reachBox.mark = nil }
+            if moves {
+                reachBox.reach = .needsUpdate(update)
+                if reachBox.mark?.ready == true { reachBox.mark = nil }
+            } else {
+                switch reachBox.reach {
+                case .answering, .waiting, .needsUpdate:
+                    reachBox.reach = .needsUpdate(update)
+                case .starting, .unreachable, .held, .passRefused, .unpaired:
+                    break
+                }
+            }
         case .passRefused:
             reachBox.reach = .passRefused
             if reachBox.mark?.ready == true { reachBox.mark = nil }

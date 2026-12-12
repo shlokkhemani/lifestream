@@ -127,9 +127,9 @@ public final class HomeLink: Sendable {
     }
 
 
-    public func pair(code: String, name text: String, account: String? = nil, offers: [String] = [],
-                     phone: WhichPhone = .unsaid) async throws -> FreshAnswer {
-        try await pair(code: code, at: try Self.name(text), pin: nil, account: account, name: nil, offers: offers, phone: phone)
+    public func pair(code: String, name text: String, account: String? = nil, deviceName: String? = nil,
+                     offers: [String] = [], phone: WhichPhone = .unsaid) async throws -> FreshAnswer {
+        try await pair(code: code, at: try Self.name(text), pin: nil, account: account, name: deviceName, offers: offers, phone: phone)
     }
 
     public func pair(_ link: PairingLink, account: String?, name: String? = nil, offers: [String] = [],
@@ -224,6 +224,18 @@ public final class HomeLink: Sendable {
         guard Self.isCode(digits) else { throw LinkFailure.code }
         let account = try account.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : try Self.account($0) }
         guard account == nil || device.kind == .phone else { throw LinkFailure.account }
+        let requireTunnel = pin == nil && address.scheme?.lowercased() == "http" && !Self.isLoopback(host: address.host ?? "")
+        let checkTunnel = { () throws -> Void in
+            guard requireTunnel else { return }
+            if let network = self.network {
+                if let facts = network.facts {
+                    guard Self.road(to: address, on: facts) else { throw LinkFailure.noAnswer(sent: false) }
+                } else {
+                    guard NetworkFacts.tunnelUp() else { throw LinkFailure.noAnswer(sent: false) }
+                }
+            }
+        }
+        try checkTunnel()
         if let pin, !reached { _ = try await reach([address], pin: pin) }
         let pass: String = try storing.withLock {
             let held = try stored()
@@ -253,6 +265,7 @@ public final class HomeLink: Sendable {
         let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let budget = budget(for: "POST /v1/pair")
         let send = { () async throws -> HomeResponse in
+            try checkTunnel()
             let (headers, wait) = try self.waiting([Self.deviceHeader: self.device.header, "Content-Type": "application/json"],
                                                    Self.silence, on: budget)
             var request = HomeRequest(method: "POST", url: Self.route(address, "/v1/pair"), headers: headers, body: .json(bytes), timeout: wait)
@@ -799,7 +812,7 @@ public final class HomeLink: Sendable {
     }
 
     public func verifyHome() async throws {
-        let response = try await contact("POST", "/v1/home/verify", [:], .empty, timeout: Self.silence)
+        let response = try await contact("POST", "/v1/home/verify", [:], .empty, timeout: Self.silence, whileHeld: true)
         guard response.status == 202 else { throw failure(response) }
     }
 

@@ -164,6 +164,13 @@ describe("what each work has left to ask", () => {
       expect(leftOf(sql, MAIL, midnights)).toEqual(walk(midnights));
       expect(read).toEqual(["asks_left"]);
       read.length = 0;
+      const quiet = [MIDNIGHT - 10 * DAY_MS + 123, Number.MIN_SAFE_INTEGER];
+      expect(leftOf(sql, MAIL, quiet)).toEqual(walk(quiet));
+      expect(read).toEqual(["asks_left"]);
+      read.length = 0;
+      expect(leftOf(sql, PHOTOS, [NOON - 1, MIDNIGHT - 1])).toEqual([]);
+      expect(read).toEqual(["asks_left"]);
+      read.length = 0;
       const mixed = [NOON - 1, MIDNIGHT, NOON - 1, MIDNIGHT - 1, MIDNIGHT];
       expect(leftOf(sql, MAIL, mixed)).toEqual(walk(mixed));
       expect(read).toEqual(["asks_left", "asks", "asks"]);

@@ -57,18 +57,18 @@ export const reach = () => [
     specimen('Failed of itself: Try again', pageLack('Your connectors couldn’t be read.', { retry: {} })),
     specimen('Refused: the home’s own words', pageLack('Lifestream holds no such day.')),
     specimen('Failed for reach, its root lacking: nothing to press, it reads again by itself',
-      pageLack('Your connectors aren’t on this Mac yet.', { reach: true }), 'ck-lacks'),
+      pageLack('Connectors show here once Lifestream answers.', { reach: true }), 'ck-lacks'),
   ].join('') + '</div>'),
   group('PageLack · a first read past patience, as reach waits and as it lacks', '<div class="gallery__stack">' + [
-    specimen('Reach waits: “Waiting for Lifestream.”', firstRead('Your connectors aren’t on this Mac yet.'), 'ck-root ck-reading'),
-    specimen('Reach lacks: the line hidden, the lack in its place', firstRead('Your connectors aren’t on this Mac yet.'),
+    specimen('Reach waits: “Waiting for Lifestream.”', firstRead('Connectors show here once Lifestream answers.'), 'ck-root ck-reading'),
+    specimen('Reach lacks: the line hidden, the lack in its place', firstRead('Connectors show here once Lifestream answers.'),
       'ck-root ck-reading ck-lacks'),
     specimen('A wait of this read alone: the door’s words', lines(3) + waitLine('The search index is busy. Try again in a moment.'),
       'ck-root ck-reading'),
   ].join('') + '</div>'),
   group('Loading · a page’s mark with a wait’s words, and while reach lacks', '<div class="gallery__stack">' + [
     specimen('A wait’s words under the mark', loading('Reading', { words: 'Chat isn’t answering on your Mac' })),
-    specimen('Reach lacks: nothing, the lack in its place', loading('Reading') + pageLack('Your people aren’t on this Mac yet.',
+    specimen('Reach lacks: nothing, the lack in its place', loading('Reading') + pageLack('Your people show here once Lifestream answers.',
       { reach: true }), 'ck-lacks'),
   ].join('') + '</div>'),
   group('In place · one quiet line where it failed', '<div class="gallery__stack">' + [

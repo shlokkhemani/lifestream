@@ -57,11 +57,12 @@ keeps what it records and sends it after the update. Nothing is lost.
 
 | You see | What it means and what to do |
 |---|---|
-| **Lifestream needs an update** · **Update it on your Mac** | Lifestream on your Mac is older than the device that shows this. Your iPhone shows it at the top of each tab, and your Mac in its menu bar menu and at the top of the Lifestream window. Update the Mac app: click **Check for Updates…** in **Settings** › **Updates**, then **Restart to Update**. |
+| **Lifestream needs an update** · **Update it on your Mac** | Lifestream on your Mac is older than the device that shows this. Your iPhone shows it at the top of each tab, and another Mac in its menu bar menu and at the top of the Lifestream window. Update the Mac app on the Mac that holds Lifestream: click **Check for Updates…** in **Settings** › **Updates**, then **Restart to Update**. |
+| **Lifestream didn't finish updating** · **The app updated, but your home is still on an older version** | The Mac app updated, but could not finish updating the home on this Mac (for example, because its drive was disconnected). Connect the drive if needed, then click **Try again** on **Connectors** or restart Lifestream. |
 | **Update Lifestream on this iPhone** · **What it records waits here** | The iPhone app is older than Lifestream. Update it in TestFlight. While you pair, your iPhone says the same in other words: **Your Mac needs a newer Lifestream on this iPhone. Update the app, then pair.** |
 | **Lifestream on your Mac needs its update before Chrome can send to it.** | The extension shows this under **Waiting for Lifestream**. Update the Mac app. |
 | **Update the Lifestream extension:** **this is** *version*, **Lifestream needs** *version* **or later** | Update the extension, as [The Chrome extension](#the-chrome-extension) says. |
-| **Lifestream didn't update** · **It runs the release it has meanwhile** | The menu bar menu shows this when an update could not install. Lifestream keeps running the version it has, and the line says why. If it shows **Try again**, fix what it names and click it. |
+| **Lifestream didn't finish updating** · **Still running the previous version** | Shown on **Connectors** and in the menu bar menu when an update could not install. Fix what it names (such as reconnecting Lifestream's drive) and click **Try again**, or restart Lifestream. |
 
 ## Next
 

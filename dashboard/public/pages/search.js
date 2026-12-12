@@ -31,7 +31,7 @@ import { keepRecent, readRecent, recentSearches, remembered } from '../ui/search
 const NEAR = 2400;
 const HOME_EVERY = 3000;
 const TYPING_EVERY = 150;
-const NOT_HERE = 'Search isn’t on this Mac yet.';
+const NOT_HERE = 'Search works once Lifestream answers.';
 const UNREAD = 'Search couldn’t be read.';
 
 /**

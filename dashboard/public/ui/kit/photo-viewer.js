@@ -25,7 +25,7 @@ import { liveStage, videoStage } from './video.js';
 /** @param {unknown} error */
 const lackOf = error => {
   const state = requestState(error);
-  if (state.state === 'reach') return 'This photo’s details aren’t on this Mac yet.';
+  if (state.state === 'reach') return 'This photo’s details show here once Lifestream answers.';
   return state.state === 'failed' ? 'This photo’s details couldn’t be read.' : state.words;
 };
 /**

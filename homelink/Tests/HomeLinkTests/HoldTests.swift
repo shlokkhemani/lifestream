@@ -158,6 +158,36 @@ final class HoldTests: XCTestCase {
         await refused("a bundle") { _ = try await link.send(bundle: try self.bundle(), id: "sha256:00aa", kind: .new) }
     }
 
+    func testCachedHomeTooOldNeverOverwritesLiveHeldStateAndVerifyHomeStillReachesTheDoor() async throws {
+        let checking = #"{"code":"NOT_NOW","wait":"needs","title":"Lifestream is checking its database","line":"It starts again when the check ends, up to an hour","acts":[]}"#
+        let transport = ScriptedTransport([
+            .reply(200, Self.answer(generation: 499)),
+            .reply(503, checking, ["Retry-After": "60"]),
+            .reply(202, #"{}"#),
+            .reply(200, Self.answer(generation: 499)),
+        ])
+        let (device, _) = try await paired(stamped, transport)
+        await refused("first exchange on older home") { _ = try await device.exchange() }
+        XCTAssertEqual(device.snapshot.reach, .needsUpdate(.home))
+
+        do {
+            _ = try await device.exchange()
+            XCTFail("expected 503 NOT_NOW")
+        } catch LinkFailure.unavailable {}
+        let held = HomeLink.Held(title: "Lifestream is checking its database",
+                                 detail: "It starts again when the check ends, up to an hour")
+        XCTAssertEqual(device.snapshot.reach, .held(held))
+
+        await refused("local preflight while held") { _ = try await device.day("2026-10-26") }
+        XCTAssertEqual(device.snapshot.reach, .held(held), "stale cached generation never clobbers live held state")
+
+        try await device.verifyHome()
+        XCTAssertEqual(transport.requests.last?.url.path, "/v1/home/verify")
+
+        await refused("live exchange once check ends") { _ = try await device.exchange() }
+        XCTAssertEqual(device.snapshot.reach, .needsUpdate(.home), "live 200 answer from older home restores needsUpdate")
+    }
+
     private static func artifact(_ name: String, _ object: Any) throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent(".build/e2e", isDirectory: true)

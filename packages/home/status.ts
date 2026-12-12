@@ -344,7 +344,7 @@ export function readStatus(db: Database.Database | null, options: StatusOptions)
     const waiting = waits.all ?? waits.names ?? null;
     report.privacy = { ready: waiting === null, line: waiting };
     report.works = worksOn(readProcessing(readTables(db), options.ledger?.rates(now_ms) ?? null,
-      { connectors: options.connectors, families: options.families, histories: streams.histories, blocks: settings.connectors, defaults: settings.defaults, runners: settings.runners, day: settings.day, now_ms, privacy: settings.privacy }));
+      { connectors: options.connectors, families: options.families, histories: streams.histories, blocks: settings.connectors, defaults: settings.defaults, runners: settings.runners, day: settings.day, now_ms, ranges: false, privacy: settings.privacy }));
     running(db, report);
     report.inbox = inboxGrowth(db, now_ms);
     report.disk = forecast(db, read.disk, read.photos.bytes);
@@ -694,12 +694,14 @@ function inboxGrowth(db: Database.Database, now_ms: number): StatusReport["inbox
   const today = Math.floor(now_ms / UTC_DAY_MS);
   const from = today - 7 * INBOX_WEEKS + 1;
   const lanes = new Map<string, number[]>();
-  for (const row of db.prepare("SELECT lane, day, bytes FROM inbox_days WHERE day >= ? ORDER BY lane, day").all(from) as { lane: string; day: number; bytes: number }[]) {
+  let first: number | null = null;
+  for (const row of db.prepare("SELECT lane, day, bytes FROM inbox_days ORDER BY lane, day").all() as { lane: string; day: number; bytes: number }[]) {
+    if (first === null || row.day < first) first = row.day;
+    if (row.day < from) continue;
     const weeks = lanes.get(row.lane) ?? new Array<number>(INBOX_WEEKS).fill(0);
     weeks[Math.floor((today - row.day) / 7)]! += row.bytes;
     lanes.set(row.lane, weeks);
   }
-  const first = db.prepare("SELECT min(day) FROM inbox_days").pluck().get() as number | null;
   return {
     lanes: [...lanes].map(([lane, weeks]) => ({ lane, weeks })),
     since: first !== null && first > from ? new Date(first * UTC_DAY_MS).toISOString().slice(0, 10) : null,
@@ -716,11 +718,16 @@ export function sourcesToday(db: Database.Database, since: number): SourceToday[
     }
     return row;
   };
+  const delivered = new Map(
+    (db.prepare(`SELECT source, count(*) AS n FROM deliveries INDEXED BY deliveries_state
+      WHERE state IN ('sealed', 'importing', 'imported', 'failed', 'dead', 'superseded') AND sealed_ms >= ? GROUP BY source`)
+      .all(since) as { source: string; n: number }[]).map((row) => [row.source, row.n]),
+  );
   const readThrough = new Map<string, number | null>();
-  for (const row of db.prepare(`SELECT s.id AS source, s.read_through_ms, (SELECT count(*) FROM deliveries d WHERE d.source = s.id AND d.sealed_ms >= ?) AS n
-    FROM sources s ORDER BY s.id`).all(since) as { source: string; read_through_ms: number | null; n: number }[]) {
+  for (const row of db.prepare("SELECT id AS source, read_through_ms FROM sources ORDER BY id").all() as { source: string; read_through_ms: number | null }[]) {
     readThrough.set(row.source, row.read_through_ms);
-    if (row.n > 0) of(row.source).deliveries = row.n;
+    const n = delivered.get(row.source) ?? 0;
+    if (n > 0) of(row.source).deliveries = n;
   }
   const imports = db.prepare("SELECT id, subject, counts, changed_paths AS paths FROM runs WHERE kind = 'import' AND started_ms >= ? ORDER BY started_ms, id")
     .all(since) as { id: number; subject: string; counts: string | null; paths: string | null }[];

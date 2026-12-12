@@ -74,6 +74,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>NSBluetoothAlwaysUsageDescription</key><string>Lifestream notes when Bluetooth devices connect and disconnect, into your own capture folder.</string>
 <key>NSMicrophoneUsageDescription</key><string>Lifestream records both sides of your calls and meetings, and the voice notes you send Chat.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Lifestream keeps every photo and video in your library, so your days have their pictures.</string>
+<key>NSAppTransportSecurity</key><dict>
+<key>NSAllowsLocalNetworking</key><true/>
+<key>NSExceptionDomains</key><dict>
+<key>100.64.0.0/10</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+</dict></dict>
+<key>NSLocalNetworkUsageDescription</key><string>Lifestream connects to your other Mac on this Wi-Fi network.</string>
 </dict></plist>
 PLIST
 plutil -insert CFBundleVersion -string "$(date -u +%Y%m%d.%H%M%S)" "$app/Contents/Info.plist"

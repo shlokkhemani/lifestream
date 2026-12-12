@@ -15,3 +15,4 @@ packages/home/screen-embed.e2e.test.ts red in main run of 1dd4d1d57, no change r
 homelink/HomeLinkTests/MacWireTests/testAMacBundleThatShrinksGoesGzippedStatingItsPlainLengthAndItsTemporaryIsGone red in main run of 1dd4d1d57, no change reaching it: the .gz temporary still there after the send ended (SHL-401)
 ios-app/LifestreamCaptureUITests/PlacesFlowUITests/testJourneyAPlacesPageAndItsEdit red in main run of 81e0608ca, no change reaching it: the one circle of the edit sheet is not selected (SHL-402)
 ios-app/LifestreamCaptureUITests/PhotoViewerLinksUITests/testJourneyLinksLeaveWhatTheyOpenedOver red in main run of 6f6f35b78, no change reaching it: message row index 9 never shows in the inspector (SHL-410)
+ios-app/LifestreamCaptureUITests/CheckInUITests/testJourneyMomentAnswersSaveOneReport red in main run of 09ce82d04, no change reaching it: the Check-ins row is on the screen with no point a tap reaches (SHL-412)

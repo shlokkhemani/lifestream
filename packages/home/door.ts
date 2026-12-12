@@ -2482,9 +2482,9 @@ const away = (folder: string): Waiting => {
     : needs(awayWords(folder), "Lifestream's drive isn't connected", `Connect ${drive} and it starts again`);
 };
 const moved = (words: string): Waiting => needs(words, "Lifestream runs on another Mac now", "Pair with it");
-const heldBy = (hold: Hold, folder: string, asking = false): Waiting => {
-  const { message, detail, acts } = holdWords(hold, asking);
-  return { ...needs(`${message}: ${detail}`, message, detail, RETRY_S, acts), log: holdLine(hold, folder) };
+const heldBy = (hold: Hold, folder: string, asking = false, now?: number): Waiting => {
+  const { message, detail, acts } = holdWords(hold, asking, now);
+  return { ...needs(`${message}: ${detail}`, message, detail, RETRY_S, acts), log: holdLine(hold, folder, now) };
 };
 const CONNECTORS_UNLOADED = "Lifestream can't load its connectors";
 const unopened = (words: string, title: string): Waiting => needs(words, title, "It tries again in a moment. Its log says why", RETRY_SOON_S);
@@ -2560,7 +2560,7 @@ export async function serveDoor(named: string | null, settings: DoorAddress, opt
     if (!opened.root.held()) unseat(away(folder), "cut");
     else {
       const held = stall.timed("hold", () => readHold(at, opened!.root.id));
-      if (held !== null) unseat(heldBy(held, folder), "cut", opened.root.id);
+      if (held !== null) unseat(heldBy(held, folder, false, clock()), "cut", opened.root.id);
     }
     return opened;
   };
@@ -2572,7 +2572,7 @@ export async function serveDoor(named: string | null, settings: DoorAddress, opt
     }
     const now = standing(folder, at);
     if ("home" in now && home !== null && now.home.id !== home) throw new LifecycleError(`another home is at ${now.folder}: the door serves ${home}`);
-    const kept = "away" in now ? away(folder) : "refused" in now ? moved(now.refused) : now.hold === null ? null : heldBy(now.hold, now.folder);
+    const kept = "away" in now ? away(folder) : "refused" in now ? moved(now.refused) : now.hold === null ? null : heldBy(now.hold, now.folder, false, clock());
     if (kept !== null) {
       leave(kept.words, "cut");
       wait(kept, "folder" in now ? now.home.id : null);
@@ -2802,7 +2802,7 @@ export async function serveDoor(named: string | null, settings: DoorAddress, opt
     const told = (sockets.get(request.socket) ?? "lan") !== "lan" || passes(request);
     const held = !told || heldHome === null || closing !== undefined ? null : stall.timed("hold", () => readHold(at, heldHome!));
     const said = !told ? UNTOLD : heldHome === null || closing !== undefined ? why
-      : held === null ? soon(STARTING) : heldBy(held, folder, asked(at, heldHome));
+      : held === null ? soon(STARTING) : heldBy(held, folder, asked(at, heldHome), clock());
     response.writeHead(503, { "content-type": "application/json", "retry-after": String(said.retry) });
     response.end(JSON.stringify({ code: NOT_NOW, message: said.words, ...waitBody(said.wait, said.said) }));
     say({ method: request.method ?? "-", path: routeOf(new URL(request.url ?? "/", "http://door").pathname), principal: "-", status: 503,

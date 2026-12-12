@@ -12,6 +12,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { formOf, homeSchema, openHome, openHomeFolder, tryLock, type Tx } from "@lifestreamprotocol/core";
 import { ledgerSchema, openLedger, RUNNER_WIRE_VERSION } from "@lifestreamprotocol/model";
 import { buildRelease, builtReleases, bundleEntries, currentRelease, install, JOBS, jobLabel, launchd, platform, pruneCipher, readManifest, rollback, selfCheckHere, type BuildSteps, type ReleaseHost } from "./release.js";
+import { hold as writeHold, release as releaseHold } from "./hold.js";
+import { running as runningCheck } from "./hold-check.js";
+import { HOME_FORMAT } from "./lifecycle.js";
+import { machine } from "./machine.js";
 import { removeDir, tempDir, writeArtifact, writeFolder } from "./test/ops-support.js";
 import { startHome } from "./home.js";
 import { mintPrincipal } from "./principals.js";
@@ -1082,6 +1086,26 @@ describe("a keyed home's update", () => {
     expect(() => readManifest(release)).toThrow(/is not a release of this home/u);
     writeFileSync(join(release, "RELEASE.json"), JSON.stringify(manifest));
     expect(readManifest(release)?.reads_keyed).toBeUndefined();
+  });
+
+  it("install refuses without restarting while a database check is running", () => {
+    const dir = tempDir("install-verifying-dir");
+    const root = tempDir("install-verifying-home");
+    const release = tempDir("install-verifying-rel");
+    cleanup.push(() => removeDir(dir), () => removeDir(root), () => removeDir(release));
+    const id = "80c81061-6ae2-4ec4-8918-2d5f0f7d72b9";
+    writeFileSync(join(root, "HOME.json"), JSON.stringify({ format: HOME_FORMAT, id, created: "2026-01-01T00:00:00.000Z" }));
+    writeFileSync(join(release, "RELEASE.json"), JSON.stringify({
+      commit: "d".repeat(40), generation: 2, built_ms: 0, home_db: homeSchema.latest, home_db_base: homeSchema.base,
+      ledger: ledgerSchema.latest, sqlite: "3.53.4", platform: platform(), node: process.version, reads_keyed: true,
+    }));
+    const at = machine({ env: { LIFESTREAM_MACHINE_DIR: dir } });
+    writeHold(at, id, { since_ms: 1, cause: { met: "home.db", error: "SQLITE_CORRUPT" }, check: runningCheck() });
+    cleanup.push(() => releaseHold(at, id));
+    const restarted: string[] = [];
+    const host: ReleaseHost = { dir, root, init: { holds: () => true, restart: (label) => { restarted.push(label); return true; } } };
+    expect(() => install(host, release)).toThrow("Lifestream is checking its database: the update installs once the check ends");
+    expect(restarted).toEqual([]);
   });
 });
 

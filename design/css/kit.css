@@ -468,7 +468,7 @@ button.ck-figure:hover { background: var(--hover); }
 .ck-lack__text { flex: 1; min-width: 0; margin: 0; color: var(--text-secondary); }
 .ck-lack--reach { display: none; }
 .ck-lacks .ck-lack--reach { display: flex; }
-.ck-lacks .ck-sk-wait, .ck-lacks .ck-loading { display: none; }
+.ck-lacks .ck-sk-wait, .ck-lacks .ck-loading, .ck-lacks:has(> .ck-lack--reach) > :not(.ck-lack--reach):has(.ck-sk), .ck-lacks :has(> .ck-lack--reach) > :not(.ck-lack--reach):has(.ck-sk) { display: none; }
 .ck-lacks .ck-sk { visibility: hidden; }
 
 .ck-float, .ck-panel { border-radius: var(--radius-lg); background: var(--surface); border: var(--shadow-panel-edge); box-shadow: var(--shadow-panel-drop); }

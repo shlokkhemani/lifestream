@@ -17,7 +17,7 @@ import {
 import { photoOf } from '../ui/people/list.js';
 import { changedPast, onHomeChange } from '../ui/live.js';
 
-const NOT_HERE = 'Your faces aren’t on this Mac yet.';
+const NOT_HERE = 'Your faces show here once Lifestream answers.';
 const UNREAD = 'Your faces couldn’t be read.';
 
 /** @param {unknown} error */

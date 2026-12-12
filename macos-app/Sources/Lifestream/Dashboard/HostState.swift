@@ -71,7 +71,7 @@ struct HostState: Encodable, Equatable {
             }
         }
 
-        init(_ snapshot: HomeLink.ReachSnapshot, clock: HomeClock, now: Date = Date()) {
+        init(_ snapshot: HomeLink.ReachSnapshot, clock: HomeClock, now: Date = Date(), homeHere: Bool = false) {
             state = switch snapshot.reach {
             case .answering: "answering"
             case .waiting: "waiting"
@@ -84,7 +84,7 @@ struct HostState: Encodable, Equatable {
             }
             revision = snapshot.revision
             checking = snapshot.checking
-            if let strip = ReachWords.strip(snapshot, device: .mac, clock: clock, now: now) {
+            if let strip = ReachWords.strip(snapshot, device: .mac, clock: clock, now: now, homeHere: homeHere) {
                 (tone, title, line, meta) = (strip.tone.rawValue, strip.title, strip.line, strip.meta)
                 acts = strip.act.map { [Act(do: $0.do, label: $0.label)] } ?? []
             } else if let back = ReachWords.reached(snapshot, clock: clock, now: now) {

@@ -79,7 +79,7 @@ const NAME_CHARS = 64;
 
 export const SETTINGS_FIND = 'settings.find';
 
-export const OUTBOUND_LACKS = { unread: 'What left Lifestream couldn’t be read.', notHere: 'What left Lifestream isn’t on this Mac yet.' };
+export const OUTBOUND_LACKS = { unread: 'What left Lifestream couldn’t be read.', notHere: 'What left Lifestream shows here once Lifestream answers.' };
 
 /** @typedef {{ drawn: import('../../lib/reach.js').Drawn, notHere: string, unread: string, reread: 'models' | 'privacy' | 'screen' | 'outbound' | 'storage' | 'settings' }} ReadFailed */
 

@@ -65,6 +65,58 @@ final class HomeLinkTests: XCTestCase {
                        "macbook-pro-0001", "the unit is kept with the pass, without the saved answer")
     }
 
+    func testPairingByAddressSendsOnlyANonblankDeviceName() async throws {
+        let cases: [(String?, String?)] = [("  Mac 2\n", "Mac 2"), (nil, nil), (" \t\n", nil)]
+        for (name, expected) in cases {
+            let transport = ScriptedTransport([.reply(200, Fixture.paired())])
+            _ = try await link(transport).pair(code: "12345678", name: home, deviceName: name)
+            let request = try XCTUnwrap(transport.requests.first)
+            XCTAssertEqual(request.method, "POST")
+            XCTAssertEqual(request.url.absoluteString, home + "/v1/pair")
+            let body = try Fixture.object(request)
+            if let expected {
+                XCTAssertEqual(body["name"] as? String, expected)
+            } else {
+                XCTAssertNil(body["name"])
+            }
+        }
+    }
+
+    func testPlainTailscalePairingChecksTheTunnelBeforeKeepingOrSendingAPass() async throws {
+        let address = "http://100.64.0.2:4680"
+        let credentials = MemoryCredentials()
+        let transport = ScriptedTransport([.reply(200, Fixture.paired())])
+        let network = MovableNetwork(.home)
+        let device = link(transport, credentials: credentials, network: network)
+        for facts in [NetworkFacts.home, NetworkFacts(online: false, onLocalNetwork: false, tunnelUp: true, cost: .free)] {
+            network.set(facts)
+            do {
+                _ = try await device.pair(code: "12345678", name: address)
+                XCTFail("pairing needs an online tunnel")
+            } catch LinkFailure.noAnswer(sent: false) {}
+            XCTAssertNil(try credentials.read())
+            XCTAssertTrue(transport.requests.isEmpty)
+        }
+
+        network.set(NetworkFacts(online: true, onLocalNetwork: false, tunnelUp: true, cost: .free))
+        _ = try await device.pair(code: "12345678", name: address)
+        XCTAssertEqual(transport.requests.map(\.url.absoluteString), [address + "/v1/pair"])
+        XCTAssertEqual(try device.name()?.absoluteString, address)
+    }
+
+    func testPlainTailscalePairingStopsBeforeRetryWhenTunnelDrops() async throws {
+        let address = "http://100.64.0.2:4680"
+        let network = MovableNetwork(NetworkFacts(online: true, onLocalNetwork: false, tunnelUp: true, cost: .free))
+        let transport = ScriptedTransport([.unreachable, .reply(200, Fixture.paired())])
+        transport.onPerform = { _ in network.set(.home) }
+        let device = link(transport, network: network)
+        do {
+            _ = try await device.pair(code: "12345678", name: address)
+            XCTFail("retry must not send plaintext after tunnel drops")
+        } catch LinkFailure.noAnswer(sent: false) {}
+        XCTAssertEqual(transport.requests.count, 1)
+    }
+
     func testThePassFileKeepsTheHomesAddressesUnderItsOneKey() async throws {
         let credentials = MemoryCredentials()
         let listed = ["https://mac-a.local:4682", "https://100.81.6.81:4682"]

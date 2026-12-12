@@ -386,7 +386,7 @@ import Shipping
         var made = HostState(recorder: status.recorder)
         made.inset = inset
         if !onboarding || setup == nil || setup?.start.phase == .done, let reach = status.reach {
-            made.reach = HostState.Reach(reach, clock: homeClock() ?? .placeholder(at: Date(), zone: .current))
+            made.reach = HostState.Reach(reach, clock: homeClock() ?? .placeholder(at: Date(), zone: .current), homeHere: folder != nil)
         }
         made.sending = status.shipper?.lastOutcome.flatMap { ReachWords.sending($0, device: .mac) }
         made.grants = HostState.GrantRow.all(grants, asking: grantAsk.asking, denied: grantAsk.denied)

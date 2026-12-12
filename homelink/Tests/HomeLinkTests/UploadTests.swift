@@ -60,6 +60,22 @@ final class UploadTests: XCTestCase {
     }
 }
 
+final class TransportTests: XCTestCase {
+    func testRedirectsReturnTheirStatusWithoutContactingTheTarget() async throws {
+        let target = try await LoopbackDoor.start()
+        defer { target.stop() }
+        for status in [301, 302, 307, 308] {
+            let door = try await LoopbackDoor.start(redirect: (status, target.name + "/elsewhere"))
+            defer { door.stop() }
+            let request = HomeRequest(method: "POST", url: URL(string: door.name + "/v1/pair")!,
+                                      headers: [:], body: .json(Data("{}".utf8)), timeout: 30)
+            let response = try await URLSessionTransport().perform(request)
+            XCTAssertEqual(response.status, status)
+            XCTAssertTrue(target.bodies.isEmpty, "followed HTTP \(status)")
+        }
+    }
+}
+
 private final class LoopbackDoor: @unchecked Sendable {
     struct Received {
         let length: String?
@@ -67,19 +83,21 @@ private final class LoopbackDoor: @unchecked Sendable {
     }
 
     private let listener: NWListener
+    private let redirect: (status: Int, to: String)?
     private let queue = DispatchQueue(label: "loopback-door")
     private let lock = NSLock()
     private var whole: [Received] = []
     private var short: [Data] = []
 
-    private init(listener: NWListener) {
+    private init(listener: NWListener, redirect: (status: Int, to: String)?) {
         self.listener = listener
+        self.redirect = redirect
     }
 
-    static func start() async throws -> LoopbackDoor {
+    static func start(redirect: (status: Int, to: String)? = nil) async throws -> LoopbackDoor {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let door = LoopbackDoor(listener: try NWListener(using: parameters))
+        let door = LoopbackDoor(listener: try NWListener(using: parameters), redirect: redirect)
         door.listener.newConnectionHandler = { [door] connection in door.serve(connection) }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             door.listener.stateUpdateHandler = { state in
@@ -127,7 +145,8 @@ private final class LoopbackDoor: @unchecked Sendable {
                 return read(connection, got)
             }
             lock.withLock { whole.append(Received(length: length, body: body)) }
-            let answer = "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+            let status = redirect.map { "\($0.status) Redirect\r\nLocation: \($0.to)" } ?? "201 Created"
+            let answer = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
             connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in connection.cancel() })
         }
     }

@@ -33,8 +33,13 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     private var needItems: [NSMenuItem] = []
     private var grantsItem = NSMenuItem()
     private var whatsNewItem = NSMenuItem()
+    private var pairRemoteItem = NSMenuItem()
     private var firstRunDue = false
+    private var remoteMode = false
+    private var importsStarted = false
     private var active: NSObjectProtocol?
+    private var mounted: NSObjectProtocol?
+    private var lastReach: HomeLink.Reach?
     private var server: RecorderControlServer?
     private var askingToQuit = false
     private let doorAddress = DoorAddress(named: { try? MacLink.shared?.name() }, pointed: { SetupWorld.pointed() }, looked: { folder in
@@ -55,23 +60,31 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     private var openItem = NSMenuItem()
     private var shownRecording: Bool?
     private var mainMenu: NSMenu?
-    private lazy var tour = MainMenu.Tour(shown: { [weak self] in self?.openWindow?.web }, open: { [weak self] page in
+    private lazy var tour = MainMenu.Tour(shown: { [weak self] in self?.openWindow?.web },
+                                          remote: { [weak self] in self?.remoteMode == true },
+                                          open: { [weak self] page in
         Task { await self?.openConnectors(byNeed: false, page: page) }
     })
-    private lazy var feedback = MainMenu.Feedback(seen: { [weak self] in self?.openWindow?.seen == true }, open: { [weak self] page, pictured in
+    private lazy var feedback = MainMenu.Feedback(seen: { [weak self] in self?.openWindow?.seen == true },
+                                                  remote: { [weak self] in self?.remoteMode == true },
+                                                  open: { [weak self] page, pictured in
         Task { await self?.openConnectors(byNeed: false, page: page, pictured: pictured) }
     })
     private let lines: StatusLines
     private let askDoor = AskLoginDoor.live { try MacLink.opened() }
     private var main: MainWindowController?
+    private var remoteWindow: RemoteMacWindowController?
+    private var pairWindow: RemotePairWindowController?
     private var windowMade = false
     private var openWindow: MainWindowController? { main?.kept == false ? main : nil }
     private var setup: SetupHost?
     private var setupDone: AnyCancellable?
     private var heal: Task<Void, Never>?
+    private var remoteSetupTask: Task<Void, Never>?
     private var ready: LaunchReady?
     private var launched = false
     private var shippingPaired = false
+    private var homeHere = false
     private static let log = Logger(subsystem: "org.lifestreamprotocol.screen-capture", category: "launch")
 
     init(options: Options, updates: Updates) throws {
@@ -92,6 +105,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         })
         lines = StatusLines(recorder: Self.presentation(work))
         super.init()
+        work?.onPaired = { [weak self] in await self?.onPaired() }
+        work?.mayPair = { [weak self] in self?.pairingRefusal() }
         server = try RecorderControlServer(directory: options.directory, didRespond: { response in
             if response.state == "shutting_down" { NSApp.terminate(nil) }
         }, handler: { [weak self] request in
@@ -163,6 +178,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         }
         needs.openFiles = { [weak self] in await self?.openFiles() }
         if process.opened == .startedAgain, Bundle.main.bundleIdentifier != nil { Task { await NeedNotification.startedAgain() } }
+        pairRemoteItem = command("Pair with another Mac…", #selector(openPairSheet))
+        pairRemoteItem.isHidden = true
+        menu.insertItem(pairRemoteItem, at: menu.index(of: openItem) + 1)
         grantsItem = command("", #selector(openThisMac))
         grantsItem.isHidden = true
         menu.insertItem(grantsItem, at: menu.index(of: shippingItem) + 1)
@@ -172,6 +190,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         active = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshGrantsLine() }
         }
+        mounted = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.needs.hasUpdateFailure else { return }
+                _ = self.needs.retry()
+            }
+        }
         refreshGrantsLine()
         resume = Resume.take()
         settingsLeft = resume != nil
@@ -180,11 +204,15 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         agentRequests.inFront = { [weak self] in NSApp.isActive && self?.main?.window?.isKeyWindow == true }
         Task { [weak self] in
             await heal.value
-            self?.agentRequests.start()
+            self?.startLocalLoopsIfHomeHere()
         }
         if options.request { Grant.requestMissing() }
         gate.watch(start)
-        setupDone = start.$phase.sink { [weak self] phase in if phase == .done { self?.setup = nil } }
+        setupDone = start.$phase.sink { [weak self] phase in
+            guard phase == .done else { return }
+            self?.setup = nil
+            self?.startLocalLoopsIfHomeHere()
+        }
         Task { [gate] in await gate.check() }
         refresh()
         Task { [weak self] in
@@ -193,25 +221,57 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         }
     }
 
+    private func startLocalLoopsIfHomeHere() {
+        Task { [weak self] in
+            let here = await Task.detached { SetupWorld.pointed() != nil }.value
+            guard let self, here else { return }
+            self.homeHere = true
+            self.agentRequests.start()
+            if let work = self.work, let ready = self.ready, !self.importsStarted {
+                self.importsStarted = true
+                work.imports.start(after: ready)
+            }
+        }
+    }
+
+    private func applyWorld(_ world: SetupWorld) {
+        homeHere = world.folder != nil
+        remoteMode = world.remote
+        firstRunDue = world.opensAt != nil
+        pairRemoteItem.isHidden = !(world.placed && world.folder == nil && !world.remote)
+    }
+
+    private func pairingRefusal() -> String? {
+        if uninstalling || shuttingDown { return "Lifestream is closing on this Mac." }
+        if setup != nil, start.phase != .idle { return "Finish or cancel Lifestream setup on this Mac before pairing." }
+        return nil
+    }
+
     private func open(_ opening: LaunchWindow.Opening) async {
         await heal?.value
         let world = await Task.detached { SetupWorld.read(link: MacLink.shared) }.value
+        applyWorld(world)
         gate.opens(world)
-        firstRunDue = world.opensAt != nil
         await needs.read()
-        let window = LaunchWindow.shown(opening, world: world, open: openWindow != nil,
+        let window = LaunchWindow.shown(opening, world: world,
+                                        open: world.remote ? remoteWindow?.isOpen == true : openWindow != nil,
                                         needs: needs.list.contains(where: \.steers),
-                                        onboarding: WebContent.leftInOnboarding(), resume: resume?.page)
+                                        onboarding: world.remote ? false : WebContent.leftInOnboarding(),
+                                        resume: world.remote ? nil : resume?.page)
         refreshGrantsLine()
         let agents = world.agents.map { "\($0.key.rawValue) \($0.value.rawValue)" }.sorted().joined(separator: ", ")
         Self.log.notice("opened \(opening.description, privacy: .public): \(window.map { "\($0)" } ?? "no window", privacy: .public) (agents: \(agents, privacy: .public))")
         if window != .setup, window != nil { resume = nil }
-        switch window {
-        case .setup?: showSetup(world)
-        case .connectors?: openMain(.connectors)
-        case .dashboard?, .front?: openMain(nil)
-        case .page(let hash)?: openMain(hash: hash)
-        case nil: break
+        if world.remote {
+            if window != nil { openRemoteWindow() }
+        } else {
+            switch window {
+            case .setup?: showSetup(world)
+            case .connectors?: openMain(.connectors)
+            case .dashboard?, .front?: openMain(nil)
+            case .page(let hash)?: openMain(hash: hash)
+            case nil: break
+            }
         }
         if settingsLeft { putSettingsAway() }
     }
@@ -248,11 +308,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
 
     private func needBegan(_ begun: [Need]) {
         guard launched, setup == nil else { return }
-        let inFront = NSApp.isActive && main?.window?.isKeyWindow == true
+        let inFront = NSApp.isActive && (main?.window?.isKeyWindow == true || remoteWindow?.window?.isKeyWindow == true)
         for need in begun where NeedNotification.calls(need) && !inFront {
             Task { await NeedNotification.notify(need) }
         }
-        guard openWindow == nil, begun.contains(where: { $0.steers && !NeedNotification.calls($0) }) else { return }
+        guard openWindow == nil, remoteWindow?.isOpen != true,
+              begun.contains(where: { $0.steers && !NeedNotification.calls($0) }) else { return }
         Task { await openConnectors(byNeed: true) }
     }
 
@@ -329,6 +390,18 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         SecretCopy.leaving()
     }
 
+    static func shouldRetryUpdate(from previous: HomeLink.Reach, to current: HomeLink.Reach) -> Bool {
+        let wasAway: Bool = switch previous {
+        case .held, .unreachable, .starting: true
+        default: false
+        }
+        let canUpdate: Bool = switch current {
+        case .needsUpdate(.home), .answering: true
+        default: false
+        }
+        return wasAway && canUpdate
+    }
+
     static func healMarked() async -> UpdateFailure? {
         struct Failed: Error { let failure: UpdateFailure }
         guard await Task.detached(operation: { SetupWorld.pointed() }).value != nil else { return await SetupWorld.heal(link: MacLink.shared) }
@@ -362,7 +435,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     private var shippingPresentation: ShippingPresentation {
         ShippingPresentation(status: work?.shipping.status, running: work?.shipping.running == true,
                              reach: work?.shipping.reach ?? HomeLink.ReachSnapshot(reach: .answering, lastReached: nil, revision: 0),
-                             onBattery: PowerMode.onBattery(), mobile: MacLink.shared?.mobile(pressed: false), clock: MacLink.shared?.homeClock)
+                             onBattery: PowerMode.onBattery(), mobile: MacLink.shared?.mobile(pressed: false), clock: MacLink.shared?.homeClock,
+                             homeHere: homeHere)
     }
 
     private func statusItem(_ entry: StatusMenuEntry) -> NSMenuItem {
@@ -474,6 +548,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         shippingItem.title = shippingPresentation.label
         lines.shipper = shipping.status
         lines.reach = shipping.reach
+        let reach = shipping.reach.reach
+        if let previous = lastReach, previous != reach, needs.hasUpdateFailure,
+           Self.shouldRetryUpdate(from: previous, to: reach) {
+            _ = needs.retry()
+        }
+        lastReach = reach
         let paired = shipping.status?.paired == true
         if paired, !shippingPaired { Task { [gate] in await gate.check() } }
         shippingPaired = paired
@@ -488,7 +568,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
             work.recorder.setOff(RecordingSwitches.off(status.sources).union(work.carry.off))
         }
         needs.noticed(shipping.status?.needs ?? [])
-        work.imports.refresh()
+        if importsStarted { work.imports.refresh() }
     }
 
     private func refreshNeeds() {
@@ -509,11 +589,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
 
     private func refreshGrantsLine() {
         Task { [weak self] in
-            let due = await Task.detached { SetupWorld.read(link: MacLink.shared).opensAt != nil }.value
+            let world = await Task.detached { SetupWorld.read(link: MacLink.shared) }.value
+            let due = world.opensAt != nil
             let missing = Grant.missing(await Grant.current(telling: { MacLink.shared }))
             let line = Grant.menuLine(missing)
             guard let self else { return }
-            firstRunDue = due
+            applyWorld(world)
             grantsItem.title = line ?? ""
             grantsItem.isHidden = due || line == nil
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -539,10 +620,18 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     }
 
     private func openMain(_ section: AppSection?) {
+        if remoteMode {
+            openRemoteWindow()
+            return
+        }
         makeMain().present(section)
     }
 
     private func openMain(hash: String, carried: Bool = false, pictured: Bool = true) {
+        if remoteMode, !carried {
+            openRemoteWindow()
+            return
+        }
         makeMain(carried: carried).present(hash: hash, pictured: pictured)
     }
 
@@ -598,7 +687,6 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         guard let ready else { return }
         ready.hold(work.link)
         work.shipping.start(after: ready, delay: delay)
-        work.imports.start(after: ready)
     }
 
     private func openFiles() async -> String? {
@@ -607,12 +695,99 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
         if case .refused(let why) = opened { return NeedsModel.sentence(why) }
         if opened == .startedAgain, Bundle.main.bundleIdentifier != nil { Task { await NeedNotification.startedAgain() } }
         if let work = slot.begin(options, process: process, link: MacLink.shared) {
+            work.onPaired = { [weak self] in await self?.onPaired() }
+            work.mayPair = { [weak self] in self?.pairingRefusal() }
             began(work, delay: 0)
+            startLocalLoopsIfHomeHere()
             hostAgain()
         }
+        remoteWindow?.refresh()
         refresh()
         if gate.open, !KeptPause().paused { startRecording() } else { await gate.check() }
         return nil
+    }
+
+    private func onPaired() async {
+        let wasRemote = remoteMode
+        let world = await Task.detached { SetupWorld.read(link: MacLink.shared) }.value
+        applyWorld(world)
+        if world.remote {
+            main?.close()
+            main?.drop()
+            main = nil
+            setup = nil
+        }
+        pairWindow?.close()
+        await needs.read()
+        refreshGrantsLine()
+        await gate.check()
+        if world.remote, !uninstalling, !shuttingDown {
+            let registerLogin = !wasRemote
+            remoteSetupTask?.cancel()
+            remoteSetupTask = Task.detached {
+                if registerLogin { HomeAgents.openAtLogin() }
+                guard !Task.isCancelled else { return }
+                _ = try? await HomeAgents.reconcile(jobs: [.resourceWatch])
+            }
+        }
+        remoteWindow?.refresh()
+    }
+
+    private func pairRemote(_ request: ControlPair) async -> ControlResponse {
+        guard let work else {
+            return ControlResponse(ok: false, state: "refused", message: process.refusal() ?? MacProcess.refusedWords)
+        }
+        return await work.pair(request)
+    }
+
+    private func openRemoteWindow(pairSheet: Bool = false) {
+        let controller = remoteWindow ?? makeRemoteWindow()
+        remoteWindow = controller
+        controller.present(pairSheet: pairSheet)
+    }
+
+    private func makeRemoteWindow() -> RemoteMacWindowController {
+        let model = RemoteMacModel(
+            needs: needs,
+            lines: lines,
+            updates: updates,
+            link: { MacLink.shared },
+            stores: { StoreConsentSheets.stores },
+            shipNow: { [weak self] in _ = await self?.work?.shipping.shipNow() },
+            knock: { [weak self] in _ = await self?.work?.shipping.knock() },
+            storesChanged: { [weak self] in self?.work?.shipping.storesChanged() },
+            refreshStore: { [weak self] id in Task { await self?.work?.shipping.refreshNow(id) } },
+            pair: { [weak self] request in
+                guard let self else { return ControlResponse(ok: false, state: "unavailable") }
+                return await self.pairRemote(request)
+            },
+            uninstall: { [weak self] in self?.uninstall() }
+        )
+        return RemoteMacWindowController(model: model, onScreen: true)
+    }
+
+    @objc private func openPairSheet() {
+        if let existing = pairWindow {
+            existing.present()
+            return
+        }
+        let controller = RemotePairWindowController(
+            onScreen: true,
+            pair: { [weak self] request in
+                guard let self else { return ControlResponse(ok: false, state: "unavailable") }
+                return await self.pairRemote(request)
+            },
+            paired: { [weak self] in
+                guard let self else { return }
+                self.pairWindow = nil
+                if self.remoteMode { self.openRemoteWindow() }
+            },
+            closed: { [weak self] in
+                self?.pairWindow = nil
+            }
+        )
+        pairWindow = controller
+        controller.present()
     }
 
     private func hostAgain() {
@@ -687,6 +862,11 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     private func openConnectors(byNeed: Bool, asked: Bool = false, page: String? = nil, pictured: Bool = true) async {
         await heal?.value
         let world = await Task.detached { SetupWorld.read(link: MacLink.shared) }.value
+        applyWorld(world)
+        if world.remote {
+            openRemoteWindow()
+            return
+        }
         guard world.opensAt == nil else {
             if !byNeed { showSetup(world) }
             return
@@ -702,11 +882,11 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     }
 
     private func showPairAgain() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = Need.pairAgain.line
-        alert.informativeText = Need.pairAgain.detail ?? ""
-        alert.runModal()
+        if remoteMode {
+            openRemoteWindow(pairSheet: true)
+        } else {
+            openPairSheet()
+        }
     }
 
     private func pairAgain() {
@@ -754,6 +934,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, N
     }
 
     private func quietForUninstall() async {
+        remoteSetupTask?.cancel()
+        await remoteSetupTask?.value
+        remoteSetupTask = nil
         agentRequests.stop()
         guard let work else { return }
         await work.imports.stop()

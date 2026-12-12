@@ -10,7 +10,7 @@ export const COUNTING_MS = 3_000;
 
 export const WORDS = {
   failed: 'Your storage couldn’t be read.',
-  notHere: 'Your storage isn’t on this Mac yet.',
+  notHere: 'Your storage shows here once Lifestream answers.',
 };
 
 /** @typedef {Pages['storage']} Storage */

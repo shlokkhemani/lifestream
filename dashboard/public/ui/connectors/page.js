@@ -304,7 +304,7 @@ export function sideOf(report, state) {
     ({ id, name, icon, state: look, line, reported, group, wanted });
   const home = report?.home ?? null;
   const reach = state?.reach ?? null;
-  const stopped = reach && lacks(reach) && home?.health.state !== 'paused' ? reach.meta ?? '' : null;
+  const stopped = reach && lacks(reach) && home?.health.state !== 'paused' ? reach.meta ?? reach.title ?? '' : null;
   /** @type {State | null} */
   const look = stopped !== null ? reach?.tone === 'warning' ? 'broken' : 'needs-you'
     : home ? home.health.state : state ? 'ok' : null;

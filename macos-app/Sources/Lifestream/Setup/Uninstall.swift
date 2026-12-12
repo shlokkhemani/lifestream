@@ -15,6 +15,7 @@ enum Uninstall {
         var recovery: Recovery?
         var keyed = false
         var keyHere = false
+        var remote = false
 
         var closesAccess: Bool { folder != nil && here && (!keyed || keyHere) }
 
@@ -61,6 +62,7 @@ enum Uninstall {
         var dropKept: URL?
         var vault = Vault.none
         var keyed = false
+        var remote = false
     }
 
     static let vaultKeys = [KeychainItem.vaultMachine, KeychainItem.oldPasswords]
@@ -79,14 +81,26 @@ enum Uninstall {
         return plan?.recovery == nil ? .none : .kept
     }
 
-    static func files(user: URL) -> [URL] {
-        ["Library/Application Support/Lifestream Screen", "Library/Logs/lifestream", "Library/Application Support/lifestream/ship",
-         "Library/Application Support/Lifestream/scratch/mac"]
+    static func keyedDirectories(user: URL) -> [URL] {
+        ["Library/Application Support/Lifestream Screen", "Library/Application Support/lifestream/ship"]
             .map { user.appendingPathComponent($0, isDirectory: true) }
     }
 
+    static func auxDirectories(user: URL) -> [URL] {
+        ["Library/Logs/lifestream", "Library/Application Support/Lifestream/scratch/mac"]
+            .map { user.appendingPathComponent($0, isDirectory: true) }
+    }
+
+    static func files(user: URL) -> [URL] {
+        keyedDirectories(user: user) + auxDirectories(user: user)
+    }
+
+    static func machineDirectory(user: URL) -> URL {
+        user.appendingPathComponent("Library/Application Support/Lifestream", isDirectory: true)
+    }
+
     static func macFiles(user: URL) -> URL {
-        user.appendingPathComponent("Library/Application Support/Lifestream/\(MacFiles.fileName)")
+        machineDirectory(user: user).appendingPathComponent(MacFiles.fileName)
     }
 
     static func appData(user: URL, bundle: String) -> [URL] {
@@ -97,13 +111,14 @@ enum Uninstall {
     }
 
     static func run(_ plan: Plan?, erase: Bool, drop: URL, user: URL, steps: Steps, said: @Sendable (String) async -> Void) async -> Outcome? {
+        let remote = plan?.remote == true
         var key: KeyStep?
-        if asksForKey(plan, erase: erase) {
+        if !remote, asksForKey(plan, erase: erase) {
             key = await steps.key()
             if key == .cancelled { return nil }
         }
         let home = steps.thisHome()
-        var outcome = Outcome(vault: vault(plan, key: key), keyed: home.keyed)
+        var outcome = Outcome(vault: remote ? .none : vault(plan, key: key), keyed: remote ? false : home.keyed, remote: remote)
         await said("Stopping recording and syncing")
         await steps.quiet()
         await said("Stopping Lifestream's background jobs")
@@ -111,27 +126,46 @@ enum Uninstall {
             outcome.stopped = "macOS did not stop Lifestream's background jobs: \(error)"
             return outcome
         }
-        await said(erase ? "Erasing what Lifestream kept" : "Closing Lifestream to your devices")
-        let slot = erase || !home.keyed ? nil : await Task.detached { (try? home.read()) ?? nil }.value
-        do { outcome.applied = try await steps.apply(erase, slot) } catch {
-            outcome.stopped = "\(error)"
-            return outcome
-        }
-        if let failed = outcome.applied?.claudeFailed {
-            outcome.failures.append("Claude Code could not be signed out, so its sign-in may stay in the Keychain: \(failed)")
-        }
-        await said(erase ? "Removing Lifestream's keys from the Keychain" : "Removing this Mac's pass to Lifestream from the Keychain")
-        for item in keychainItems(erase: erase, keyed: home.keyed) {
-            do { try steps.deleteKeychain(item) } catch { outcome.failures.append("The Keychain item \(item.name): \(error)") }
-        }
-        if erase, home.keyed {
-            do { try home.delete() } catch { outcome.failures.append("The Keychain item \(home.name): \(error)") }
-        }
         await said("Removing captures, logs and caches")
-        for file in files(user: user) + [macFiles(user: user)] {
+        for directory in keyedDirectories(user: user) {
+            do { try steps.remove(directory) } catch {
+                outcome.stopped = "Lifestream could not remove \(directory.path): \(error.localizedDescription)"
+                return outcome
+            }
+        }
+        for file in auxDirectories(user: user) {
             do { try steps.remove(file) } catch { outcome.failures.append("\(file.path): \(error.localizedDescription)") }
         }
-        do { try steps.deleteKeychain(.macFiles) } catch { outcome.failures.append("The Keychain item \(KeychainItem.macFiles.name): \(error)") }
+        if remote {
+            let form = macFiles(user: user)
+            do { try steps.remove(form) } catch { outcome.failures.append("\(form.path): \(error.localizedDescription)") }
+            let machine = machineDirectory(user: user)
+            do { try steps.remove(machine) } catch { outcome.failures.append("\(machine.path): \(error.localizedDescription)") }
+            await said("Removing this Mac's keys from the Keychain")
+            for item in [KeychainItem.macFiles, pass] {
+                do { try steps.deleteKeychain(item) } catch { outcome.failures.append("The Keychain item \(item.name): \(error)") }
+            }
+        } else {
+            await said(erase ? "Erasing what Lifestream kept" : "Closing Lifestream to your devices")
+            let slot = erase || !home.keyed ? nil : await Task.detached { (try? home.read()) ?? nil }.value
+            do { outcome.applied = try await steps.apply(erase, slot) } catch {
+                outcome.stopped = "\(error)"
+                return outcome
+            }
+            if let failed = outcome.applied?.claudeFailed {
+                outcome.failures.append("Claude Code could not be signed out, so its sign-in may stay in the Keychain: \(failed)")
+            }
+            await said(erase ? "Removing Lifestream's keys from the Keychain" : "Removing this Mac's pass to Lifestream from the Keychain")
+            for item in keychainItems(erase: erase, keyed: home.keyed) {
+                do { try steps.deleteKeychain(item) } catch { outcome.failures.append("The Keychain item \(item.name): \(error)") }
+            }
+            if erase, home.keyed {
+                do { try home.delete() } catch { outcome.failures.append("The Keychain item \(home.name): \(error)") }
+            }
+            let form = macFiles(user: user)
+            do { try steps.remove(form) } catch { outcome.failures.append("\(form.path): \(error.localizedDescription)") }
+            do { try steps.deleteKeychain(.macFiles) } catch { outcome.failures.append("The Keychain item \(KeychainItem.macFiles.name): \(error)") }
+        }
         if let names = steps.dropNames(drop) {
             if names.allSatisfy({ $0 == ".DS_Store" }) {
                 do { try steps.remove(drop) } catch { outcome.failures.append("\(drop.path): \(error.localizedDescription)") }
@@ -175,11 +209,16 @@ enum Uninstall {
         Data((slot.map { String(format: "%02x", $0) }.joined() + "\n").utf8)
     }
 
-    static func plan() async -> Plan? {
-        guard let release = BundledRelease.inApp() else { return nil }
+    static func plan(hasPointer: @escaping @Sendable () -> Bool = { HomeSocket.hasPointer() },
+                     release: BundledRelease? = .inApp(),
+                     thisHome: @escaping @Sendable () -> HomeKey = { HomeKeys(reader: .app).thisHome() }) async -> Plan? {
+        if await Task.detached(operation: hasPointer).value == false {
+            return Plan(folder: nil, here: false, refused: nil, recovery: nil, remote: true)
+        }
+        guard let release else { return nil }
         return await Task.detached {
             guard var plan = (try? release.home(["uninstall", "--erase"])).flatMap({ try? JSONDecoder().decode(Plan.self, from: $0) }) else { return nil }
-            let home = HomeKeys(reader: .app).thisHome()
+            let home = thisHome()
             plan.keyed = home.keyed
             plan.keyHere = home.keyed && (try? home.held()) == true
             return plan

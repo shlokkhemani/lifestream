@@ -87,6 +87,8 @@ import Passwords
         return nil
     }
 
+    var hasUpdateFailure: Bool { update != nil }
+
     func updated(_ failure: UpdateFailure?) {
         update = failure
         recompute()
@@ -333,7 +335,8 @@ import Passwords
         act("update") { [weak self] in
             let failure = await self?.retryUpdate()
             self?.updated(failure)
-            return failure?.words
+            if failure == nil { await self?.knock() }
+            return failure?.retryWords
         }
     }
 

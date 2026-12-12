@@ -389,7 +389,7 @@ test('L11: a page\'s read that met the door gone is reach\'s: one probe, its ske
   assert.deepEqual(reach.failed(gone, reach.begin(), readAgain), { kind: 'reach' });
   assert.deepEqual(reach.failed(await thrown('anything', away.at), reach.begin(), readAgain), { kind: 'reach' });
   assert.deepEqual(probes, [{ act: 'home', do: 'probe' }]);
-  const NOT_HERE = 'Search isn’t on this Mac yet.';
+  const NOT_HERE = 'Search works once Lifestream answers.';
   const drawn = hitListReading().replace(waitLine(), waitLine() + pageLack(NOT_HERE, { reach: true }));
   assert.equal(drawn.split('Waiting for Lifestream.').length - 1, 1);
   assert.ok(drawn.indexOf('ck-lack--reach') > drawn.indexOf('Waiting for Lifestream.'));

@@ -69,7 +69,7 @@ const isGone = error => /** @type {{ status?: number }} */ (error).status === 40
 const DECK_POLL_MS = 1000;
 
 
-const NOT_HERE = 'Your people aren’t on this Mac yet.';
+const NOT_HERE = 'Your people show here once Lifestream answers.';
 const UNREAD = 'Your people couldn’t be read.';
 
 /** @param {unknown} error */

@@ -11,7 +11,7 @@ import { part } from './settings-pages.js';
 
 export const WORDS = {
   unread: 'Your settings couldn’t be read.',
-  notHere: 'Your settings aren’t on this Mac yet.',
+  notHere: 'Your settings show here once Lifestream answers.',
 };
 
 const MOBILE_DATA = /^devices\.[^.]+\.mobile_data$/u;

@@ -191,6 +191,27 @@ final class RecorderControlTests: XCTestCase {
         XCTAssertTrue(response.ok)
     }
 
+    func testPairControlRequestValidatesLinkAndAddressMutuallyExclusively() throws {
+        let linkReq = ControlRequest(action: "pair", link: "lifestream://pair?code=12345678")
+        XCTAssertEqual(try linkReq.validatedAction(), .pair)
+        XCTAssertEqual(linkReq.pairRequest, .link("lifestream://pair?code=12345678"))
+
+        let addressReq = ControlRequest(action: "pair", name: "http://100.64.0.1:4680", code: "12345678")
+        XCTAssertEqual(try addressReq.validatedAction(), .pair)
+        XCTAssertEqual(addressReq.pairRequest, .address(name: "http://100.64.0.1:4680", code: "12345678"))
+
+        for invalid in [
+            ControlRequest(action: "status", link: "lifestream://pair?code=12345678"),
+            ControlRequest(action: "pair", name: "http://100.64.0.1:4680", link: "lifestream://pair?code=12345678"),
+            ControlRequest(action: "pair", code: "12345678", link: "lifestream://pair?code=12345678"),
+            ControlRequest(action: "pair", name: "http://100.64.0.1:4680", code: "12345678", link: "lifestream://pair?code=12345678"),
+            ControlRequest(action: "pair"),
+        ] {
+            XCTAssertThrowsError(try invalid.validatedAction())
+            XCTAssertNil(invalid.pairRequest)
+        }
+    }
+
     private func rawRequest(path: String, data: Data) async throws -> ControlResponse {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global().async {
